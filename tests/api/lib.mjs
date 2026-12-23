@@ -9,16 +9,18 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before } from 'node:test';
 
 // Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan). A copy's ports depend on
-// the slot (plan 1.1 package 8): slot N's copy is on 18550+10N to 18559+10N (1855x, 1856x, 1857x, 1858x), and
-// test-api.sh passes CUBEBI_SLOT; another slot's ports, or no slot, are refused.
+// the slot (plan 1.1 package 8): slot N's copy is on 18550+10N to 18559+10N (1855x in slot 0 to 1864x in slot 9), and
+// test-api.sh passes CUBEBI_SLOT; another slot's ports, or no slot, are refused. This file cannot source scripts/slots.sh,
+// so it has the list of slots itself; the self-test of that script fails when the two differ (plan 1.1 package 12).
+const SLOTS = '0 1 2 3 4 5 6 7 8 9'.split(' ');
 const LIVE_URL = /^http:\/\/127\.0\.0\.1:18450$/;
 
 function baseUrl() {
   const raw = process.env.CUBEBI_URL;
   if (!raw) throw new Error('CUBEBI_URL is not set; run the tests through ./scripts/test-api.sh');
   const slot = process.env.CUBEBI_SLOT;
-  if (!/^[0-3]$/.test(slot ?? '')) {
-    throw new Error(`CUBEBI_SLOT ${JSON.stringify(slot ?? null)} is not 0, 1, 2 or 3; run the tests through ./scripts/test-api.sh`);
+  if (!SLOTS.includes(slot)) {
+    throw new Error(`CUBEBI_SLOT ${JSON.stringify(slot ?? null)} is not one of ${SLOTS.join(' ')}; run the tests through ./scripts/test-api.sh`);
   }
   const copyUrl = new RegExp(`^http://127\\.0\\.0\\.1:${1855 + Number(slot)}[0-9]$`);
   const url = raw.replace(/\/$/, '');
@@ -125,15 +127,17 @@ export const fakeToken = (length) =>
   ('x' + randomBytes(length).toString('base64url')).slice(0, length);
 
 // objects(t): creates test objects and deletes them when the test ends, passed or failed (t.after). Dashboards go
-// first (their tiles go with them), then reports. adoptReport(res) and adoptDashboard(res) register an object that a
-// refusal test's POST created although it should not have (the server answered 2xx with an id), so it is deleted
-// too; call them before asserting on the answer.
+// first (their tiles go with them), then reports, then folders (removeFolders), which must be empty. adoptReport(res),
+// adoptDashboard(res) and adoptFolder(res) register an object that a refusal test's POST created although it should not
+// have (the server answered 2xx with an id), so it is deleted too; call them before asserting on the answer.
 export function objects(t) {
   const reports = [];
   const dashboards = [];
+  const folders = [];
   t.after(async () => {
     for (const id of dashboards) await api('DELETE', `/api/dashboards/${id}`).catch(() => {});
     for (const id of reports) await api('DELETE', `/api/reports/${id}`).catch(() => {});
+    await removeFolders(folders, api).catch(() => {});
   });
   const adopt = (list, res) => {
     if (res && res.status >= 200 && res.status < 300 && res.body && Number.isInteger(res.body.id)) list.push(res.body.id);
@@ -141,6 +145,7 @@ export function objects(t) {
   return {
     adoptReport(res) { adopt(reports, res); },
     adoptDashboard(res) { adopt(dashboards, res); },
+    adoptFolder(res) { adopt(folders, res); },
     async report(fields = {}) {
       const res = await api('POST', '/api/reports', { name: uniqueName('report'), query: QUERY, ...fields });
       if (res.status !== 201) throw new Error(`creating a report answered ${res.status}: ${JSON.stringify(res.body)}`);
@@ -153,6 +158,12 @@ export function objects(t) {
       dashboards.push(res.body.id);
       return res.body;
     },
+    async folder(fields = {}) {
+      const res = await api('POST', '/api/folders', { name: uniqueName('folder'), ...fields });
+      if (res.status !== 201) throw new Error(`creating a folder answered ${res.status}: ${JSON.stringify(res.body)}`);
+      folders.push(res.body.id);
+      return res.body;
+    },
     async tile(dashboardId, reportId, width) {
       const body = { report_id: reportId };
       if (width !== undefined) body.width = width;
@@ -161,6 +172,32 @@ export function objects(t) {
       return res.body;
     },
   };
+}
+
+/** Every folder of a tree (GET /api/folders), each one after the folders inside it. */
+export const leavesFirst = (tree) => tree.flatMap((f) => [...leavesFirst(f.children), f]);
+
+/**
+ * Deletes the folders of these ids, the innermost first, by the tree as it is now (a test may have moved them). Without the
+ * tree (the server answers 500 when it holds a circle) the newest goes first, again and again while one more can be deleted.
+ * What is left is said on stderr. send(method, path) answers { status, body } or, in the coprocess programs, { status, json }.
+ */
+export async function removeFolders(ids, send) {
+  const mine = new Set(ids);
+  if (!mine.size) return;
+  const answer = await send('GET', '/api/folders').catch(() => null);
+  const tree = answer?.status === 200 ? answer.body ?? answer.json : null;
+  let left = Array.isArray(tree) ? leavesFirst(tree).map((f) => f.id).filter((id) => mine.has(id)) : [...mine].reverse();
+  for (let before = Infinity; left.length && left.length < before;) {
+    before = left.length;
+    const kept = [];
+    for (const id of left) {
+      const deleted = await send('DELETE', `/api/folders/${id}`).catch(() => null);
+      if (deleted?.status !== 204) kept.push(id);
+    }
+    left = kept;
+  }
+  if (left.length) process.stderr.write(`  removeFolders: ${left.length} test folder(s) could not be deleted (id ${left.join(', ')})\n`);
 }
 
 // Rule 4 of the 1.1 plan: a "missing" object is one this test created and deleted itself.
@@ -175,6 +212,12 @@ export async function deletedDashboardId(t) {
   const res = await api('DELETE', `/api/dashboards/${d.id}`);
   if (res.status !== 204) throw new Error(`deleting a dashboard answered ${res.status}`);
   return d.id;
+}
+export async function deletedFolderId(t) {
+  const f = await objects(t).folder();
+  const res = await api('DELETE', `/api/folders/${f.id}`);
+  if (res.status !== 204) throw new Error(`deleting a folder answered ${res.status}`);
+  return f.id;
 }
 
 // ---- Sign-in (plan 1.3 package 2, step 12) -----------------------------------------------------------------------

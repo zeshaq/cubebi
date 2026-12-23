@@ -62,7 +62,17 @@
 #           chart with the highest id deleted: the saved content is the same with the new columns at their defaults, the
 #           audit rows are kept, the table, its sequence, primary key and foreign key carry the new names, the next id is
 #           above the deleted one, the audit checks accept report.* and chart.* and refuse an unknown action and object
-#           type, and query_kind takes only json and sql.
+#           type, and query_kind takes only json and sql;
+#        F. 0008_folders.sql (plan 1.6 package 2) on a bi_app at 0007 that holds reports, dashboards, tiles and audit rows of
+#           both kinds: only it runs; the saved content is the same, everything at Home, and the audit rows are kept; the
+#           table, its indexes and constraints; the refusals of a missing folder, a folder in use, a folder in itself, a
+#           blank name and one of 201 characters; the audit checks with folder.*; a second run does nothing. Then the lock
+#           of a move, with the statements of the built module (FOLDER_SQL): two opposite moves (A into B, B into A) wait
+#           behind a third session's lock, both seen in pg_locks, and one commits and the other is refused; and a control,
+#           the same two moves without the lock statement, both checked before either is written, which makes the cycle.
+#           Then 0008 beside a request of the platform before it: a transaction that has locked a dashboard, as adding a tile
+#           does first, waits until the runner waits for it and then adds the tile. Both end; and a control, the same file
+#           without its LOCK TABLE statement, where Postgres ends one of the two with "deadlock detected".
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -163,18 +173,22 @@ snapshot() {
     app_sql "$1" "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from schema_migrations" 2>/dev/null || echo "(no schema_migrations)"
   } | sha256sum | cut -c1-64
 }
-# content_hash <database>: SHA-256 of the ordered rows of reports, dashboards and dashboard_items, a database before 0007
-# read as 0007 leaves it (as the rehearsal takes it, scripts/rehearse-rebuild.sh); only the hash is printed.
+# content_hash <database>: SHA-256 of the ordered rows of reports, dashboards, dashboard_items and folders, a database
+# before 0007 or 0008 read as they leave it (as the rehearsal takes it, scripts/rehearse-rebuild.sh); only the hash is printed.
 content_hash() {
-  local reports=reports items=dashboard_items
+  local reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
   if [ "$(sql "$1" "select to_regclass('public.reports') is null")" = t ]; then
     reports="(select c.*, 'json'::text as query_kind, null::text as owner_sub, 1 as version from charts c)"
     items="(select id, dashboard_id, chart_id as report_id, position, width from dashboard_items)"
   fi
+  if [ "$(sql "$1" "select to_regclass('public.folders') is null")" = t ]; then
+    reports="(select r.*, null::int as folder_id from $reports r)"
+    dashboards="(select d.*, null::int as folder_id from dashboards d)"; folders="select '[]'"
+  fi
   docker exec "$DB" psql -X -U cubebi_admin -d "$1" -v ON_ERROR_STOP=1 -At \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" | sha256sum | cut -c1-64
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $dashboards t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" | sha256sum | cut -c1-64
 }
 # newdb <name>: a database as the first-start script makes bi_app (owner bi_app, PUBLIC revoked, CONNECT and TEMP
 # for bi_app), copied from the untouched bi_app that was saved as migtest_pristine.
@@ -913,6 +927,160 @@ check "query_kind takes sql and refuses anything but json and sql" \
   "INSERT 0 1 / reports_query_kind_check"
 runner migtest_r "$M1234567" r3
 check "a second run finds nothing to apply" "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+
+echo "Case F: 0008_folders.sql on a bi_app at 0007 that holds reports, dashboards, tiles and audit rows"
+M12345678="$(migdir m12345678 "$ROOT"/platform/migrations/000[1-8]_*.sql)"
+SUM8="$(sha256sum "$ROOT/platform/migrations/0008_folders.sql" | cut -c1-64)"
+newdb migtest_f
+runner migtest_f "$M1234567" f1
+app_sql migtest_f "insert into public.reports (name, description, query, query_kind, owner_sub, version) values ('migtest-1', 'd', '{\"measures\":[\"sales.m\"]}', 'json', null, 1), ('migtest-2', '', '{\"sql\":\"SELECT 1\"}', 'sql', 'migtest-sub', 4);
+  insert into public.dashboards (name, date_range) values ('migtest-dashboard', 'last 24 months'), ('migtest-empty', null);
+  insert into public.dashboard_items (dashboard_id, report_id, position, width) select d.id, r.id, r.id, 1 from (select min(id) id from public.dashboards) d, public.reports r;
+  insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) select 'migtest-sub', 'u', t || '.' || v, 'ok', t, '1' from unnest(array['chart', 'report', 'dashboard']) t, unnest(array['create', 'update', 'delete']) v" >/dev/null
+CONTENT_0007="$(content_hash migtest_f)"
+f_audit_rows() { sql migtest_f "select count(*) || ' ' || md5(string_agg(t::text, '|' order by id)) from (select * from public.audit_log where actor_sub = 'migtest-sub') t"; }
+AUDIT_0007="$(f_audit_rows)"
+check "before: two reports, two dashboards, two tiles and nine audit records" \
+  "$(sql migtest_f "select (select count(*) from public.reports) || ' ' || (select count(*) from public.dashboards) || ' ' || (select count(*) from public.dashboard_items) || ' ' || (select count(*) from public.audit_log)")" "2 2 2 9"
+runner migtest_f "$M12345678" f2
+check "the runner applies 0008_folders.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"at version 0007; applying 0008_folders.sql"*"applied 0008_folders.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0008 with the checksum of the file's bytes" \
+  "$(sql migtest_f "select version || ' ' || name || ' ' || checksum from schema_migrations where version = '0008'")" "0008 folders $SUM8"
+check "the saved content is the same, with folder_id null and no folder (the hash of every column)" "$(content_hash migtest_f)" "$CONTENT_0007"
+check "  ... every report and dashboard is at Home, and there is no folder" \
+  "$(sql migtest_f "select (select count(*) from public.reports where folder_id is null) || ' ' || (select count(*) from public.dashboards where folder_id is null) || ' ' || (select count(*) from public.folders)")" "2 2 0"
+check "the audit rows are kept as they were" "$(f_audit_rows)" "$AUDIT_0007"
+check "the tables and sequences: folders added, every one owned by bi_app" "$(owners migtest_f)" \
+  "schema public pg_database_owner,sequence audit_log_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence folders_id_seq bi_app,sequence query_log_id_seq bi_app,sequence reports_id_seq bi_app,table audit_log bi_app,table dashboard_items bi_app,table dashboards bi_app,table folders bi_app,table query_log bi_app,table reports bi_app,table schema_migrations bi_app,table sessions bi_app,table signed_out_everywhere bi_app"
+check "the indexes: the primary key of folders and one on each of the three referencing columns" \
+  "$(sql migtest_f "select string_agg(indexname || ' ' || regexp_replace(indexdef, '^.* USING ', ''), ',' order by indexname) from pg_indexes where schemaname = 'public' and (tablename = 'folders' or indexname like '%folder%')")" \
+  "dashboards_folder_id_idx btree (folder_id),folders_parent_id_idx btree (parent_id),folders_pkey btree (id),reports_folder_id_idx btree (folder_id)"
+check "the references: three, each to folders(id), validated, ON DELETE RESTRICT" \
+  "$(sql migtest_f "select string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), ',' order by conname) from pg_constraint where contype = 'f' and confrelid = 'public.folders'::regclass")" \
+  "dashboards_folder_id_fkey true FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE RESTRICT,folders_parent_id_fkey true FOREIGN KEY (parent_id) REFERENCES folders(id) ON DELETE RESTRICT,reports_folder_id_fkey true FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE RESTRICT"
+f_try() { # f_try <statement>: as bi_app; prints its command tag, or the SQLSTATE and the constraint it violates
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U bi_app -d migtest_f -At -c "$1" 2>&1 |
+    sed -n 's/^ERROR:  \([0-9A-Z]*\):.*/\1/p; s/^CONSTRAINT NAME:  //p; /^\(INSERT\|UPDATE\|DELETE\) /p' | paste -sd' ' -
+}
+app_sql migtest_f "insert into public.folders (name, owner_sub) values ('migtest-parent', 's'); insert into public.folders (name, parent_id, owner_sub) select 'migtest-child', id, 's' from public.folders" >/dev/null
+f_id() { sql migtest_f "select id from public.folders where name = 'migtest-$1'"; }
+P_ID="$(f_id parent)"; C_ID="$(f_id child)"
+GONE_ID="$(app_sql migtest_f "with d as (insert into public.folders (name, owner_sub) values ('migtest-gone', 's') returning id) select id from d" | head -n 1)"
+app_sql migtest_f "delete from public.folders where id = $GONE_ID" >/dev/null
+check "a missing folder is refused as a parent and as the place of a report and of a dashboard" \
+  "$(f_try "update public.folders set parent_id = $GONE_ID where id = $P_ID") / $(f_try "update public.reports set folder_id = $GONE_ID") / $(f_try "update public.dashboards set folder_id = $GONE_ID")" \
+  "23503 folders_parent_id_fkey / 23503 reports_folder_id_fkey / 23503 dashboards_folder_id_fkey"
+check "a folder is not deleted while a folder, a report or a dashboard is in it (each alone), and is once empty" \
+  "$(f_try "delete from public.folders where id = $P_ID") / $(f_try "update public.reports set folder_id = $C_ID where name = 'migtest-1'"; f_try "delete from public.folders where id = $C_ID") / $(app_sql migtest_f "update public.reports set folder_id = null" >/dev/null; f_try "update public.dashboards set folder_id = $C_ID where name = 'migtest-empty'"; f_try "delete from public.folders where id = $C_ID") / $(app_sql migtest_f "update public.dashboards set folder_id = null" >/dev/null; f_try "delete from public.folders where id = $C_ID")" \
+  "23503 folders_parent_id_fkey / UPDATE 1"$'\n'"23503 reports_folder_id_fkey / UPDATE 1"$'\n'"23503 dashboards_folder_id_fkey / DELETE 1"
+check "a folder in itself, a blank name and a name of 201 characters are refused; 200 characters (not bytes) pass" \
+  "$(f_try "update public.folders set parent_id = id where id = $P_ID") / $(f_try "insert into public.folders (name, owner_sub) values ('', 's')") / $(f_try "insert into public.folders (name, owner_sub) values (E' \\t\\n', 's')") / $(f_try "insert into public.folders (name, owner_sub) values (repeat('x', 201), 's')") / $(f_try "insert into public.folders (name, owner_sub) values (repeat('ü', 200), 's')")" \
+  "23514 folders_not_own_parent_check / 23514 folders_name_not_blank_check / 23514 folders_name_not_blank_check / 23514 folders_name_length_check / INSERT 0 1"
+f_audit() { f_try "insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) values ('migtest-new', 'u', '$1', 'ok', '$2', '1')"; }
+check "the audit checks accept folder.create, folder.update, folder.delete with the type folder, and still chart.update and report.update" \
+  "$(f_audit folder.create folder) / $(f_audit folder.update folder) / $(f_audit folder.delete folder) / $(f_audit chart.update chart) / $(f_audit report.update report)" \
+  "INSERT 0 1 / INSERT 0 1 / INSERT 0 1 / INSERT 0 1 / INSERT 0 1"
+check "  ... and refuse an unknown action and an unknown object type" \
+  "$(f_audit folder.read folder) / $(f_audit folder.create session)" "23514 audit_log_action_check / 23514 audit_log_object_type_check"
+check "  ... the append-only trigger is still there and enabled" \
+  "$(sql migtest_f "select tgenabled from pg_trigger where tgrelid = 'public.audit_log'::regclass and tgname = 'audit_log_append_only'")" O
+before="$(snapshot migtest_f)"
+runner migtest_f "$M12345678" f3
+check "a second run finds nothing to apply and changes nothing" \
+  "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac) $([ "$(snapshot migtest_f)" = "$before" ] && echo same)" "0 yes same"
+
+echo "Case F: two opposite moves at once (the statements of the built module dist/routes/folders.js)"
+declare -A FSQL=()
+while IFS=$'\t' read -r name text; do [ -z "$name" ] || FSQL[$name]="$text"; done < <(docker run --rm \
+  --name "$PFX-sql-folders" --network none "$TAG" node -e \
+  "import('/app/dist/routes/folders.js').then((m) => { for (const [k, v] of Object.entries(m.FOLDER_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
+check "the built module has the statements of a move: lock, check and update" \
+  "$([ -n "${FSQL[lock]:-}" ] && [ -n "${FSQL[check]:-}" ] && [ -n "${FSQL[update]:-}" ] && echo yes)" yes
+app_sql migtest_f "delete from public.folders; insert into public.folders (name, owner_sub) values ('migtest-A', 's'), ('migtest-B', 's')" >/dev/null
+A_ID="$(f_id A)"; B_ID="$(f_id B)"
+# f_move <file> <folder> <new parent> <lock|barrier>: the handler's order as a psql script: the lock (or, for the control, no
+# lock but a wait on advisory lock 162 between the check and the update), the check, then the update or a rollback.
+f_move() {
+  {
+    echo "BEGIN;"
+    [ "$4" = barrier ] || echo "${FSQL[lock]};"
+    echo "PREPARE chk AS ${FSQL[check]};"
+    echo "EXECUTE chk($2, $3) \\gset"
+    [ "$4" = lock ] || echo "SELECT pg_advisory_xact_lock_shared(162);"
+    echo "SELECT NOT :'own_branch'::boolean AND :levels <= 10 AS allowed \\gset"
+    printf '%s\n' '\if :allowed' "PREPARE upd AS ${FSQL[update]};" "EXECUTE upd($2, null, true, $3);" "COMMIT;" '\echo moved' '\else' "ROLLBACK;" '\echo refused' '\endif'
+  } >"$WORK/$1.sql"
+}
+# f_race <lock|barrier> <what the third session holds> <what both must wait for in pg_locks>: both moves at once behind the
+# third session. Prints "<held> <sessions seen waiting> <exit codes> <outcomes, sorted> <folders not reachable from the root>".
+f_race() {
+  local held=no waiting=0 p1 p2 rc1=0 rc2=0 n
+  app_sql migtest_f "update public.folders set parent_id = null" >/dev/null
+  f_move move1 "$A_ID" "$B_ID" "$1"; f_move move2 "$B_ID" "$A_ID" "$1"
+  docker exec -d -e PGAPPNAME=migtest-folder-holder "$DB" psql -X -U bi_app -d migtest_f -c "BEGIN" -c "$2" -c "SELECT pg_sleep(120)"
+  for _ in $(seq 1 50); do
+    [ "$(sql migtest_f "select count(*) from pg_stat_activity where application_name = 'migtest-folder-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+    sleep 0.2
+  done
+  docker exec -i -e PGAPPNAME=migtest-move-1 "$DB" psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d migtest_f -At <"$WORK/move1.sql" >"$WORK/move1.out" 2>&1 & p1=$!
+  docker exec -i -e PGAPPNAME=migtest-move-2 "$DB" psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d migtest_f -At <"$WORK/move2.sql" >"$WORK/move2.out" 2>&1 & p2=$!
+  for _ in $(seq 1 100); do
+    waiting="$(sql migtest_f "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name like 'migtest-move-%' and $3")"
+    [ "$waiting" = 2 ] && break
+    sleep 0.2
+  done
+  sql migtest_f "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-folder-holder'" >/dev/null
+  wait "$p1" || rc1=$?; wait "$p2" || rc2=$?
+  n="$(sql migtest_f "with recursive r(id) as (select id from public.folders where parent_id is null union select f.id from r join public.folders f on f.parent_id = r.id) select (select count(*) from public.folders) - (select count(*) from r)")"
+  echo "$held $waiting $rc1$rc2 $(cat "$WORK/move1.out" "$WORK/move2.out" | grep -xE 'moved|refused' | LC_ALL=C sort | paste -sd, -) $n"
+}
+check "with the lock: both moves wait for the table, then one is made and the other refused, and no folder is lost in a cycle" \
+  "$(f_race lock "LOCK TABLE public.folders IN SHARE ROW EXCLUSIVE MODE" "l.locktype = 'relation' and l.relation = 'public.folders'::regclass")" "yes 2 00 moved,refused 0"
+check "the control, the same moves without the lock, both checked before either is written: both are made, and both folders are lost in a cycle" \
+  "$(f_race barrier "SELECT pg_advisory_xact_lock(162)" "l.locktype = 'advisory'")" "yes 2 00 moved,moved 2"
+
+echo "Case F: 0008_folders.sql while the platform before it adds a tile"
+mkdir -p "$WORK/unlocked"; grep -v '^LOCK TABLE ' "$ROOT/platform/migrations/0008_folders.sql" >"$WORK/unlocked/0008_folders.sql"
+M8UNLOCKED="$(migdir m8unlocked "$ROOT"/platform/migrations/000[1-7]_*.sql "$WORK/unlocked/0008_folders.sql")"
+# f_deploy <database> <migrations folder>: a bi_app at 0007 with one report and one dashboard; a session holds the dashboard's
+# row as the foreign-key check of a new tile does, waits until another session (the runner) waits for a table, and adds the
+# tile, whose own checks need dashboards and reports. Sets RESULT to "<the session was ready> <the runner's exit code, 0 or 1>
+# <the session's outcome> <deadlocks reported> <tiles> <version>".
+f_deploy() {
+  local ready=no pid out n
+  newdb "$1"
+  runner "$1" "$M1234567" l1
+  app_sql "$1" "insert into public.reports (name, query) values ('migtest-r', '{}'); insert into public.dashboards (name) values ('migtest-d')" >/dev/null
+  docker exec -i -e PGAPPNAME=migtest-old-platform "$DB" psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d "$1" -At >"$WORK/$1.out" 2>&1 <<'SQL' & pid=$!
+BEGIN;
+SELECT id AS d FROM public.dashboards FOR KEY SHARE \gset
+DO $$ BEGIN
+  FOR n IN 1..600 LOOP
+    IF EXISTS (SELECT FROM pg_locks l WHERE NOT l.granted AND l.locktype = 'relation' AND l.pid <> pg_backend_pid()) THEN RETURN; END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RAISE EXCEPTION 'nobody waited';
+END $$;
+INSERT INTO public.dashboard_items (dashboard_id, report_id) SELECT :d, id FROM public.reports;
+COMMIT;
+\echo added
+SQL
+  for _ in $(seq 1 100); do
+    [ "$(sql "$1" "select count(*) from pg_stat_activity where application_name = 'migtest-old-platform' and state = 'active' and query like 'DO %'")" = 1 ] && { ready=yes; break; }
+    sleep 0.1
+  done
+  runner "$1" "$2" l2
+  wait "$pid" || true
+  out="$(cat "$WORK/$1.out")"
+  n="$(printf '%s\n%s\n' "$OUT" "$out" | grep -c 'deadlock detected' || true)"
+  RESULT="$ready $RC $(case "$out" in added) echo added ;; *) echo failed ;; esac) $n $(sql "$1" "select count(*) from public.dashboard_items") $(sql "$1" "select max(version) from public.schema_migrations")"
+}
+f_deploy migtest_l "$M12345678"
+check "the runner waits for the request, the tile is added, and 0008 is applied" "$RESULT" "yes 0 added 0 1 0008"
+f_deploy migtest_m "$M8UNLOCKED"
+check "the control, 0008 without its LOCK TABLE statement: Postgres ends one of the two (deadlock detected)" \
+  "$(case "$RESULT" in "yes 1 added 1 1 0007" | "yes 0 failed 1 0 0008") echo "one of the two" ;; *) echo "$RESULT" ;; esac)" "one of the two"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

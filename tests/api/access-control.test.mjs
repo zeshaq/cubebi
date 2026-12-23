@@ -11,6 +11,7 @@ const MADE_UP = `cubebi_session=${'x'.repeat(43)}`;
 const HARMLESS = [
   ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
   ['PUT', '/api/reports/0', {}], ['DELETE', '/api/reports/0'],
+  ['GET', '/api/folders'], ['POST', '/api/folders', {}], ['PUT', '/api/folders/0', {}], ['DELETE', '/api/folders/0'],
   ['GET', '/api/dashboards'], ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}],
   ['PUT', '/api/dashboards/0', {}], ['DELETE', '/api/dashboards/0'],
   ['POST', '/api/dashboards/0/items', {}], ['PUT', '/api/dashboards/0/items/0', {}],
@@ -18,7 +19,7 @@ const HARMLESS = [
   ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'], ['GET', '/cubejs-api/v1/load'],
   ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
 ];
-const SPELLINGS = ['/Api/Reports', '/API/REPORTS/0', '/api/reports/', '/Cubejs-Api/v1/meta', '/api/auth/callback/x', '/api/health/x', '/API/me'];
+const SPELLINGS = ['/Api/Reports', '/API/REPORTS/0', '/api/reports/', '/Api/Folders', '/API/FOLDERS/0', '/api/folders/', '/Cubejs-Api/v1/meta', '/api/auth/callback/x', '/api/health/x', '/API/me'];
 
 async function raw(method, path, { jar, cookie, csrf, origin, site, body, contentType = 'application/json' } = {}) {
   const headers = {};
@@ -67,20 +68,22 @@ test('every listed route: 401 without a cookie, with a made-up one, and with a d
   }
 });
 
-test('strict and case-sensitive spellings: 401 without a session, 404 with one, including DELETE of a real report id', async (t) => {
+test('strict and case-sensitive spellings: 401 without a session, 404 with one, including DELETE of a real report\'s and a real folder\'s id', async (t) => {
   const o = objects(t);
   const report = await o.report();
+  const folder = await o.folder();
+  const real = [`/API/REPORTS/${report.id}`, `/API/FOLDERS/${folder.id}`];
   const signed = await signedJar();
-  for (const path of [...SPELLINGS, `/API/REPORTS/${report.id}`]) {
+  for (const path of [...SPELLINGS, ...real]) {
+    const method = real.includes(path) ? 'DELETE' : 'GET';
     for (const cookie of ['', MADE_UP]) {
-      const method = path.includes(report.id) ? 'DELETE' : 'GET';
       assert.equal((await raw(method, path, { cookie })).status, 401, `${method} ${path}`);
     }
-    const method = path.includes(report.id) ? 'DELETE' : 'GET';
     const answer = await raw(method, path, { jar: signed.jar, csrf: signed.csrf, origin: ORIGIN });
     assert.equal(answer.status, 404, `${method} ${path}`);
   }
   assert.equal((await api('GET', `/api/reports/${report.id}`)).status, 200, 'the uppercase DELETE removed nothing');
+  assert.equal((await api('PUT', `/api/folders/${folder.id}`, { name: folder.name })).status, 200, 'nor the folder');
 });
 
 test('unauthenticated malformed and 2 MB JSON bodies are 401 before express.json', async () => {
@@ -141,6 +144,9 @@ test('the same unsafe routes pass CSRF and keep their normal behavior', async (t
   const tile = await o.tile(dashboard.id, report.id, 1);
   assert.equal((await api('PUT', `/api/dashboards/${dashboard.id}/items/${tile.id}`, { width: 2 })).status, 200);
   assert.equal((await api('PUT', `/api/dashboards/${dashboard.id}/order`, { itemIds: [tile.id] })).status, 204);
+  const folder = await o.folder();
+  assert.equal((await api('PUT', `/api/folders/${folder.id}`, { name: uniqueName('renamed') })).status, 200);
+  assert.equal((await api('DELETE', `/api/folders/${folder.id}`)).status, 204);
   assert.equal((await api('DELETE', `/api/dashboards/${dashboard.id}/items/${tile.id}`)).status, 204);
   const cube = await api('POST', '/cubejs-api/v1/load', { query: QUERY });
   assert.equal(cube.status, 200);

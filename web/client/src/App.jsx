@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Explore from './pages/Explore.jsx';
+import Home from './pages/Home.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
@@ -221,6 +222,7 @@ export default function App() {
   if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} reportId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
   else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
   else if (section === 'reports') page = <Reports />;
+  else if (section === 'home') page = <Home key={id || 'home'} id={id || undefined} navigate={navigate} />;
   else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
   else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;

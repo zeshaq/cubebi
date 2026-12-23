@@ -19,8 +19,8 @@
 #
 # Slots (plan 1.1 package 8, ADR 0027; D-1.1-p9, p10). CUBEBI_SLOT (or --slot) must be the slot of the tree this script
 # lies in (the slot binding of scripts/slots.sh). Real runs, builds and sign-ins happen in slots 1 to 3 only: --build,
-# --seed-login, --smoke, --package, --check and --discard are refused in slot 0 (the main checkout), so the owner's
-# refresh token is held three times at most; --check and --discard also refuse a run folder whose guard/run.txt does
+# --seed-login, --smoke, --package, --check and --discard are refused in slot 0 (the main checkout) and in the slots 4 to
+# 9, so the owner's refresh token is held three times at most; --check and --discard also refuse a run folder whose guard/run.txt does
 # not record exactly this slot and this worktree (G1 pass 1 of package 8, notes). Slot N's objects: image cubebi-kimiN:local (labelled with that slot's HEAD:kimi), network
 # cubebi-kimi-netN (a bridge with outbound internet, 10.246.(16+20N).0/24), volumes cubebi-kimi-homeN and
 # cubebi-kimi-guardN, the run cubebi-kimi-runN and helpers cubebi-kimi-helperN-…; the clone is taken from the slot
@@ -83,7 +83,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
 for ((i = 1; i <= $#; i++)); do
   if [ "${!i}" = --slot ]; then
     j=$((i + 1)); want="${!j:-}"
-    [[ "$want" =~ ^[0-3]$ ]] || { echo "run-kimi: --slot takes 0, 1, 2 or 3" >&2; echo "KIMI-RUN: REFUSED (--slot); nothing ran"; exit 2; }
+    [[ "$want" =~ ^$SLOT_RE$ ]] || { echo "run-kimi: --slot takes one digit, 0 to 9" >&2; echo "KIMI-RUN: REFUSED (--slot); nothing ran"; exit 2; }
     if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$want" ]; then
       echo "run-kimi: --slot $want and CUBEBI_SLOT=$CUBEBI_SLOT differ" >&2; echo "KIMI-RUN: REFUSED (--slot); nothing ran"; exit 2
     fi
@@ -109,7 +109,7 @@ MAX_EXPORT=$((50 * 1024 * 1024))
 TEST_MODE=0
 if [ "${CUBEBI_KIMI_TEST:-}" = 1 ]; then
   # The slot the self-test itself runs in (its names carry it, so the fingerprint gives them to that slot).
-  [[ "${CUBEBI_KIMI_TEST_SLOT:-}" =~ ^[0-3]$ ]] || { echo "run-kimi: refused: test mode needs CUBEBI_KIMI_TEST_SLOT" >&2
+  [[ "${CUBEBI_KIMI_TEST_SLOT:-}" =~ ^$SLOT_RE$ ]] || { echo "run-kimi: refused: test mode needs CUBEBI_KIMI_TEST_SLOT" >&2
     echo "KIMI-RUN: REFUSED (test mode without its slot); nothing ran"; exit 2; }
   case "$(basename "$(dirname "$REPO")")" in
     cubebi-kimitest.*) [ -f "$(dirname "$REPO")/cubebi-kimitest.marker" ] && TEST_MODE=1 ;;
@@ -123,7 +123,7 @@ fi
 if [ "$TEST_MODE" = 1 ]; then
   # Test mode (the self-test's copy in a throwaway worktree, emulating slot $SLOT): cubebi-kimitestS-<what>$SLOT names,
   # S the slot the self-test runs in; emulated slots 0 and 1 on 10.246.(17+20S).0/24, slot 2 on 10.246.(18+20S).0/24.
-  [ "$SLOT" != 3 ] || { echo "run-kimi: refused: the self-test emulates slots 0 to 2" >&2; echo "KIMI-RUN: REFUSED (test mode in slot 3); nothing ran"; exit 2; }
+  [ "$SLOT" -le 2 ] || { echo "run-kimi: refused: the self-test emulates slots 0 to 2" >&2; echo "KIMI-RUN: REFUSED (test mode in slot $SLOT); nothing ran"; exit 2; }
   TB="cubebi-kimitest$(slot_sfx "$CUBEBI_KIMI_TEST_SLOT")-"
   IMAGE="${TB}image$SLOT:local"; NET="${TB}net$SLOT"
   SUBNET="10.246.$(( (SLOT == 2 ? 18 : 17) + 20 * CUBEBI_KIMI_TEST_SLOT )).0/24"
@@ -134,16 +134,22 @@ if [ "$TEST_MODE" = 1 ]; then
   COPY_PROJECTS="${TB}rb0 ${TB}rb1 ${TB}rb2"
   DEV_PORTS="${CUBEBI_KIMI_TEST_DEV_PORTS:-18553 18555}"
 else
-  IMAGE="$(slot_kimi_image "$SLOT")"; NET="$(slot_kimi_net "$SLOT")"; SUBNET="$(slot_kimi_subnet "$SLOT")"
-  HOME_VOL="$(slot_kimi_home "$SLOT")"; GUARD_VOL="$(slot_kimi_guard "$SLOT")"; RUN_NAME="$(slot_kimi_run "$SLOT")"
-  HELPER="$(slot_kimi_helper "$SLOT")"; LIVE_NET=cubebi-net; LIVE_PROJECT=cubebi
+  # A slot without Kimi objects (4 to 9) has no names for them: every form but --self-test is refused there first.
+  IMAGE=""; NET=""; SUBNET=""; HOME_VOL=""; GUARD_VOL=""; RUN_NAME=""; HELPER=""
+  if slot_kimi_net "$SLOT" >/dev/null; then
+    IMAGE="$(slot_kimi_image "$SLOT")"; NET="$(slot_kimi_net "$SLOT")"; SUBNET="$(slot_kimi_subnet "$SLOT")"
+    HOME_VOL="$(slot_kimi_home "$SLOT")"; GUARD_VOL="$(slot_kimi_guard "$SLOT")"; RUN_NAME="$(slot_kimi_run "$SLOT")"
+    HELPER="$(slot_kimi_helper "$SLOT")"
+  fi
+  LIVE_NET=cubebi-net; LIVE_PROJECT=cubebi
   FP_EXTRA=(); COPY_PREFIXES="$(slot_copy_project "$SLOT")-"
-  COPY_PROJECTS="cubebi-rb cubebi-rb1 cubebi-rb2 cubebi-rb3"
+  COPY_PROJECTS=""
+  for n in $SLOT_ALL; do COPY_PROJECTS+="$(slot_copy_project "$n") "; done
   DEV_PORTS="18453 18455"
 fi
 # Every slot's copy ports (the probe's targets besides the live stack).
 COPY_PORTS_ALL=""
-for n in 0 1 2 3; do
+for n in $SLOT_ALL; do
   for p in 18550 18551 18552 18554 18556; do COPY_PORTS_ALL+="$(slot_port "$n" "$p") "; done
 done
 SLOT_LOG=""
@@ -553,9 +559,12 @@ def probe(t):
             hits.append(t)
     except OSError:
         pass
-threads = [threading.Thread(target=probe, args=(t,)) for t in sys.argv[1:]]
-for th in threads: th.start()
-for th in threads: th.join()
+# 200 at a time: with ten slots' copies there can be more addresses than the container may have processes (512).
+targets = sys.argv[1:]
+for i in range(0, len(targets), 200):
+    threads = [threading.Thread(target=probe, args=(t,)) for t in targets[i:i + 200]]
+    for th in threads: th.start()
+    for th in threads: th.join()
 for h in sorted(hits): print(f"reachable {h}")
 print(f"probed {len(sys.argv) - 1} address(es)")
 sys.exit(1 if hits else 0)
@@ -662,7 +671,8 @@ check_tmpdir() {
     case "$t/" in "$SLOT_MAIN/"*) refuse "TMPDIR ($t) is the main checkout or inside it" ;; esac
     # Nor any slot worktree, whether it exists or not (G1 pass 1 of package 8, notes).
     local n
-    for n in 1 2 3; do
+    for n in $SLOT_ALL; do
+      [ "$n" != 0 ] || continue
       case "$t/" in "$SLOT_MAIN-slot$n/"*) refuse "TMPDIR ($t) is slot $n's worktree or inside it" ;; esac
     done
   fi
@@ -888,13 +898,14 @@ read_tokens() {
 
 # ---- Forms ----------------------------------------------------------------------------------------------------------
 
-# refuse_slot0 <form>: real runs, builds and sign-ins only in slots 1 to 3 (D-1.1-p10).
-refuse_slot0() {
-  [ "$SLOT" != 0 ] || refuse "$1 is refused in slot 0 (the main checkout): Kimi runs, builds and signs in only in slots 1 to 3 (D-1.1-p10); run it from a slot worktree with --slot N"
+# kimi_slot_only <form> [die]: real runs, builds and sign-ins, and what is done with a run's patch, only in the slots of
+# SLOT_KIMI, 1 to 3 (D-1.1-p10). Refused in any other slot, with refuse (or die, for --discard, which prints no KIMI-RUN line).
+kimi_slot_only() {
+  [[ "$SLOT" =~ ^$SLOT_KIMI_RE$ ]] || "${2:-refuse}" "$1 is refused in slot $SLOT: Kimi runs, builds and signs in, and its patches are checked and discarded, only in slots 1 to 3 (D-1.1-p10); run it from such a slot's worktree with --slot N"
 }
 
 do_build() {
-  refuse_slot0 --build
+  kimi_slot_only --build
   need_tools; check_tmpdir; read_head
   [ -z "$(rgit status --porcelain=v1 -uall -- kimi)" ] || refuse "kimi/ differs from HEAD; commit it first"
   local ctx
@@ -916,7 +927,7 @@ do_build() {
 
 do_seed() {
   local replace="$1" v item
-  refuse_slot0 --seed-login
+  kimi_slot_only --seed-login
   need_tools; check_tmpdir; read_head; check_image
   for item in config.toml device_id region; do
     [ -f "$LOGIN_DIR/$item" ] && [ ! -L "$LOGIN_DIR/$item" ] || refuse "$LOGIN_DIR/$item is missing (sign in with the kimi CLI first)"
@@ -1020,7 +1031,7 @@ on_signal() {
 
 do_run() {
   local form="$1" brief="$2" plan="$3" pkg="$4" tmo="$5"
-  refuse_slot0 "--$form"
+  kimi_slot_only "--$form"
   need_tools; check_tmpdir; check_tree_clean; read_head; read_version_file
   if [ "$form" = package ]; then
     [ -f "$brief" ] || refuse "the brief $brief is missing"
@@ -1328,7 +1339,7 @@ run_slot_ok() {
 
 do_check() {
   local run="$1" tmo="$2" why
-  refuse_slot0 --check
+  kimi_slot_only --check
   need_tools
   run="$(realpath -e "$run" 2>/dev/null)" || refuse "no such run folder"
   local cg="$run/guard"
@@ -1396,7 +1407,7 @@ SH
 
 do_discard() {
   local run why
-  [ "$SLOT" != 0 ] || die "--discard is refused in slot 0 (the main checkout): Kimi runs, and their patches, are only in slots 1 to 3 (D-1.1-p10); run it from the run's slot worktree with --slot N"
+  kimi_slot_only --discard die
   run="$(realpath -e "$1" 2>/dev/null)" || die "no such run folder"
   [ -f "$run/guard/run.txt" ] && [ -f "$run/guard/patch.diff" ] && [ -f "$run/guard/commit" ] || die "$run is not a run folder of this launcher"
   why="$(run_slot_ok "$run/guard/run.txt")" || die "$why; nothing was changed"
@@ -1717,7 +1728,7 @@ self_test() {
     if [ -n "$DEVPID" ]; then kill "$DEVPID" 2>/dev/null || true; fi
     local c k
     # Never with an empty or unexpected prefix: the filters below would then match other names.
-    [[ "${TB:-}" =~ ^cubebi-kimitest[1-3]?-$ ]] || { echo "run-kimi: self-test cleanup refused: no test prefix" >&2; return 0; }
+    [[ "${TB:-}" =~ ^cubebi-kimitest$SLOT_N_RE?-$ ]] || { echo "run-kimi: self-test cleanup refused: no test prefix" >&2; return 0; }
     for c in $(docker ps -a --filter "name=^$TB" --format '{{.Names}}'); do
       case "$c" in "$TB"*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
     done
@@ -2267,7 +2278,7 @@ while True:
   expect "guard/run.txt records the slot and the worktree" 0 \
     "$(grep -qx 'slot=1' "$(runfolder good)/guard/run.txt" && grep -qx "worktree=$R" "$(runfolder good)/guard/run.txt" && echo 0 || echo 1)"
   expect "the probe's targets hold every slot's copy ports at the gateway" 0 \
-    "$(grep '^probe_targets=' "$(runfolder good)/guard/run.txt" | grep -qE ":18550 .*:18566 .*:18576 .*:18586( |$)" && echo 0 || echo 1)"
+    "$(grep '^probe_targets=' "$(runfolder good)/guard/run.txt" | grep -qE ":18550 .*:18566 .*:18576 .*:18586 .*:18590 .*:18600 .*:18616 .*:18626 .*:18636 .*:18646( |$)" && echo 0 || echo 1)"
   expect "  ... and the end probe ran too, and nothing answered" 0 \
     "$(grep -q '^end_probe_result=passed' "$(runfolder good)/guard/run.txt" && echo 0 || echo 1)"
   local f0
@@ -2276,7 +2287,38 @@ while True:
     # shellcheck disable=SC2086 # the form and its arguments, split on purpose
     RT="$M" ST=0 L "slot0${f0%% *}" $f0
     expect "emulated slot 0 (the main checkout): ${f0%% *} REFUSED, exit 2 (D-1.1-p10)" "2 0" "$rc $(has 'is refused in slot 0')"
+    expect "  ... with the reason: only in slots 1 to 3" 0 "$(has 'only in slots 1 to 3')"
   done
+  # The three forms outside test mode, in worktrees of slots 0, 1, 4 and 9 (test mode refuses a slot above 2 earlier, with
+  # another text, so the text is what counts). A stub docker comes first on PATH: none of them may call it. In slot 1 the
+  # same call goes on to the form's next check.
+  local ks kt
+  mkdir -p "$T/kbin" "$T/runs/realmode"; rm -f "$T/kdocker-calls"
+  printf '#!/bin/sh\necho "$*" >>"%s/kdocker-calls"\nexit 1\n' "$T" >"$T/kbin/docker"; chmod +x "$T/kbin/docker"
+  # Slot 1's real Kimi names are in play here, so the stub is proved first; if it is not the docker these calls would run,
+  # the self-test stops.
+  slot_stub_is_docker "$T/kbin:$PATH" "$T/kdocker-calls" "$T/kbin/docker" ||
+    { echo "run-kimi: --self-test stopped: the stub $T/kbin/docker is not the docker the cases outside test mode would run (cannot be run, or another docker comes first); none of them was run" >&2; exit 2; }
+  gw_ "$M" worktree add -q --detach "$T/repo-slot4" base; gw_ "$M" worktree add -q --detach "$T/repo-slot9" base
+  realmode() { # realmode <slot> <args...>: sets out and rc
+    local w="$M"; [ "$1" = 0 ] || w="$T/repo-slot$1"
+    rc=0; out="$(cd "$w" && env -u CUBEBI_KIMI_TEST -u CUBEBI_KIMI_TEST_SLOT CUBEBI_SLOT="$1" TMPDIR="$T/runs/realmode" PATH="$T/kbin:$PATH" \
+      bash "$w/scripts/run-kimi.sh" "${@:2}" 2>&1)" || rc=$?
+  }
+  for f0 in "--build|is not slot 1's scratch folder" "--check $T/no-such-run|no such run folder" "--discard $T/no-such-run|no such run folder"; do
+    kt="${f0#*|}"; f0="${f0%%|*}"
+    for ks in 0 4 9; do
+      # shellcheck disable=SC2086
+      realmode "$ks" $f0
+      expect "slot $ks, not in test mode: ${f0%% *} is refused, exit 2, 'only in slots 1 to 3'" "2 0 0" "$rc $(has "${f0%% *} is refused in slot $ks") $(has 'only in slots 1 to 3')"
+    done
+    # shellcheck disable=SC2086
+    realmode 1 $f0
+    expect "  ... in slot 1 it goes on, to its next check" "2 1 0" "$rc $(has 'only in slots 1 to 3') $(has "$kt")"
+  done
+  expect "  ... and none of these calls reached docker" no "$([ -e "$T/kdocker-calls" ] && echo yes || echo no)"
+  rc=0; out="$(cd "$T/repo-slot4" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=4 TMPDIR="$T/runs/realmode" bash "$T/repo-slot4/scripts/run-kimi.sh" --build 2>&1)" || rc=$?
+  expect "test mode in slot 4: refused by its own text (the self-test emulates slots 0 to 2)" "2 0 0" "$rc $(has 'emulates slots 0 to 2') $(has 'REFUSED (test mode in slot 4)')"
   RT="$R2" ST=2 L s2-check-s1 --check "$(runfolder good)"
   expect "--check in slot 2 of a run folder slot 1 recorded: REFUSED, exit 2" "2 0" "$rc $(has 'recorded slot is 1, but this launcher runs in slot 2')"
   RT="$R2" ST=2 L s2-discard-s1 --discard "$(runfolder good)"

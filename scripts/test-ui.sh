@@ -48,8 +48,8 @@
 # A hit fails the run.
 #
 # Leftovers: the objects of the checks are named apitest-ui-<random>-…. A check that is repeated (tests/ui/run.mjs) has what
-# its first attempt made removed first, by the runner. The run refuses to start while an apitest- report or dashboard
-# exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
+# its first attempt made removed first, by the runner. The run refuses to start while an apitest- report, dashboard
+# or folder exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
 # in a psql session under SET ROLE bi_app), and counts again. The delete also runs when the script is interrupted. After a
 # kill -9 of the script the container ends, but the objects stay and the next run refuses: make a new copy.
 # A "view as" context (plan 1.4 package 9) belongs to a session, and the runner stops one that a failed check left. The
@@ -152,7 +152,7 @@ under_tmp() { case "$1/" in "$TMP_BASE"/?*) return 0 ;; esac; return 1; }
 
 # tmp_problem <resolved TMPDIR>: the rules of rehearse-rebuild.sh for the folder a script writes in: not the repository,
 # one of its parents or inside it, nor (in any slot) the main checkout or a slot worktree, whether it exists or not; in
-# slot N a folder named slotN. Also refused in slot 0: a folder named slot1 to slot3, which is another slot's. Inside a
+# slot N a folder named slotN. Also refused in slot 0: a folder named slot1 to slot9, which is another slot's. Inside a
 # rehearsal's copy folder ROOT is that folder, which lies in TMPDIR by design, so only its slot's name is checked there.
 # Prints why and returns 1, or prints nothing.
 tmp_problem() {
@@ -160,11 +160,11 @@ tmp_problem() {
   base="$(basename -- "$1")"
   if [ "$SLOT" != 0 ]; then
     [ "$base" = "slot$SLOT" ] || { echo "TMPDIR ($1) is not slot $SLOT's scratch folder (a folder named slot$SLOT)"; return 1; }
-  elif [[ "$base" =~ ^slot[1-3]$ ]]; then
+  elif [[ "$base" =~ ^slot$SLOT_N_RE$ ]]; then
     echo "TMPDIR ($1) is the scratch folder of another slot"; return 1
   fi
   [ "$SLOT_KIND" != copy ] || return 0
-  for n in - 0 1 2 3; do
+  for n in - $SLOT_ALL; do
     case "$n" in
       -) t="$ROOT"; what="the repository" ;;
       0) t="$SLOT_MAIN"; what="the main checkout" ;;
@@ -283,8 +283,12 @@ self_test() {
   run_ui CUBEBI_URL=http://127.0.0.1:18450 CUBEBI_TESTS_ALLOW_LIVE=1 CI=true --
   refused "the live address with CUBEBI_TESTS_ALLOW_LIVE=1" "is the live stack"
   run_ui CUBEBI_URL=http://127.0.0.1:18456 --; refused "the live admin listener" "is the live stack"
-  for url in http://127.0.0.1:18560 http://127.0.0.1:18570 http://127.0.0.1:18580; do
+  for url in http://127.0.0.1:18560 http://127.0.0.1:18570 http://127.0.0.1:18580 http://127.0.0.1:18590 http://127.0.0.1:18599 \
+    http://127.0.0.1:18600 http://127.0.0.1:18640 http://127.0.0.1:18649; do
     run_ui CUBEBI_URL=$url --; refused "another slot's copy ($url)" "is the copy of another slot"
+  done
+  for url in http://127.0.0.1:18540 http://127.0.0.1:18549 http://127.0.0.1:18650; do
+    run_ui CUBEBI_URL=$url --; refused "a port that is no slot's ($url)" "is not the address of"
   done
   for url in http://127.0.0.1:18551 http://127.0.0.1:18552 http://127.0.0.1:18554 http://127.0.0.1:18556; do
     run_ui CUBEBI_URL=$url --; refused "another port of the copy ($url)" "is not the app's port"
@@ -332,10 +336,16 @@ EOF
   run_ui TMPDIR="$repo-slot2/x" --; refused "TMPDIR inside a slot worktree" "is inside slot 2's worktree"
   run_ui TMPDIR="$tmp/other/link" --; refused "TMPDIR a symbolic link into the checkout" "is inside the repository"
   run_ui TMPDIR="$tmp/other/slot1" --; refused "another slot's scratch folder" "is the scratch folder of another slot"
+  mkdir -p "$tmp/other/slot4" "$tmp/other/slot9" "$repo-slot9/x"
+  run_ui TMPDIR="$tmp/other/slot4" --; refused "slot 4's scratch folder" "is the scratch folder of another slot"
+  run_ui TMPDIR="$tmp/other/slot9" --; refused "slot 9's scratch folder" "is the scratch folder of another slot"
+  run_ui TMPDIR="$repo-slot9/x" --; refused "TMPDIR inside slot 9's worktree" "is inside slot 9's worktree"
   in_slot() { # in_slot <kind> <slot> <TMPDIR>: what tmp_problem says there, with the throwaway repository as the main checkout
     ( SLOT="$2"; SLOT_KIND="$1"; SLOT_MAIN="$repo"; ROOT="$repo-slot$2"; tmp_problem "$3" || true )
   }
   expect "in slot 1 its own scratch folder is accepted" "" "$(in_slot worktree 1 "$tmp/other/slot1")"
+  expect "in slot 9 its own is accepted, slot 1's is not" "|TMPDIR ($tmp/other/slot1) is not slot 9's scratch folder (a folder named slot9)" \
+    "$(in_slot worktree 9 "$tmp/other/slot9")|$(in_slot worktree 9 "$tmp/other/slot1")"
   expect "  ... slot 2's is refused" "TMPDIR ($tmp/other/slot2) is not slot 1's scratch folder (a folder named slot1)" "$(in_slot worktree 1 "$tmp/other/slot2")"
   expect "  ... and a folder named slot1 inside the main checkout" "TMPDIR ($repo/slot1) is inside the main checkout" "$(in_slot worktree 1 "$repo/slot1")"
   expect "in slot 1's copy folder the rehearsal's TMPDIR, its parent, is accepted" "" \
@@ -550,11 +560,14 @@ TMP_BASE=""
 if [ "$mode" = run ]; then
   url="${CUBEBI_URL:-$COPY_URL}"; url="${url%/}"
   if [ "$url" != "$COPY_URL" ]; then
+    # Another slot's copy: any port of the copies' range (18550 to 18649, scripts/slots.sh) but this slot's own ten.
+    if [[ "$url" =~ ^http://127\.0\.0\.1:$SLOT_COPY_PORT_RE$ ]] && [[ "$url" != http://127.0.0.1:"$(slot_port4 "$SLOT")"? ]]; then
+      refuse "$url is the copy of another slot; slot $SLOT's is $COPY_URL"
+    fi
     case "$url" in
       http://localhost:* | http://localhost) refuse "CUBEBI_URL=$url: the one address is $COPY_URL, never localhost" ;;
       http://127.0.0.1:1845[0-9]) refuse "$url is the live stack: the checks sign people out and write, and no variable opens it. Point CUBEBI_URL at the slot's copy ($COPY_URL)" ;;
       http://127.0.0.1:"$(slot_port4 "$SLOT")"[0-9]) refuse "$url is not the app's port of the copy, which is $COPY_URL" ;;
-      http://127.0.0.1:185[5-8][0-9]) refuse "$url is the copy of another slot; slot $SLOT's is $COPY_URL" ;;
       *) refuse "CUBEBI_URL=$url is not the address of slot $SLOT's copy ($COPY_URL)" ;;
     esac
   fi
@@ -592,9 +605,9 @@ why="$(dockerfile_problem "$ROOT/tests/ui/Dockerfile" "$NODE_IMAGE")" || refuse 
 
 # ---- 5. The copy ---------------------------------------------------------------------------------------------------
 psql_q() { docker exec "$COPY-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
-# leftovers: the number of reports and dashboards whose name starts with apitest- (as test-api.sh counts them).
+# leftovers: the number of reports, dashboards and folders whose name starts with apitest- (as test-api.sh counts them).
 leftovers() {
-  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%')"
+  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%') + (select count(*) from folders where name like 'apitest-%')"
 }
 # contexts: the number of sessions that hold a "view as" context; returns 1 when it is not read as a number.
 contexts() {
@@ -608,7 +621,8 @@ content_hash() {
   local out
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" 2>/dev/null)" || return 1
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 
@@ -616,7 +630,7 @@ content_hash() {
   refuse "a container named $CONTAINER already exists (another run?); it is not removed automatically (test-ui.sh --clean removes it)"
 before_left="$(leftovers)" || refuse "could not read $COPY-db (is the copy running? KEEP=1 ./scripts/rehearse-rebuild.sh --worktree)"
 [ "$before_left" = 0 ] || {
-  echo "test-ui: $before_left apitest- report(s) or dashboard(s) already exist on $COPY-db; refusing to run." >&2
+  echo "test-ui: $before_left apitest- report(s), dashboard(s) or folder(s) already exist on $COPY-db; refusing to run." >&2
   echo "test-ui: they are left from a run that was killed, or were made by hand; make a new copy." >&2
   exit 1
 }
@@ -649,9 +663,15 @@ echo "Image: $IMAGE $(docker image inspect -f '{{.Id}}' "$IMAGE")"
 # ---- 6. The run ----------------------------------------------------------------------------------------------------
 OBJECTS="apitest-ui-$(openssl rand -hex 4)"
 [[ "$OBJECTS" =~ ^apitest-ui-[0-9a-f]{8}$ ]] || refuse "no random name for this run's objects"
-# delete_own: this run's reports and dashboards, by that exact prefix, as the app's own role.
+# delete_own: this run's dashboards and reports, then its folders, by that exact prefix, as the app's own role. The folders
+# go leaves first in the tree they form now (a check may have moved them): each round deletes those that hold nothing.
 delete_own() {
-  psql_q -q -c "begin; set local role bi_app; delete from dashboards where name like '$OBJECTS-%'; delete from reports where name like '$OBJECTS-%'; commit" >/dev/null
+  psql_q -q -c "begin; set local role bi_app; delete from dashboards where name like '$OBJECTS-%'; delete from reports where name like '$OBJECTS-%';
+    do \$\$ begin loop
+      delete from folders f where f.name like '$OBJECTS-%' and not exists (select from folders c where c.parent_id = f.id)
+        and not exists (select from reports r where r.folder_id = f.id) and not exists (select from dashboards d where d.folder_id = f.id);
+      exit when not found;
+    end loop; end \$\$; commit" >/dev/null
 }
 started=0; judged=0
 on_exit() {

@@ -2,7 +2,8 @@
 
 **Status:** Accepted · **Date:** 2026-12-11 · **Applies from:** epic 1.1, package 8 (task 1.1.8) · **Amends:**
 [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) (its consequence "only one builder runs at a time") and
-[ADR 0026](/decisions/0026-kimi-second-builder) (one Kimi run, network and sign-in volume per slot)
+[ADR 0026](/decisions/0026-kimi-second-builder) (one Kimi run, network and sign-in volume per slot) · **Amended by:**
+[ADR 0042](/decisions/0042-nine-slots-and-building-ahead) (2026-12-22: nine slots, the guard copies from `origin/main`, building ahead)
 
 ## Context
 

@@ -5,12 +5,12 @@
 #   CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh             # the stack on 18450: CI's own stack, or on the
 #                                                               # owner's word only (the tests write)
 #   ... ./scripts/test-api.sh --set core                        # only that set's programs (a part, not the whole run);
-#                                                               # the sets: core, roles, audit, view-as
+#                                                               # the sets: core, sessions, roles, audit, view-as
 #   ./scripts/test-api.sh --list-sets                           # the sets' names, one per line, and nothing else
 #
-# The sets (plan 1.4 package 10; four since plan 1.7 package 2). One table (API_SETS below) names every program this script
-# runs and its set: "core" is the node --test files, sessions.mjs and access-matrix.mjs; "roles" is roles.mjs, "audit" is
-# audit.mjs and "view-as" is view-as.mjs. Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
+# The sets (plan 1.4 package 10; five since plan 1.6 package 2). One table (API_SETS below) names every program this script
+# runs and its set: "core" is the node --test files and access-matrix.mjs; "sessions" is sessions.mjs (its own since plan 1.6 package
+# 2: it is the longest program), "roles" is roles.mjs, "audit" is audit.mjs and "view-as" is view-as.mjs. Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
 # set's; the setup (all seventeen users, the group, the first administrator's check), the content hash, the leftover
 # checks, the scan of the run's audit records and the clean-up are the same in every case. CI runs one job `api` per name
 # that --list-sets prints, each on a stack of its own (.github/workflows/ci.yml), so no set may need what another leaves.
@@ -33,9 +33,9 @@
 # CUBEBI_URL defaults to http://127.0.0.1:18450, which is refused without CUBEBI_TESTS_ALLOW_LIVE=1. The container
 # prefix comes from the same choice; a CUBEBI_PREFIX that disagrees with it is refused.
 #
-# Then, through docker exec on <prefix>-db (read-only psql): no apitest- report or dashboard may exist, and a
-# SHA-256 of the saved content (the ordered rows of reports, dashboards and dashboard_items) is taken; only the hash
-# is printed. The tests run in a pinned Node container (cubebi-apitest, --rm, host network, the tests mounted
+# Then, through docker exec on <prefix>-db (read-only psql): no apitest- report, dashboard or folder may exist, and a
+# SHA-256 of the saved content (the ordered rows of reports, dashboards, dashboard_items and folders) is taken; only the
+# hash is printed. The tests run in a pinned Node container (cubebi-apitest, --rm, host network, the tests mounted
 # read-only), with the length of the stack's internal token read from <prefix>-platform (never the value). Afterwards
 # the hash is taken again: the run fails if a test failed, if the hash changed, or if an apitest- object is left.
 #
@@ -178,7 +178,8 @@ COPY_PORT4="$(slot_port4 "$SLOT")"
 
 # ---- 0b. The sets of programs, and the arguments (plan 1.4 package 10; the header above) --------------------------
 # One line per set: "<name>: <programs>". '*.test.mjs' stands for all the node --test files, which run as one program.
-API_SETS='core: *.test.mjs sessions.mjs access-matrix.mjs
+API_SETS='core: *.test.mjs access-matrix.mjs
+sessions: sessions.mjs
 roles: roles.mjs
 audit: audit.mjs
 view-as: view-as.mjs'
@@ -271,16 +272,17 @@ export CUBEBI_URL="$url"
 # ---- 2. Everything below acts on the stack the allow-list chose. ------------------------------------------------
 psql_q() { docker exec "$prefix-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
 
-# leftovers: the number of reports and dashboards whose name starts with apitest-.
+# leftovers: the number of reports, dashboards and folders whose name starts with apitest-.
 leftovers() {
-  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%')"
+  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%') + (select count(*) from folders where name like 'apitest-%')"
 }
 # content_hash: as in rehearse-rebuild.sh (rule 5 of the 1.1 plan), but empty content is allowed.
 content_hash() {
   local out
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" 2>/dev/null)" || return 1
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 
@@ -288,7 +290,7 @@ echo "API tests against $target: $url (containers $prefix-…)"
 if [ "$mode" = set ]; then echo "Only the set $API_SET (a part, not the whole run): ${RUN[*]}"; fi
 before_left="$(leftovers)" || refuse "could not read $prefix-db (is the stack running?)"
 [ "$before_left" = 0 ] || {
-  echo "test-api: $before_left apitest- report(s) or dashboard(s) already exist on $prefix-db; refusing to run." >&2
+  echo "test-api: $before_left apitest- report(s), dashboard(s) or folder(s) already exist on $prefix-db; refusing to run." >&2
   echo "test-api: they are left from an earlier run or were made by hand; find and delete them first." >&2
   exit 1
 }

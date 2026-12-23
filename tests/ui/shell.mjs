@@ -3,12 +3,12 @@
 
 // The names the demo users carry in the account menu, and the items their roles see (D-1.5-a; R6 of plan 2.0).
 export const PEOPLE = {
-  'demo-viewer': { shown: 'Demo Viewer', items: ['Dashboards', 'Reports'] },
-  'demo-explorer': { shown: 'Demo Explorer', items: ['Dashboards', 'Reports', 'Explore'] },
-  'demo-developer': { shown: 'Demo Developer', items: ['Dashboards', 'Reports', 'Explore', 'Data model'] },
-  'demo-finance': { shown: 'Demo Finance', items: ['Dashboards', 'Reports'] },
-  'demo-de': { shown: 'Demo Germany', items: ['Dashboards', 'Reports'] },
-  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Reports', 'Explore', 'Data model', 'Audit log'] },
+  'demo-viewer': { shown: 'Demo Viewer', items: ['Home', 'Dashboards', 'Reports'] },
+  'demo-explorer': { shown: 'Demo Explorer', items: ['Home', 'Dashboards', 'Reports', 'Explore'] },
+  'demo-developer': { shown: 'Demo Developer', items: ['Home', 'Dashboards', 'Reports', 'Explore', 'Data model'] },
+  'demo-finance': { shown: 'Demo Finance', items: ['Home', 'Dashboards', 'Reports'] },
+  'demo-de': { shown: 'Demo Germany', items: ['Home', 'Dashboards', 'Reports'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Audit log'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */
@@ -31,9 +31,9 @@ export async function openNavigation(t, page) {
 
 /** Opens the account menu by keyboard (an admin's first item is "View as…"), closes it with Escape, and says where focus is: on its button. */
 export async function escapeFromAccountMenu(t, page, user, firstItem = 'Sign out') {
-  const { shown } = PEOPLE[user];
+  const { shown, items } = PEOPLE[user];
   await openNavigation(t, page);
-  if (t.narrow) t.equal(await page.active(), 'Dashboards', 'the active element once the navigation is open');
+  if (t.narrow) t.equal(await page.active(), items[0], 'the active element once the navigation is open');
   await page.focus('.user-menu > button');
   await page.press('Enter');
   await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');

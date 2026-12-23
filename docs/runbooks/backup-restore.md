@@ -38,7 +38,7 @@ a manual procedure.
 
 | State | Where | Back it up? |
 |---|---|---|
-| Saved reports, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
+| Saved reports, dashboards, folders, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
 | Sign-in sessions | Table `sessions` in `bi_app` ([ADR 0025](/decisions/0025-sign-in-and-sessions)) | **No.** The backup keeps the table but never a row, and a restore empties it: everyone signs in again |
 | Sign-out cut-offs | Table `signed_out_everywhere` in `bi_app` | **Yes.** Every sign-out writes one. An older restore loses later cut-offs; repeat "Sign out everywhere" for anyone who signed out after the backup |
 | Audit log | Table `audit_log` in `bi_app` ([ADR 0032](/decisions/0032-audit-log)) | **Yes**, in every backup. Kept forever and append-only; a restore puts it back to the backup's time (see the restore's notes) |
@@ -180,7 +180,10 @@ SELECT s.nspname AS schema,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s',
     coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname)))), false, true, '')))[1]::text::int AS reports,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboards', s.nspname), false, true, '')))[1]::text::int AS dashboards,
-  (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1]::text::int AS tiles
+  (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1]::text::int AS tiles,
+  CASE WHEN to_regclass(format('%I.folders', s.nspname)) IS NULL THEN 'none (before migration 0008)'
+    ELSE (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.folders', s.nspname), false, true, '')))[1]::text
+  END AS folders
 FROM pg_namespace s
 WHERE (s.nspname = 'public' OR s.nspname LIKE 'restore\_saved\_%')
   AND coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname))) IS NOT NULL
@@ -194,7 +197,8 @@ It prints one line per schema that holds the app's tables: `public` (what the ap
 set-aside `restore_saved_…` (what it showed before). `./scripts/verify.sh` checks that the stack works; it does not
 look at the saved reports and dashboards, so these counts, and the app itself, are how you check the content. The
 reports were the table `charts` until migration 0007 (task 1.6.1): the blocks count and accept either name, so content
-from before it is seen too.
+from before it is seen too. Folders came with migration 0008 (task 1.6.2): for a schema from before it the last column
+says "none (before migration 0008)" instead of a count.
 
 **4. Restore:**
 
@@ -321,9 +325,10 @@ SQL
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump from before migration 0007 holds
-  the table `charts`; `cubebi-migrate` renames it to `reports`, with every row and id. A dump taken by
+  the table `charts`; `cubebi-migrate` renames it to `reports`, with every row and id. In a dump from before migration
+  0008 nothing is in a folder, so every report and dashboard is then at Home. A dump taken by
   a newer version of CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (197 checks, 201 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (199 checks, 203 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
@@ -393,11 +398,13 @@ SELECT format('%s schema %s, which holds %s.',
   CASE WHEN coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname))) IS NULL
          OR to_regclass(format('%I.dashboards', s.nspname)) IS NULL
          OR to_regclass(format('%I.dashboard_items', s.nspname)) IS NULL THEN 'none of the app tables'
-    ELSE format('%s report(s), %s dashboard(s) and %s tile(s)',
+    ELSE format('%s report(s), %s dashboard(s), %s tile(s) and %s',
       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s',
         coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname)))), false, true, '')))[1],
       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboards', s.nspname), false, true, '')))[1],
-      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1])
+      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1],
+      CASE WHEN to_regclass(format('%I.folders', s.nspname)) IS NULL THEN 'no table of folders (before migration 0008)'
+        ELSE (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.folders', s.nspname), false, true, '')))[1]::text || ' folder(s)' END)
   END)
 FROM pg_namespace s
 WHERE s.nspname IN ('public', :'saved')

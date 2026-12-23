@@ -20,13 +20,16 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 197 checks of the running stack (201 on a copy, 199 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 199 checks of the running stack (203 on a copy, 201 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
 CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh   # also fail when the running Cube does not hold this tree's
                                          # cube.js and model (the main checkout, at the deploy)
 CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh [ref]   # rebuild a renamed copy from a commit (default HEAD), verify, remove
+                                         # (every form that makes a copy first takes one of the tickets <scratch>/tickets/1,
+                                         # 2, …, waiting up to 90 minutes, and needs 200 GB free, 20 in slot 0; in slots 1
+                                         # to 9 no tickets folder is a refusal, exit 2; the orchestrator makes the files)
 CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/rehearse-rebuild.sh --worktree   # the same from the working tree (TMPDIR:
                                          # the slot's scratch folder <scratch>/slotN, slot 0's <scratch>/slot0 like the
                                          # others; never inside the main checkout or a slot worktree)
@@ -45,7 +48,7 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:1855
                                          # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
                                          # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
 CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set <name>]   # API tests (tests/api/)
-                                         # against a copy; --set core|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
+                                         # against a copy; --set core|sessions|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
                                          # the whole run; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
@@ -88,13 +91,14 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
 F=<scratch>/fp-slotN; W=<slot's worktree>; mkdir -p "$F" || exit 1; for f in agent-fingerprint.sh slots.sh; do
-  h="$(git -C "$W" rev-parse --verify -q "HEAD:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
+  h="$(git -C "$W" rev-parse --verify -q "refs/remotes/origin/main:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
   [ "$(git hash-object --no-filters -- "$F/$f")" = "$h" ] || { echo "guard copy $f: not exported and proved; stop" >&2; exit 1; }
 done; echo "guard copies proved: $F"
                                          # orchestrator, at a slot's clean start, as a command of its own: copies of both
-                                         # guard scripts from the slot's committed HEAD, each proved equal to its blob, in its
-                                         # own scratch folder outside every slot's scratch folder <scratch>/slotN (slot 0's
-                                         # <scratch>/slot0 included); a failed export exits 1 and stops; without the line
+                                         # guard scripts from origin/main (as last fetched; never from the slot's branch,
+                                         # ADR 0042), each proved equal to its blob, in its own
+                                         # scratch folder outside every <scratch>/slotN (slot 0's <scratch>/slot0
+                                         # included); a failed export exits 1 and stops; without the line
                                          # "guard copies proved" there are no copies to run
 bash "$F/agent-fingerprint.sh" capture <file> --repo <slot's worktree> --slot N --slot-log <log>   # repo and stack
                                          # fingerprint of slot N with those copies (never the script in the slot's worktree;
@@ -147,8 +151,8 @@ checkout or a slot worktree, when `CUBEBI_SLOT` is not that slot, or when it hol
 
 ```sh
 R="$(git rev-parse --show-toplevel 2>/dev/null)"; G="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-M="${G%/.git}"; N=x; case "$R" in "$M") N=0 ;; "$M"-slot[123]) N="${R##*-slot}" ;; esac
-W="$(ls -d "$M"-slot[123] 2>/dev/null)"; S="${CUBEBI_SLOT:-${W:+unset}}"; S="${S:-0}"
+M="${G%/.git}"; N=x; case "$R" in "$M") N=0 ;; "$M"-slot[1-9]) N="${R##*-slot}" ;; esac
+W="$(ls -d "$M"-slot[1-9] 2>/dev/null)"; S="${CUBEBI_SLOT:-${W:+unset}}"; S="${S:-0}"
 if [ -z "$R" ] || [ "${R#/}" = "$R" ] || [ "$G" != "$M/.git" ] || [ ! -d "$G" ] || [ "$N" = x ] || [ "$S" != "$N" ] ||
    [ ! -d "$R/docs" ] || ! grep -qs '"name": "cubebi-docs"' "$R/docs/package.json"; then
   echo "refused: run this in the main checkout or a slot worktree of a cubebi clone (with docs/package.json), with CUBEBI_SLOT set to its slot; R='$R'" >&2; false
@@ -245,9 +249,9 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 
 1. **Isolation.** The host is shared with unrelated projects. Everything is named `cubebi-…`, on network
    `cubebi-net` (`10.246.10.0/24`), with ports on `127.0.0.1` from the `1845x` range. The throwaway copies use
-   `127.0.0.1` ports `1855x` (slot 0), `1856x`, `1857x` and `1858x` (slots 1 to 3) and the subnets `10.246.11.0/24`
-   (slot 0), `.31`, `.51` and `.71` (slots 1 to 3); throwaway test networks use `10.246.12` to `.14` and `.17` to
-   `.18` (slot 0) and the same plus 20, 40 or 60 in the third number (slots 1 to 3). The standing exceptions are
+   `127.0.0.1` ports `18550+10N` to `18556+10N` in slot N, 0 to 9 (`1855x` in slot 0 to `1864x` in slot 9), and the
+   subnets `10.246.(11+20N).0/24` (`.11` in slot 0 to `.191` in slot 9); throwaway test networks use `10.246.12` to
+   `.14` and `.17` to `.18` (slot 0) and the same plus 20N in the third number (slot N). The standing exceptions are
    Kimi's networks `cubebi-kimi-net1`, `-net2` and `-net3` (`10.246.36.0/24`, `.56`, `.76`; ADR 0026, D-1.1-k6,
    D-1.1-p9), bridges with outbound internet, and the containers `scripts/run-kimi.sh` starts on them: per slot N, the
    run `cubebi-kimi-runN` and its helpers `cubebi-kimi-helperN-probe-…` and `cubebi-kimi-helperN-check-…` (outside
@@ -271,8 +275,8 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/` (template in
 `docs/plans/README.md`), gate P, clean start (the orchestrator confirms that the slot's throwaway copy does not exist,
 since a builder's first run would replace a copy kept for a review, and that the slot's last logged event is an end; a
-slot with no event in the log is idle) and fingerprint (with copies of the guard scripts exported from the slot's
-committed `HEAD` and proved by hash, see "Guards" below), build, evidence check, checkpoint
+slot with no event in the log is idle) and fingerprint (with copies of the guard scripts exported from
+`origin/main` and proved by hash, see "Guards" below), build, evidence check, checkpoint
 commit, G1, fix rounds, integrate, merge. **The one exception is a Kimi package** ("A Kimi package" in
 `docs/guide/workflow.md`): run, `--check`, commit Kimi's patch alone, the Kimi pre-evidence pass by Fable, step two by
 `opus-builder`, and only then the evidence and the second pass. Nothing from a Kimi patch is executed or loaded on
@@ -286,17 +290,17 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
 - **Rules for tests** (standing rules for builders, rules 4 and 5 of the 1.1 plan): tests never use a literal id; a
   "missing" object is one the test created and then deleted itself (serial ids are not reused), and test objects
   are named `apitest-…` and deleted also on failure. Saved content is compared by hash, not by count: the hash is
-  taken over the ordered rows of `reports`, `dashboards` and `dashboard_items` through
+  taken over the ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: one `api` job per set that
-  `./scripts/test-api.sh --list-sets` prints (four today, twelve jobs in all), and every job must pass: `stack` builds, starts
+  `./scripts/test-api.sh --list-sets` prints (five today, thirteen jobs in all), and every job must pass: `stack` builds, starts
   and verifies the stack and runs `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`,
-  `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
-  `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files, the session cases and the
-  authorisation test matrix; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
+  `api (sessions)`, `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
+  `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files and the
+  authorisation test matrix; `sessions`: the session cases; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`), a dump from before migration 0007 (`old`) and
   the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
@@ -335,7 +339,7 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   path. Only committed work is reviewed. Nothing writes to the reviewed slot's worktree and copy, or to the live
   stack, while a review runs. **While any sub-agent is running** (builder or reviewer, in any slot), do not fetch,
   pull, merge into `main`, tag or deploy, and do not push a branch whose slot has an agent running; a slot with no
-  agent running may be committed and pushed with a plain `git push origin <branch>` (never `-u`). Up to three
+  agent running may be committed and pushed with a plain `git push origin <branch>` (never `-u`). Up to nine
   builders, one per slot ([Parallel packages](docs/guide/workflow.md#parallel-packages)); packages that run alone have
   no other agent beside them. Findings go verbatim to a
   builder as a fix round (at most two per gate, then the owner decides); every blocker is fixed and every "should
@@ -344,11 +348,13 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   and run again. Record the review in the pull request, the plan's gate log (with the approved head commit and the
   agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** never run the fingerprint script in the watched slot's worktree, which that slot's builder may change:
-  at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD`
-  side by side into a folder of your own scratch folder (never a work tree, never a slot's scratch folder
+  at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main`
+  (never from the slot's branch) side by side into a folder of your own scratch folder (never a work tree, never a
+  slot's scratch folder
   `<scratch>/slotN`, slot 0's `<scratch>/slot0` included) with the export line of the commands block, which stops
   (exit 1) at a failed export and proves each copy (`git hash-object` of the copy equals
-  `git -C <worktree> rev-parse HEAD:scripts/<file>`); no line "guard copies proved", no copies. Take every capture, the
+  `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`); no line "guard copies proved", no
+  copies. Take every capture, the
   comparison and the slot-log events with those copies:
   `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` (the main checkout for slot 0) into the
   scratch folder (never inside a work tree, never inside a `<scratch>/slotN`, and the slot log neither) before and after

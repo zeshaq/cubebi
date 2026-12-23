@@ -241,9 +241,51 @@ describe('through the app', () => {
   it('an update counts the version and moves updated_at in the one statement, and leaves the owner', async () => {
     expect((await send(await session('explorer'), 'PUT', '/api/reports/41', json)).status).toBe(200);
     const sent = seen.find((q) => q.text === REPORT_SQL.update);
-    expect(sent?.values).toEqual([41, json.name, '', query, 'json', { type: 'table' }]);
+    expect(sent?.values).toEqual([41, json.name, '', query, 'json', { type: 'table' }, false, null]);
     expect(REPORT_SQL.update).toContain('version=version+1, updated_at=now()');
     expect(REPORT_SQL.update).not.toContain('owner_sub');
+  });
+
+  it.each([
+    [6, [true, 6]],
+    [null, [true, null]],
+  ])('a full update with folder_id %j files the report in the same statement', async (folder, placed) => {
+    const s = await session('explorer');
+    expect((await send(s, 'PUT', '/api/reports/41', { ...json, folder_id: folder })).status).toBe(200);
+    expect(seen.find((q) => q.text === REPORT_SQL.update)?.values?.slice(6)).toEqual(placed);
+    expect(REPORT_SQL.update).toContain('folder_id=CASE WHEN $7::boolean THEN $8::int ELSE folder_id END');
+  });
+
+  it.each([6, null])('a body with only folder_id %j changes the place, the version and the time', async (folder) => {
+    // An Explorer may file any report, also an sql one: nothing of the query is read or written.
+    const s = await session('explorer');
+    expect((await send(s, 'PUT', '/api/reports/41', { folder_id: folder })).status).toBe(200);
+    expect(seen.map((q) => q.text)).toEqual(['BEGIN', REPORT_SQL.place, AUDIT_SQL.insert, 'COMMIT']);
+    expect(seen[1]?.values).toEqual([41, folder]);
+    expect(REPORT_SQL.place).toBe(
+      'UPDATE reports SET folder_id=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *',
+    );
+    found = false;
+    expect((await send(s, 'PUT', '/api/reports/41', { folder_id: folder })).status).toBe(404);
+  });
+
+  it('any key beside folder_id makes it a full save, with every check of one', async () => {
+    const s = await session('explorer');
+    const answer = async (body: unknown) => {
+      const a = await send(s, 'PUT', '/api/reports/41', body);
+      return [a.status, (JSON.parse(a.body) as { error: string }).error];
+    };
+    expect(await answer({ folder_id: 6, version: 2 })).toEqual([400, 'name is required']);
+    expect(await answer({ folder_id: 6, name: 'x', query })).toEqual([400, 'query_kind is required']);
+    expect(await answer({ ...json, folder_id: '6' })).toEqual([400, 'folder_id must be null or a positive integer']);
+    expect(await answer({ folder_id: true })).toEqual([400, 'folder_id must be null or a positive integer']);
+    expect(await answer({ ...sql, folder_id: 6 })).toEqual([403, 'Not allowed for your role']);
+    expect(seen).toEqual([]);
+  });
+
+  it('a create starts at Home: a folder_id in its body is not stored', async () => {
+    expect((await send(await session('explorer'), 'POST', '/api/reports', { ...json, folder_id: 6 })).status).toBe(201);
+    expect(REPORT_SQL.insert).not.toContain('folder_id');
   });
 
   it('a delete locks the report, deletes and counts its tiles, then the report', async () => {

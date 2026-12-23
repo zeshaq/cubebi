@@ -38,13 +38,15 @@ const PATHS = {
       <path d="M12.5 2.75v2.5H10" />
     </>
   ),
-  // The rail (plan 2.0 package 2): the brand mark, its four pages, its controls.
+  // The rail (plan 2.0 package 2): the brand mark, its pages, its controls.
   logo: (
     <>
       <path d="M8 1.75l5.5 3v6.5L8 14.25l-5.5-3v-6.5z" />
       <path d="M2.5 4.75L8 7.75l5.5-3M8 7.75v6.5" />
     </>
   ),
+  home: <path d="M2.5 7.25L8 2.5l5.5 4.75M4 6.25v7.25h8V6.25M6.5 13.5V9.75h3v3.75" />,
+  folder: <path d="M2 12.25v-8.5c0-.55.45-1 1-1h3l1.5 1.75H13c.55 0 1 .45 1 1v6.75c0 .55-.45 1-1 1H3c-.55 0-1-.45-1-1z" />,
   dashboards: (
     <>
       <rect x="2" y="2" width="5" height="6" rx="1" />

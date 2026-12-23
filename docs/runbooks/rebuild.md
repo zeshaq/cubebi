@@ -213,6 +213,13 @@ platform's chart and dashboard pages fail; a browser tab opened before the deplo
 loaded again. **The way back** is, as for 1.4.6, an owner-decided restore of `bi_app` from that backup: the earlier
 `cubebi-migrate` refuses a database that holds 0007.
 
+**Upgrading an existing install to task 1.6.2** (folders, [ADR 0040](/decisions/0040-folders)): no `.env` key is added. Take the usual
+backup first, then the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate` applies `0008_folders.sql`, which
+adds the table `folders` and the empty column `folder_id` to `reports` and `dashboards` (so everything starts at Home, and no
+row is changed otherwise) and the folder's actions to the audit log's checks, and `cubebi-platform` and `cubebi-proxy` are rebuilt and
+recreated. **The way back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a
+database that holds 0008.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier
@@ -288,7 +295,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 197 checks (201 on a copy, 199 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 199 checks (203 on a copy, 201 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -406,13 +413,35 @@ KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit> --worktree   # a q
 ```
 
 **Slots** (plan 1.1 package 8, [ADR 0027](/decisions/0027-parallel-builders)): the names below are slot 0's, the main
-checkout's. In slot N (1 to 3), run it from the slot's worktree with `CUBEBI_SLOT=N` (or `--slot N`) and `TMPDIR` set to
+checkout's. In slot N (1 to 9), run it from the slot's worktree with `CUBEBI_SLOT=N` (or `--slot N`) and `TMPDIR` set to
 the slot's scratch folder (a folder named `slotN`): the copy is then `cubebi-rbN` on `127.0.0.1:18550+10N` to
 `18556+10N` and `10.246.(11+20N).0/24`, its folders `cubebi-rehearsalN-XXXXXX`, and a name, port or subnet of another
 slot fails the guards like a live one. `CUBEBI_SLOT` must be the slot of the tree the script lies in; while any slot
 worktree exists it has no default (the main checkout needs `CUBEBI_SLOT=0`). `KEEP=1` prints the slot with the six
-variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0. See
+variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0; one from
+before task 1.1.13 knows the slots up to 3, so rehearse it (and `--upgrade-from` it) in slot 0, 1, 2 or 3. See
 [Slots](/reference/configuration#slots).
+
+**Tickets and free disk** (plan 1.1 package 12, [ADR 0042](/decisions/0042-nine-slots-and-building-ahead)). Before a copy is
+made (a normal run, `--upgrade-from` and `--quick`; not `--remove` or `--self-test`), and before anything is exported:
+
+- **Free disk.** `TMPDIR` and Docker's data folder must each have 200 GB free, in slot 0 20 GB. When `docker info` names
+  containerd's snapshotter, the images and the build cache lie in containerd's own folder, so `/var/lib/containerd` must have
+  it too. Docker does not say where that folder is: a containerd set up to keep its data elsewhere is not found, and its
+  disk is not checked. Less space is refused (exit 2, "Nothing was done"), and so is a folder or a size that cannot be read.
+  Only a data folder of Docker or containerd that does not exist on this host (Docker in a virtual machine) is passed over, with
+  a line that says so. No option and no variable lowers the line.
+- **A ticket.** The run locks one of the files `<scratch>/tickets/1`, `2`, … (`<scratch>` is the folder `TMPDIR` lies in) and
+  holds it until it ends, however it ends. Their number, six today, is how many rehearsals run at once. With none free it
+  waits, says so every minute, and after 90 minutes ends with exit 2 and "Nothing was done". A copy kept with `KEEP=1`
+  holds no ticket once the run has ended.
+- **No tickets.** In slots 1 to 9 a missing folder, or one without a file named by a number, is refused (exit 2) with the
+  line that makes it. A symbolic link is no ticket. Slot 0 says "no cap" and goes on, so CI and a clone without slots need none. The orchestrator makes
+  the files, and makes them again after a restart of the host has emptied the scratch folder. They are read-only, since the lock
+  needs no more and no file is then added by mistake, which would raise the cap:
+  `mkdir -p <scratch>/tickets && (cd <scratch>/tickets && chmod 755 . && touch 1 2 3 4 5 6 && chmod 444 1 2 3 4 5 6 && chmod 555 .)`.
+- **"Ticket lost"** before the last line: the process that held the ticket ended during the run, so another rehearsal may
+  have run past the cap. The verdict and the exit status are those of the rehearsal all the same.
 
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1:1845x` and `localhost:1845x`
@@ -440,8 +469,8 @@ The modes:
   tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
   the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
-  ordered rows of `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migration 0007 read as
-  that migration leaves it; only the hash is printed), then brings the target
+  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migrations 0007 and
+  0008 read as they leave it; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is
