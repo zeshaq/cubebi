@@ -112,11 +112,13 @@ export default async function reports(t) {
           t.equal(grant.status, 200, 'grant the access');
         }
         await reader.goto('#/reports');
+        await reader.settled();
         const at = (await reader.texts('.list-main strong')).indexOf(name);
         t.ok(at >= 0, 'the shared report is visible');
         t.equal(await reader.count(`.list-row:nth-child(${at + 1}) button`), 0, 'delete requires full access');
         await reader.click(`.list-row:nth-child(${at + 1}) .list-main`);
-        await reader.waitFor((n) => document.querySelector('.title-input')?.value === n, 'the report in Explore', { args: [name] });
+        await reader.waitFor((n) => document.querySelector('.title-input')?.value === n || document.querySelector('.page-title h1')?.innerText === n, 'the report in Explore', { args: [name] });
+        t.equal(await reader.count('.title-input'), level === 'edit' ? 1 : 0, 'renaming requires edit access');
         await reader.settled();
         const actions = await reader.texts('.page-actions button');
         t.equal(actions.includes('Save report') || actions.includes('Save'), level === 'edit', 'saving requires edit access');
