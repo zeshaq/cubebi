@@ -19,6 +19,9 @@ export interface WorldReport {
   query: unknown;
 }
 export interface WorldDashboard {
+  document?: import('../../src/dashboardFormat.js').DashboardDocument;
+  revision?: number;
+  published_version?: number;
   id: number;
   name: string;
   folder_id: number | null;
@@ -104,6 +107,10 @@ export class World {
     const one = <T extends { id: number }>(rows: T[], id: unknown): T[] => rows.filter((r) => r.id === id);
     const change = <T extends { id: number }>(rows: T[], id: unknown, fields: Partial<T>): Reply =>
       reply(one(rows, id).map((r) => Object.assign(r, fields)));
+    if (text.startsWith('UPDATE dashboards SET draft='))
+      return reply([{ ...this.dashboards[0], draft: b, revision: 2 }]);
+    if (text.startsWith('SELECT document FROM dashboard_versions'))
+      return reply([{ document: this.dashboards[0]?.document }]);
     switch (text) {
       case ACCESS_SQL.folders:
       case FOLDER_SQL.list:

@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = [
   'folder.grant',
   'dashboard.create',
   'dashboard.update',
+  'dashboard.publish',
+  'dashboard.restore',
   'dashboard.delete',
   'dashboard.move',
   'dashboard.grant',

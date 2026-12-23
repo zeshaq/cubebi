@@ -22,6 +22,7 @@ import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
+import { checkFieldSwitchers } from './switchers.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
@@ -126,7 +127,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
-  registerDashboards(app, pool, onRefused);
+  registerDashboards(app, pool, onRefused, (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config));
   registerDashboardLinks(app, pool, onRefused);
   registerPresets(app, pool, onRefused);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.

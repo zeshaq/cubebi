@@ -35,7 +35,7 @@
 # prefix comes from the same choice; a CUBEBI_PREFIX that disagrees with it is refused.
 #
 # Then, through docker exec on <prefix>-db (read-only psql): no apitest- report, dashboard or folder may exist, and a
-# SHA-256 of the saved content (the ordered rows of reports, dashboards, dashboard_items, dashboard_presets and folders, and the grants) is taken; only the
+# SHA-256 of the saved content (the ordered rows of reports, dashboards, dashboard_items, dashboard_presets, dashboard_versions and folders, and the grants) is taken; only the
 # hash is printed. The tests run in a pinned Node container (cubebi-apitest, --rm, host network, the tests mounted
 # read-only), with the length of the stack's internal token read from <prefix>-platform (never the value). Afterwards
 # the hash is taken again: the run fails if a test failed, if the hash changed, or if an apitest- object is left.
@@ -300,6 +300,7 @@ content_hash() {
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_presets t" \
+    -c "select coalesce(json_agg(v order by v.dashboard_id, v.number), '[]') from (select dashboard_id, number, document, published_at, published_by_name from dashboard_versions) v" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from (select $kind, principal_type, principal, level from content_grants) g" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64

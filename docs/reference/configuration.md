@@ -451,6 +451,7 @@ unmatched):
 | `POST /api/reports`; `PUT`, `DELETE /api/reports/:id`; `POST /api/folders`; `PUT`, `DELETE /api/folders/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write`; for a report with `query_kind` `sql` the `POST` and the `PUT` also need `cube.semantic-sql`, refused with the same 403 and record (a `PUT` of only `folder_id` does not: it files the report and saves no query) |
 | `GET`/`HEAD /api/dashboard-links/:slug` | `content.read` with view on the dashboard. Missing and inaccessible targets both return 404 |
 | `PUT /api/dashboards/:id/slug` | `content.write` with edit on the dashboard. Changes are audited as `dashboard.update` |
+| Dashboard draft, history, publish and restore endpoints | `content.write` with edit on the dashboard. Draft changes, publication and restoration are audited |
 | `GET`/`HEAD /api/dashboards/:id/presets` | `content.read` with view on the dashboard |
 | `POST /api/dashboards/:id/presets`, `PUT` and `DELETE /api/dashboards/:id/presets/:presetId` | `content.write` with view for the person's own presets or edit for shared ones |
 | `GET`/`HEAD` and `PUT` for `/api/reports/:id/grants`, `/api/dashboards/:id/grants`, `/api/folders/:id/grants`; `GET`/`HEAD /api/people` | `content.write`; the grant routes also require full content access |
@@ -570,6 +571,9 @@ dashboard that does not exist answers 404.
 | `PUT, DELETE /api/folders/:id` | Rename or move one; delete an empty one |
 | `GET /api/dashboard-links/:slug` | Resolve a model link to `{id,name}`. Readers still need access to the dashboard and its reports |
 | `PUT /api/dashboards/:id/slug` | Set the unique dashboard `slug` (1–64 lowercase ASCII letters or digits with single internal hyphens) or pass `null` to clear it. Returns `{slug}` or 409 if taken. Existing links to a changed slug stop working |
+| `GET /api/dashboards/:id/draft`, `PUT /api/dashboards/:id/draft` | Read the current draft or apply a single editor change with its revision. A stale revision returns 409 |
+| `GET /api/dashboards/:id/versions` | Up to 200 published versions, newest first. Only full access reveals publisher names |
+| `POST /api/dashboards/:id/publish`, `POST /api/dashboards/:id/restore` | Publish the current draft or restore a numbered snapshot into the draft. Both require its revision |
 | `GET, POST /api/dashboards` | List (with tile counts), create |
 | `GET, PUT, DELETE /api/dashboards/:id` | Read with tiles (each with its whole `report`), update name/description/date range, delete. A `PUT` with exactly `folder_id` files it ([Folders](#folders)) |
 | `POST /api/dashboards/:id/items` | Add a report as a tile (`report_id`, `width` 1 or 2) |
@@ -733,7 +737,7 @@ Creating and changing folders happen one after the other (a table lock), so two 
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `content_grants` (migration 0009), `dashboard_presets` (migration 0011), `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `content_grants` (migration 0009), `dashboard_presets` (migration 0011), `dashboard_versions` (migration 0013), `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 **The read role `cubebi_ops`** ([ADR 0038](/decisions/0038-ops-read-role)) is for the scripts' and the runbook's reads of
@@ -900,7 +904,7 @@ append-only.
 | `report.delete` | ok, `report` | `cascaded_items`: the tiles the delete removed | In the change's transaction |
 | `folder.create`, `folder.update`, `folder.delete` | ok, `folder` | none. A move and a rename are both `folder.update` | In the change's transaction. Filing a report or dashboard is `report.update` or `dashboard.update` |
 | `chart.create`, `chart.update`, `chart.delete` | ok, `chart` | as the report's | History: reports were charts until migration `0007_reports.sql`. The records are kept and can be searched; none is written any more |
-| `dashboard.create`, `dashboard.update` | ok, `dashboard` | none | In the change's transaction |
+| `dashboard.create`, `dashboard.update`, `dashboard.publish`, `dashboard.restore` | ok, `dashboard` | none | In the change's transaction |
 | `dashboard.delete` | ok, `dashboard` | `cascaded_items` | In the change's transaction |
 | `dashboard.item.add`, `dashboard.item.update`, `dashboard.item.remove` | ok, `dashboard_item` | `dashboard_id` | In the change's transaction |
 | `dashboard.preset.save`, `dashboard.preset.delete` | ok, `dashboard_preset` | `dashboard_id` | Only shared presets, in the change's transaction |

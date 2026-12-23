@@ -75,6 +75,8 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'folder.grant': { actor: ACTOR, action: 'folder.grant', objectId: 5, detail: GRANTED },
   'dashboard.create': { actor: ACTOR, action: 'dashboard.create', objectId: 3 },
   'dashboard.update': { actor: ACTOR, action: 'dashboard.update', objectId: 3 },
+  'dashboard.publish': { actor: ACTOR, action: 'dashboard.publish', objectId: 3 },
+  'dashboard.restore': { actor: ACTOR, action: 'dashboard.restore', objectId: 3 },
   'dashboard.delete': { actor: ACTOR, action: 'dashboard.delete', objectId: 3, detail: { cascaded_items: 2 } },
   'dashboard.move': { actor: ACTOR, action: 'dashboard.move', objectId: 3, detail: MOVED },
   'dashboard.grant': { actor: ACTOR, action: 'dashboard.grant', objectId: 3, detail: GRANTED },
@@ -124,27 +126,35 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0011 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0013 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0013_dashboard_versions.sql', import.meta.url), 'utf8');
+    const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
     const objects =
-      /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
+      /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(eleven)?.[1] ?? '';
     expect([...actions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
     expect([...objects.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_OBJECT_TYPES]);
     const presets = AUDIT_ACTIONS.filter((a) => a.startsWith('dashboard.preset.'));
     expect(presets).toEqual(['dashboard.preset.save', 'dashboard.preset.delete']);
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      [...AUDIT_ACTIONS].filter((a) => !a.startsWith('dashboard.preset.')),
+      [...AUDIT_ACTIONS].filter(
+        (a) => !a.startsWith('dashboard.preset.') && !['dashboard.publish', 'dashboard.restore'].includes(a),
+      ),
     );
     // 0008's list is the same without the moves and grants, 0007's also without the folder actions, and 0004's also
     // without the report actions (0007) and the two view-as actions (0006): nothing went.
     const types8 = await readFile(TYPES_MIGRATION, 'utf8');
     const eighth = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
-    const old = AUDIT_ACTIONS.filter((a) => !/\.(move|grant)$/.test(a) && !a.startsWith('dashboard.preset.'));
+    const old = AUDIT_ACTIONS.filter(
+      (a) =>
+        !/\.(move|grant)$/.test(a) &&
+        !a.startsWith('dashboard.preset.') &&
+        !['dashboard.publish', 'dashboard.restore'].includes(a),
+    );
     expect([...eighth.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(old);
     const before = await readFile(new URL('../migrations/0007_reports.sql', import.meta.url), 'utf8');
     const seventh = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(before)?.[1] ?? '';
@@ -221,6 +231,8 @@ describe('auditRecord: every action and its detail keys', () => {
       'folder.grant': 'ok folder principal_type,principal,level,previous_level',
       'dashboard.create': 'ok dashboard ',
       'dashboard.update': 'ok dashboard ',
+      'dashboard.publish': 'ok dashboard ',
+      'dashboard.restore': 'ok dashboard ',
       'dashboard.delete': 'ok dashboard cascaded_items',
       'dashboard.move': 'ok dashboard from_folder_id,to_folder_id',
       'dashboard.grant': 'ok dashboard principal_type,principal,level,previous_level',

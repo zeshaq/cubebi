@@ -228,6 +228,11 @@ adds the moves and grants to the audit log's actions. `cubebi-platform` and `cub
 back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a database that
 holds 0009.
 
+**Upgrading to dashboard history (2.1.3).** Back up the app database before rebuilding.
+Migration 0013 copies every existing dashboard document to version 1 and installs triggers for
+legacy writes. Allow space for those snapshots and for subsequent versions. A rollback requires
+restoring the matching pre-upgrade backup on a copy before switching back to the old build.
+
 **Upgrading to dashboard links (2.5.2).** Back up the app database before rebuilding. Migration 0012 adds a
 nullable unique slug to dashboards. Existing dashboards keep their content and start without a slug.
 A fresh demo seed names Sales overview `category-detail`. On a previously seeded installation, an editor can set it manually.

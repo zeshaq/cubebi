@@ -88,6 +88,13 @@
 #           their rows with slug NULL; slug is text, nullable, last, with no default, a UNIQUE constraint and a CHECK
 #           of the slug shape and length; valid and 64-character slugs pass, malformed and over-long ones and a
 #           duplicate are refused, and a second run changes nothing.
+#        V. 0013_dashboard_versions.sql on a bi_app at 0012 holding dashboards: only it runs; the existing dashboards
+#           keep their documents with draft NULL and revision and published_version 1, and each gets a version 1
+#           snapshot of its document with published_by_name NULL; draft is jsonb nullable and revision and
+#           published_version are int NOT NULL with default 1; dashboard_versions has the columns and primary key
+#           (dashboard_id, number) and a foreign key on dashboard_id that cascades; a duplicate, a version for a
+#           missing dashboard and a missing number, document or published_at are refused; and a second run
+#           changes nothing.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -1360,6 +1367,76 @@ check "a second run finds nothing to apply and changes nothing" \
   "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac) $([ "$(snapshot migtest_slug)" = "$before" ] && echo same)" "0 yes same"
 check "  ... and the slugs set above are still there" \
   "$(sql migtest_slug "select (select count(*) from public.dashboards where slug is null) || ' ' || (select count(*) from public.dashboards where slug = 'abc-123-def') || ' ' || (select count(*) from public.dashboards where char_length(slug) = 64) || ' ' || (select count(*) from public.dashboards where slug = 'a')")" "3 1 1 1"
+
+echo "Case V: 0013_dashboard_versions.sql on a bi_app at 0012 holding dashboards"
+M0013="$(migdir m0013 "$ROOT"/platform/migrations/000[1-9]_*.sql "$ROOT"/platform/migrations/001[01]_*.sql "$ROOT/platform/migrations/0012_dashboard_slugs.sql" "$ROOT/platform/migrations/0013_dashboard_versions.sql")"
+SUM13="$(sha256sum "$ROOT/platform/migrations/0013_dashboard_versions.sql" | cut -c1-64)"
+newdb migtest_versions
+runner migtest_versions "$M0012" v1
+check "the database is at 0012 before 0013" "$(sql migtest_versions "select max(version) from public.schema_migrations")" 0012
+app_sql migtest_versions "insert into public.dashboards (name) values ('migtest-one'), ('migtest-two')" >/dev/null
+check "before: two dashboards, and no draft, revision, published_version or dashboard_versions" \
+  "$(sql migtest_versions "select (select count(*) from public.dashboards) || ' ' || (select count(*) from pg_attribute where attrelid = 'public.dashboards'::regclass and attname in ('draft', 'revision', 'published_version')) || ' ' || (select to_regclass('public.dashboard_versions') is null)")" "2 0 true"
+runner migtest_versions "$M0013" v2
+check "the runner applies 0013_dashboard_versions.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"at version 0012; applying 0013_dashboard_versions.sql"*"applied 0013_dashboard_versions.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0013 with the checksum of the file's bytes" \
+  "$(sql migtest_versions "select version || ' ' || name || ' ' || checksum from public.schema_migrations where version = '0013'")" "0013 dashboard_versions $SUM13"
+check "the existing dashboards are kept, with draft NULL and revision and published_version 1" \
+  "$(sql migtest_versions "select string_agg(name || ':' || (document->>'title') || ':' || (draft is null) || ':' || revision || ':' || published_version, ',' order by name) from public.dashboards")" \
+  "migtest-one:migtest-one:true:1:1,migtest-two:migtest-two:true:1:1"
+check "draft is jsonb nullable, revision and published_version are int NOT NULL with default 1, in that order and last" \
+  "$(sql migtest_versions "select string_agg(attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-'), ',' order by a.attnum) from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where a.attrelid = 'public.dashboards'::regclass and attname in ('draft', 'revision', 'published_version')") $(sql migtest_versions "select max(attnum) = (select attnum from pg_attribute where attrelid = 'public.dashboards'::regclass and attname = 'published_version') from pg_attribute where attrelid = 'public.dashboards'::regclass and attnum > 0 and not attisdropped")" \
+  "draft jsonb false -,revision integer true 1,published_version integer true 1 t"
+check "dashboard_versions is owned by bi_app, with dashboard_id, number, document, published_at and published_by_name, all NOT NULL but published_by_name" \
+  "$(sql migtest_versions "select pg_get_userbyid(relowner) from pg_class where oid = 'public.dashboard_versions'::regclass") $(sql migtest_versions "select string_agg(attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull, ',' order by a.attnum) from pg_attribute a where a.attrelid = 'public.dashboard_versions'::regclass and a.attnum > 0 and not attisdropped")" \
+  "bi_app dashboard_id integer true,number integer true,document jsonb true,published_at timestamp with time zone true,published_by_name text false"
+check "  ... its primary key is (dashboard_id, number) and its foreign key is on dashboard_id, cascading" \
+  "$(sql migtest_versions "select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.dashboard_versions'::regclass and contype = 'p'") $(sql migtest_versions "select confrelid = 'public.dashboards'::regclass and confdeltype = 'c' and conkey = array[(select attnum from pg_attribute where attrelid = 'public.dashboard_versions'::regclass and attname = 'dashboard_id')] from pg_constraint where conrelid = 'public.dashboard_versions'::regclass and contype = 'f'")" \
+  "PRIMARY KEY (dashboard_id, number) t"
+check "each existing dashboard got a version 1 snapshot of its document, published and with no publisher" \
+  "$(sql migtest_versions "select count(*) || ' ' || bool_and(v.number = 1 and v.document = d.document and v.published_at is not null and v.published_by_name is null) from public.dashboards d join public.dashboard_versions v on v.dashboard_id = d.id") $(sql migtest_versions "select count(*) from public.dashboard_versions where number <> 1")" "2 true 0"
+app_sql migtest_versions "insert into public.dashboards (name) values ('migtest-new')" >/dev/null
+check "a new dashboard gets draft NULL and revision and published_version 1" \
+  "$(sql migtest_versions "select (draft is null) || ' ' || revision || ' ' || published_version from public.dashboards where name = 'migtest-new'")" "true 1 1"
+# An unexpected successful insert or the wrong error makes the block fail.
+app_sql migtest_versions "
+  do \$\$
+  begin
+    begin
+      insert into public.dashboard_versions (dashboard_id, number, document, published_at)
+        values ((select id from public.dashboards where name = 'migtest-one'), 1, '{}', now());
+      raise exception 'accepted a duplicate version';
+    exception when unique_violation then null; end;
+    begin
+      insert into public.dashboard_versions (dashboard_id, number, document, published_at) values (999999, 1, '{}', now());
+      raise exception 'accepted a version for a missing dashboard';
+    exception when foreign_key_violation then null; end;
+    begin
+      insert into public.dashboard_versions (dashboard_id, number, document, published_at)
+        values ((select id from public.dashboards where name = 'migtest-new'), 1, null, now());
+      raise exception 'accepted a version without a document';
+    exception when not_null_violation then null; end;
+    begin
+      insert into public.dashboard_versions (dashboard_id, number, document, published_at)
+        values ((select id from public.dashboards where name = 'migtest-new'), null, '{}', now());
+      raise exception 'accepted a version without a number';
+    exception when not_null_violation then null; end;
+    begin
+      insert into public.dashboard_versions (dashboard_id, number, document, published_at)
+        values ((select id from public.dashboards where name = 'migtest-new'), 1, '{}', null);
+      raise exception 'accepted a version without published_at';
+    exception when not_null_violation then null; end;
+  end \$\$" >/dev/null
+app_sql migtest_versions "insert into public.dashboard_versions (dashboard_id, number, document, published_at, published_by_name) select id, 2, document, now(), 'migtest' from public.dashboards where name = 'migtest-new'; delete from public.dashboards where name = 'migtest-new'" >/dev/null
+check "deleting a dashboard deletes its versions" \
+  "$(sql migtest_versions "select (select count(*) from public.dashboard_versions where dashboard_id not in (select id from public.dashboards)) || ' ' || (select count(*) from public.dashboard_versions)")" "0 2"
+before="$(snapshot migtest_versions)"
+runner migtest_versions "$M0013" v3
+check "a second run finds nothing to apply and changes nothing" \
+  "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac) $([ "$(snapshot migtest_versions)" = "$before" ] && echo same)" "0 yes same"
+check "  ... and the version 1 snapshots are still there" \
+  "$(sql migtest_versions "select count(*) from public.dashboard_versions where number = 1 and published_by_name is null")" 2
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."
