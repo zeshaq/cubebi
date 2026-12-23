@@ -30,7 +30,7 @@ test('the largest safe integer id is accepted; anything above it is not', () => 
     back: '#/reports/9007199254740991',
   });
   assert.equal(printRoute('#/print/reports/9007199254740992'), null);
-  assert.equal(printRoute('#/print/dashboards/9007199254740993'), null, '9007199254740993 rounds to a safe integer');
+  assert.equal(printRoute('#/print/dashboards/9007199254740993'), null, '9007199254740993 cannot be represented exactly');
   assert.equal(printRoute('#/print/reports/99999999999999999999999999'), null);
 });
 

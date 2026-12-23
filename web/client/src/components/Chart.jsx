@@ -30,7 +30,7 @@ export default function Chart({ resultSet, query, type = 'table', height = 360, 
   if (shown.text) return <EmptyState message={shown.text} />;
   if (shown.view) {
     const View = registry.viewOf(shown.view);
-    return <View {...shown.props} onMark={onMark} />;
+    return onMark && shown.view === 'Table' ? <View {...shown.props} onMark={onMark} /> : <View {...shown.props} />;
   }
   return (
     <div>

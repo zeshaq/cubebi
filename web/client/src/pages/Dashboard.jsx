@@ -229,7 +229,7 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280,
   const type = sql ? 'table' : item.report.viz?.type || 'table';
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
-  const toggles = !paper && type !== "table" && (type !== "kpi" || onDrill);
+  const toggles = !paper && type !== 'table' && (type !== 'kpi' || onDrill);
   const onMark = onDrill && !sql && !loading && resultSet
     ? mark => onDrill({ query: loaded, mark, answered: resultSet.query().timeDimensions }) : undefined;
 

@@ -85,3 +85,13 @@ test('saved range is the implicit default and only a different explicit range is
   assert.equal(formatView(parseView('range=this%20year', saved), saved), 'range=this%20year');
   assert.equal(formatView({ range: 'last 7 days', values: new Map(), cross: new Map() }, saved), '');
 });
+
+test('a print range stays local during sign-in and restores only on the matching print page', () => {
+  const path = '#/print/dashboards/42';
+  const route = path + '?range=last%207%20days';
+  const { path: sent, kept } = toKeep(route, 10);
+  assert.equal(sent, path);
+  assert.equal(toRestore(path, kept, 20), route);
+  assert.equal(toRestore('#/dashboards/42', kept, 20), null);
+  assert.equal(toRestore('#/print/dashboards/43', kept, 20), null);
+});

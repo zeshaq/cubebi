@@ -138,6 +138,27 @@ export default async function dashboard(t) {
     t.equal(page.requests.filter((r) => r.method === 'PUT').length, 0, 'the number of requests that save');
   });
 
+  await t.check('drill into the current dashboard and print its selected dates', async () => {
+    const page = await t.page('demo-viewer');
+    await openDemo(page);
+    await page.choose('.page-actions select', 'Last 90 days');
+    await page.settled();
+    const before = await page.hash();
+    await page.click('.drill-cell button');
+    await page.waitFor(() => document.querySelector('.side-panel li button:enabled'), 'drill options');
+    await page.click('.side-panel button', 'Detail rows');
+    await page.waitFor(() => document.querySelector('.side-panel tbody tr'), 'scoped order lines');
+    t.ok((await page.texts('.side-panel th')).includes('Order number'), 'the order number');
+    await page.click('.side-panel button', 'Close panel');
+    await page.click('.page-actions a', 'Print view');
+    await page.waitFor(() => document.querySelector('.paper .tile tbody tr'), 'print view tiles');
+    t.equal(await page.hash(), before.replace('#/dashboards/', '#/print/dashboards/'), 'the print range');
+    t.equal(await page.count('.paper .drill-cell'), 0, 'no drill buttons on paper');
+    await page.click('.paper-toolbar a', 'Back to dashboard');
+    await page.waitFor(() => document.querySelector('.view-changed'), 'dashboard returns with the range');
+    t.equal(await page.hash(), before, 'same dashboard after printing');
+  });
+
   await t.check('a timed refresh rechecks access before asking for any more tile data', async () => {
     const page = await t.page('demo-viewer');
     await page.goto('#/dashboards');

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { loadMeta } from '../../api.js';
-import DataTable from '../DataTable.jsx';
+import Chart, { DataTable } from '../Chart.jsx';
 import useCubeQuery from '../useCubeQuery.js';
 import Button from '../../ui/Button.jsx';
 import EmptyState from '../../ui/EmptyState.jsx';
@@ -70,6 +70,7 @@ function makeChoices(mark, query, answered, meta, metaError) {
 }
 
 function DrillResult({ query, leftOut, onMark }) {
+  const [chart, setChart] = useState(false);
   const { loading, slow, stopped, stop, error, reference, retry, resultSet, query: loadedQuery } = useCubeQuery(query, { slowAfter: SLOW_AFTER });
   if (error) return <ErrorState what="The drill could not be loaded" message={error} reference={reference} onRetry={retry} />;
   if (stopped) return <EmptyState message="Stopped waiting." action={<Button onClick={retry}>Retry</Button>} />;
@@ -83,12 +84,16 @@ function DrillResult({ query, leftOut, onMark }) {
         </div>
       )}
       {loading && !resultSet && <Skeleton lines={3} block />}
+      {resultSet && leftOut.map((warning) => <p key={warning} className="muted small">{warning}</p>)}
       {resultSet && rows === 0 && !loading && <EmptyState message="No data" />}
       {resultSet && rows > 0 && (
         <>
-          {leftOut.map((warning) => <p key={warning} className="muted small">{warning}</p>)}
-          <DataTable resultSet={resultSet} query={loadedQuery || query} maxRows={500}
-            onMark={onMark && (mark => onMark({ mark, query: loadedQuery, answered: resultSet.query().timeDimensions }))} />
+          {onMark && <Button onClick={() => setChart(value => !value)}>{chart ? 'Show table' : 'Show chart'}</Button>}
+          {chart
+            ? <Chart resultSet={resultSet} query={loadedQuery} type="bar" height={260}
+                onMark={mark => onMark({ mark, query: loadedQuery, answered: resultSet.query().timeDimensions })} />
+            : <DataTable resultSet={resultSet} query={loadedQuery} maxRows={500}
+                onMark={onMark && (mark => onMark({ mark, query: loadedQuery, answered: resultSet.query().timeDimensions }))} />}
         </>
       )}
     </>
