@@ -10921,3 +10921,9 @@ Ten Muse drafts contributed to the implementation, tests and contributor guide. 
 filter applicability, stale file mappings and missing-report refusals. The contributor and testing references complete 1.8.13.
 Verified 2,067 platform tests, 317 web tests, 20 render checks, docs and web builds. Two disposable copies passed 204
 checks each. Core and content API sets and 24 dashboard browser checks passed. No live migration or deployment.
+
+## 2026-12-23 · Two Muse endpoints
+
+The source pool introduced in #98 can use a local list of approved OpenCode aliases. Slots alternate between configured
+servers. Without a list they all retain the original alias. No test slot or Claude or Kimi configuration changed.
+Verified the second provider with an authenticated OpenCode file edit and checked that anonymous model requests fail.

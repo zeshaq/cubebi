@@ -27,6 +27,19 @@ class PoolTest(unittest.TestCase):
         subprocess.run(["git", "-C", self.root, "-c", "user.name=Test", "-c",
                         "user.email=test@example.invalid", *args], check=True)
 
+    def test_local_builder_routing(self):
+        model = POOL["builder_model"]
+        with patch.object(Path, "home", return_value=self.root):
+            self.assertEqual(model(20), "comptech/comptech-ai")
+            config = self.root / ".config/cubebi/builder-models.json"
+            config.parent.mkdir(parents=True)
+            config.write_text('["primary/muse", "gpu-0/muse"]')
+            self.assertEqual([model(n) for n in range(1, 21)], ["primary/muse", "gpu-0/muse"] * 10)
+            for bad in ["[]", "{}", "null", "[1]", '["--flag"]', '["host/"]', "{"]:
+                config.write_text(bad)
+                with self.assertRaises(RuntimeError):
+                    model(1)
+
     def test_builders_are_separate_from_test_leases(self):
         with ExitStack() as stack:
             for n in range(1, 21):
