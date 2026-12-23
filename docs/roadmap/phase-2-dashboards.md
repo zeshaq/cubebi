@@ -42,7 +42,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Includes keyboard confirmation, save retry and focus fixes from 2.0. | L | 2.1.2 | ✅ |
 | 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ✅ |
 | 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ✅ |
-| 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |
+| 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ✅ |
 
 ### 2.3 Controls
 
@@ -99,9 +99,9 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 |---|---|---|---|---|
 | 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row. Includes the Explore follow-ups from 2.0.4. | M | | ✅ |
 | 2.7.2 | Period-over-period comparison (a second query for the earlier period) | S | | ✅ |
-| 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
-| 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
-| 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
+| 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ✅ |
+| 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ✅ |
+| 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ✅ |
 | 2.7.6 | Cancel a running query on the server. Explore and report views now show freshness, allow CSV downloads and let users stop waiting in the browser. | S | | ☐ |
 
 ### 2.8 Workbooks
@@ -129,7 +129,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ☐ |
+| 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ✅ |
 | 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ☐ |
 | 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 

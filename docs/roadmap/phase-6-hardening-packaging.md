@@ -29,7 +29,7 @@ touches the same area.
 | 6.2.1 | `scripts/backup.sh` and `scripts/restore.sh`: all databases, the Keycloak realm, the model repository, configuration; Cube Store is rebuilt, not backed up | M | | ☐ |
 | 6.2.2 | Scheduled backups with retention; a restore drill onto a clean host, checked by `scripts/verify.sh` | M | 6.2.1 | ☐ |
 | 6.2.3 | Upgrade procedure: version file, migrations run before services start, rollback steps; tested by upgrading from the previous tag | M | 1.1.2 | ☐ |
-| 6.2.4 | Policy for upgrading pinned images (Cube, Postgres, Keycloak): bump, verify, release note | S | | ☐ |
+| 6.2.4 | Policy for upgrading pinned images (Cube, Postgres, Keycloak): bump, verify, release note | S | | ✅ |
 
 ### 6.3 Offline release bundle
 
@@ -39,7 +39,7 @@ touches the same area.
 | 6.3.2 | Sign the bundle and publish a software bill of materials; verify Cube's own image signatures at build time | S | 6.3.1 | ☐ |
 | 6.3.3 | `install.sh`: load images, generate secrets, start, seed, run `verify.sh` | M | 6.3.1 | ☐ |
 | 6.3.4 | Install test on a clean virtual machine with networking disabled (AI off) | M | 6.3.3 | ☐ |
-| 6.3.5 | Check that the UI loads nothing from the internet (fonts, icons, scripts) | S | | ☐ |
+| 6.3.5 | Check that the UI loads nothing from the internet (fonts, icons, scripts) | S | | ✅ |
 
 ### 6.4 Observability
 
@@ -54,14 +54,14 @@ touches the same area.
 |---|---|---|---|---|
 | 6.5.1 | Load test: a realistic mix of dashboard views for a target number of concurrent users; record the results | M | | ☐ |
 | 6.5.2 | Tune query concurrency, connection pools and Cube Store; publish a sizing guide (users → CPU, memory, disk) | M | 6.5.1 | ☐ |
-| 6.5.3 | Front-end performance: bundle splitting, lazy-loaded chart library, large-table virtualisation. The chart library is brought forward to Phase 2 (plan 2.6 charts, package 5, D-2.6-j); pages one by one, ECharts in parts and compression in the proxy stay here | S | | ☐ |
+| 6.5.3 | Front-end performance: bundle splitting, lazy-loaded chart library, large-table virtualisation. The chart library is brought forward to Phase 2 (plan 2.6 charts, package 5, D-2.6-j); pages one by one, ECharts in parts and compression in the proxy stay here | S | | ✅ |
 
 ### 6.6 Documentation and release
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 6.6.1 | Complete the guides: user, modeler, administrator, operator; every setting in the configuration reference | L | | ☐ |
-| 6.6.2 | The docs site served from the stack itself, so it is available offline | S | | ☐ |
+| 6.6.2 | The docs site served from the stack itself, so it is available offline | S | | ✅ |
 | 6.6.3 | Accessibility pass on the main flows (keyboard, contrast, screen reader) | M | | ☐ |
 | 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ☐ |
 | 6.6.5 | Release notes, version tag `v1.0.0`, final build-log entry | S | all | ☐ |
