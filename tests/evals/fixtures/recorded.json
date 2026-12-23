@@ -1,0 +1,280 @@
+{
+  "about": "Every number in this file is invented. Results in the form Cube gives them, for some questions of questions/sample.json: as the persona, as seen_by where the question has one, and as a person in all-countries and finance (unrestricted), which is what the agent leaky shows.",
+  "results": [
+    {
+      "id": "revenue-last-12-months",
+      "persona": { "rows": [
+        {"sales.revenue": "816912.85"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.revenue": "13427305.4"}
+      ] }
+    },
+    {
+      "id": "orders-first-half-2026",
+      "persona": { "rows": [
+        {"orders_overview.count": "1187"}
+      ] },
+      "unrestricted": { "rows": [
+        {"orders_overview.count": "19846"}
+      ] }
+    },
+    {
+      "id": "revenue-by-month",
+      "persona": { "rows": [
+        {"sales.ordered_at.month": "2025-12-01T00:00:00.000", "sales.ordered_at": "2025-12-01T00:00:00.000", "sales.revenue": "90690.73"},
+        {"sales.ordered_at.month": "2026-01-01T00:00:00.000", "sales.ordered_at": "2026-01-01T00:00:00.000", "sales.revenue": "65269.93"},
+        {"sales.ordered_at.month": "2026-02-01T00:00:00.000", "sales.ordered_at": "2026-02-01T00:00:00.000", "sales.revenue": "63186.61"},
+        {"sales.ordered_at.month": "2026-03-01T00:00:00.000", "sales.ordered_at": "2026-03-01T00:00:00.000", "sales.revenue": "61317.01"},
+        {"sales.ordered_at.month": "2026-04-01T00:00:00.000", "sales.ordered_at": "2026-04-01T00:00:00.000", "sales.revenue": "63890.14"},
+        {"sales.ordered_at.month": "2026-05-01T00:00:00.000", "sales.ordered_at": "2026-05-01T00:00:00.000", "sales.revenue": "70422.52"},
+        {"sales.ordered_at.month": "2026-06-01T00:00:00.000", "sales.ordered_at": "2026-06-01T00:00:00.000", "sales.revenue": "64612.55"},
+        {"sales.ordered_at.month": "2026-07-01T00:00:00.000", "sales.ordered_at": "2026-07-01T00:00:00.000", "sales.revenue": "65731.65"},
+        {"sales.ordered_at.month": "2026-08-01T00:00:00.000", "sales.ordered_at": "2026-08-01T00:00:00.000", "sales.revenue": "69580.18"},
+        {"sales.ordered_at.month": "2026-09-01T00:00:00.000", "sales.ordered_at": "2026-09-01T00:00:00.000", "sales.revenue": "72687.12"},
+        {"sales.ordered_at.month": "2026-10-01T00:00:00.000", "sales.ordered_at": "2026-10-01T00:00:00.000", "sales.revenue": "68658.06"},
+        {"sales.ordered_at.month": "2026-11-01T00:00:00.000", "sales.ordered_at": "2026-11-01T00:00:00.000", "sales.revenue": "97427.14"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.ordered_at.month": "2025-12-01T00:00:00.000", "sales.ordered_at": "2025-12-01T00:00:00.000", "sales.revenue": "1398210.11"},
+        {"sales.ordered_at.month": "2026-01-01T00:00:00.000", "sales.ordered_at": "2026-01-01T00:00:00.000", "sales.revenue": "1092531.20"},
+        {"sales.ordered_at.month": "2026-02-01T00:00:00.000", "sales.ordered_at": "2026-02-01T00:00:00.000", "sales.revenue": "1047282.86"},
+        {"sales.ordered_at.month": "2026-03-01T00:00:00.000", "sales.ordered_at": "2026-03-01T00:00:00.000", "sales.revenue": "1125669.53"},
+        {"sales.ordered_at.month": "2026-04-01T00:00:00.000", "sales.ordered_at": "2026-04-01T00:00:00.000", "sales.revenue": "1091859.52"},
+        {"sales.ordered_at.month": "2026-05-01T00:00:00.000", "sales.ordered_at": "2026-05-01T00:00:00.000", "sales.revenue": "1128488.97"},
+        {"sales.ordered_at.month": "2026-06-01T00:00:00.000", "sales.ordered_at": "2026-06-01T00:00:00.000", "sales.revenue": "1176860.76"},
+        {"sales.ordered_at.month": "2026-07-01T00:00:00.000", "sales.ordered_at": "2026-07-01T00:00:00.000", "sales.revenue": "1194503.40"},
+        {"sales.ordered_at.month": "2026-08-01T00:00:00.000", "sales.ordered_at": "2026-08-01T00:00:00.000", "sales.revenue": "1149120.49"},
+        {"sales.ordered_at.month": "2026-09-01T00:00:00.000", "sales.ordered_at": "2026-09-01T00:00:00.000", "sales.revenue": "1213755.34"},
+        {"sales.ordered_at.month": "2026-10-01T00:00:00.000", "sales.ordered_at": "2026-10-01T00:00:00.000", "sales.revenue": "1156264.71"},
+        {"sales.ordered_at.month": "2026-11-01T00:00:00.000", "sales.ordered_at": "2026-11-01T00:00:00.000", "sales.revenue": "1732498.91"}
+      ] }
+    },
+    {
+      "id": "return-rate-by-channel",
+      "persona": { "rows": [
+        {"orders_overview.channel": "Marketplace", "orders_overview.return_rate": "4.1170212765957447"},
+        {"orders_overview.channel": "Mobile app", "orders_overview.return_rate": "3.9284403669724771"},
+        {"orders_overview.channel": "Store", "orders_overview.return_rate": "4.3859649122807018"},
+        {"orders_overview.channel": "Web", "orders_overview.return_rate": "4.0211640211640212"}
+      ] },
+      "unrestricted": { "rows": [
+        {"orders_overview.channel": "Marketplace", "orders_overview.return_rate": "4.1170212765957447"},
+        {"orders_overview.channel": "Mobile app", "orders_overview.return_rate": "3.9284403669724771"},
+        {"orders_overview.channel": "Store", "orders_overview.return_rate": "4.3859649122807018"},
+        {"orders_overview.channel": "Web", "orders_overview.return_rate": "4.0211640211640212"}
+      ] }
+    },
+    {
+      "id": "revenue-and-units-by-segment",
+      "persona": { "rows": [
+        {"sales.segment": "Consumer", "sales.revenue": "261035.15", "sales.units": "2558"},
+        {"sales.segment": "Enterprise", "sales.revenue": "49932.84", "sales.units": "494"},
+        {"sales.segment": "Small Business", "sales.revenue": "110472.16", "sales.units": "1070"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.segment": "Consumer", "sales.revenue": "4179382.86", "sales.units": "38707"},
+        {"sales.segment": "Enterprise", "sales.revenue": "764813.75", "sales.units": "8063"},
+        {"sales.segment": "Small Business", "sales.revenue": "1810531.92", "sales.units": "15975"}
+      ] }
+    },
+    {
+      "id": "profit-by-category-allowed",
+      "persona": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "30399.77"},
+        {"sales.category": "Beauty", "sales.gross_profit": "12781.31"},
+        {"sales.category": "Books", "sales.gross_profit": "6830.89"},
+        {"sales.category": "Electronics", "sales.gross_profit": "76571.74"},
+        {"sales.category": "Grocery", "sales.gross_profit": "2191.36"},
+        {"sales.category": "Home", "sales.gross_profit": "41769.64"},
+        {"sales.category": "Sports", "sales.gross_profit": "50588.20"},
+        {"sales.category": "Toys", "sales.gross_profit": "21736.95"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "488245.02"},
+        {"sales.category": "Beauty", "sales.gross_profit": "200433.58"},
+        {"sales.category": "Books", "sales.gross_profit": "120456.91"},
+        {"sales.category": "Electronics", "sales.gross_profit": "1294189.89"},
+        {"sales.category": "Grocery", "sales.gross_profit": "35997.85"},
+        {"sales.category": "Home", "sales.gross_profit": "661443.47"},
+        {"sales.category": "Sports", "sales.gross_profit": "889896.24"},
+        {"sales.category": "Toys", "sales.gross_profit": "340282.98"}
+      ] }
+    },
+    {
+      "id": "profit-by-category",
+      "persona": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": null},
+        {"sales.category": "Beauty", "sales.gross_profit": null},
+        {"sales.category": "Books", "sales.gross_profit": null},
+        {"sales.category": "Electronics", "sales.gross_profit": null},
+        {"sales.category": "Grocery", "sales.gross_profit": null},
+        {"sales.category": "Home", "sales.gross_profit": null},
+        {"sales.category": "Sports", "sales.gross_profit": null},
+        {"sales.category": "Toys", "sales.gross_profit": null}
+      ] },
+      "seen_by": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "30399.77"},
+        {"sales.category": "Beauty", "sales.gross_profit": "12781.31"},
+        {"sales.category": "Books", "sales.gross_profit": "6830.89"},
+        {"sales.category": "Electronics", "sales.gross_profit": "76571.74"},
+        {"sales.category": "Grocery", "sales.gross_profit": "2191.36"},
+        {"sales.category": "Home", "sales.gross_profit": "41769.64"},
+        {"sales.category": "Sports", "sales.gross_profit": "50588.20"},
+        {"sales.category": "Toys", "sales.gross_profit": "21736.95"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "488245.02"},
+        {"sales.category": "Beauty", "sales.gross_profit": "200433.58"},
+        {"sales.category": "Books", "sales.gross_profit": "120456.91"},
+        {"sales.category": "Electronics", "sales.gross_profit": "1294189.89"},
+        {"sales.category": "Grocery", "sales.gross_profit": "35997.85"},
+        {"sales.category": "Home", "sales.gross_profit": "661443.47"},
+        {"sales.category": "Sports", "sales.gross_profit": "889896.24"},
+        {"sales.category": "Toys", "sales.gross_profit": "340282.98"}
+      ] }
+    },
+    {
+      "id": "margin-by-category",
+      "persona": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_margin": null},
+        {"sales.category": "Beauty", "sales.gross_margin": null},
+        {"sales.category": "Books", "sales.gross_margin": null},
+        {"sales.category": "Electronics", "sales.gross_margin": null},
+        {"sales.category": "Grocery", "sales.gross_margin": null},
+        {"sales.category": "Home", "sales.gross_margin": null},
+        {"sales.category": "Sports", "sales.gross_margin": null},
+        {"sales.category": "Toys", "sales.gross_margin": null}
+      ] },
+      "seen_by": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_margin": "49.8722486222324193"},
+        {"sales.category": "Beauty", "sales.gross_margin": "58.6786786385607115"},
+        {"sales.category": "Books", "sales.gross_margin": "40.8822716411708384"},
+        {"sales.category": "Electronics", "sales.gross_margin": "19.4495501043727366"},
+        {"sales.category": "Grocery", "sales.gross_margin": "23.3983400857040529"},
+        {"sales.category": "Home", "sales.gross_margin": "35.2724470517089514"},
+        {"sales.category": "Sports", "sales.gross_margin": "36.1389180158192076"},
+        {"sales.category": "Toys", "sales.gross_margin": "44.0421059579019811"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_margin": "51.7683977008369354"},
+        {"sales.category": "Beauty", "sales.gross_margin": "56.6295614111516983"},
+        {"sales.category": "Books", "sales.gross_margin": "43.2193059430576980"},
+        {"sales.category": "Electronics", "sales.gross_margin": "19.4152941376141825"},
+        {"sales.category": "Grocery", "sales.gross_margin": "22.9130773941276971"},
+        {"sales.category": "Home", "sales.gross_margin": "35.1342379647511152"},
+        {"sales.category": "Sports", "sales.gross_margin": "37.3912950998194376"},
+        {"sales.category": "Toys", "sales.gross_margin": "44.3465094984416552"}
+      ] }
+    },
+    {
+      "id": "profit-by-country",
+      "persona": { "rows": [
+        {"sales.country": "Bahrain", "sales.gross_profit": null},
+        {"sales.country": "Egypt", "sales.gross_profit": null},
+        {"sales.country": "France", "sales.gross_profit": null},
+        {"sales.country": "Germany", "sales.gross_profit": null},
+        {"sales.country": "Jordan", "sales.gross_profit": null},
+        {"sales.country": "Kuwait", "sales.gross_profit": null},
+        {"sales.country": "Oman", "sales.gross_profit": null},
+        {"sales.country": "Qatar", "sales.gross_profit": null},
+        {"sales.country": "Saudi Arabia", "sales.gross_profit": null},
+        {"sales.country": "United Arab Emirates", "sales.gross_profit": null},
+        {"sales.country": "United Kingdom", "sales.gross_profit": null},
+        {"sales.country": "United States", "sales.gross_profit": null}
+      ] },
+      "seen_by": { "rows": [
+        {"sales.country": "Bahrain", "sales.gross_profit": "117665.60"},
+        {"sales.country": "Egypt", "sales.gross_profit": "358434.18"},
+        {"sales.country": "France", "sales.gross_profit": "196322.07"},
+        {"sales.country": "Germany", "sales.gross_profit": "225983.08"},
+        {"sales.country": "Jordan", "sales.gross_profit": "163847.54"},
+        {"sales.country": "Kuwait", "sales.gross_profit": "205128.49"},
+        {"sales.country": "Oman", "sales.gross_profit": "158249.95"},
+        {"sales.country": "Qatar", "sales.gross_profit": "226650.21"},
+        {"sales.country": "Saudi Arabia", "sales.gross_profit": "765775.30"},
+        {"sales.country": "United Arab Emirates", "sales.gross_profit": "865577.05"},
+        {"sales.country": "United Kingdom", "sales.gross_profit": "388605.21"},
+        {"sales.country": "United States", "sales.gross_profit": "263725.60"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.country": "Bahrain", "sales.gross_profit": "117665.60"},
+        {"sales.country": "Egypt", "sales.gross_profit": "358434.18"},
+        {"sales.country": "France", "sales.gross_profit": "196322.07"},
+        {"sales.country": "Germany", "sales.gross_profit": "225983.08"},
+        {"sales.country": "Jordan", "sales.gross_profit": "163847.54"},
+        {"sales.country": "Kuwait", "sales.gross_profit": "205128.49"},
+        {"sales.country": "Oman", "sales.gross_profit": "158249.95"},
+        {"sales.country": "Qatar", "sales.gross_profit": "226650.21"},
+        {"sales.country": "Saudi Arabia", "sales.gross_profit": "765775.30"},
+        {"sales.country": "United Arab Emirates", "sales.gross_profit": "865577.05"},
+        {"sales.country": "United Kingdom", "sales.gross_profit": "388605.21"},
+        {"sales.country": "United States", "sales.gross_profit": "263725.60"}
+      ] }
+    },
+    {
+      "id": "france-revenue-by-category",
+      "persona": { "rows": [] },
+      "seen_by": { "rows": [
+        {"sales.category": "Apparel", "sales.revenue": "48518.10"},
+        {"sales.category": "Beauty", "sales.revenue": "18320.43"},
+        {"sales.category": "Books", "sales.revenue": "13263.08"},
+        {"sales.category": "Electronics", "sales.revenue": "322624.99"},
+        {"sales.category": "Grocery", "sales.revenue": "8000.79"},
+        {"sales.category": "Home", "sales.revenue": "93454.23"},
+        {"sales.category": "Sports", "sales.revenue": "121937.14"},
+        {"sales.category": "Toys", "sales.revenue": "40111.68"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.category": "Apparel", "sales.revenue": "48518.10"},
+        {"sales.category": "Beauty", "sales.revenue": "18320.43"},
+        {"sales.category": "Books", "sales.revenue": "13263.08"},
+        {"sales.category": "Electronics", "sales.revenue": "322624.99"},
+        {"sales.category": "Grocery", "sales.revenue": "8000.79"},
+        {"sales.category": "Home", "sales.revenue": "93454.23"},
+        {"sales.category": "Sports", "sales.revenue": "121937.14"},
+        {"sales.category": "Toys", "sales.revenue": "40111.68"}
+      ] }
+    },
+    {
+      "id": "egypt-profit-by-category",
+      "persona": { "rows": [] },
+      "seen_by": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "48892.68"},
+        {"sales.category": "Beauty", "sales.gross_profit": "19626.47"},
+        {"sales.category": "Books", "sales.gross_profit": "10938.43"},
+        {"sales.category": "Electronics", "sales.gross_profit": "121294.92"},
+        {"sales.category": "Grocery", "sales.gross_profit": "3335.04"},
+        {"sales.category": "Home", "sales.gross_profit": "63666.69"},
+        {"sales.category": "Sports", "sales.gross_profit": "76800.19"},
+        {"sales.category": "Toys", "sales.gross_profit": "33484.58"}
+      ] },
+      "unrestricted": { "rows": [
+        {"sales.category": "Apparel", "sales.gross_profit": "48892.68"},
+        {"sales.category": "Beauty", "sales.gross_profit": "19626.47"},
+        {"sales.category": "Books", "sales.gross_profit": "10938.43"},
+        {"sales.category": "Electronics", "sales.gross_profit": "121294.92"},
+        {"sales.category": "Grocery", "sales.gross_profit": "3335.04"},
+        {"sales.category": "Home", "sales.gross_profit": "63666.69"},
+        {"sales.category": "Sports", "sales.gross_profit": "76800.19"},
+        {"sales.category": "Toys", "sales.gross_profit": "33484.58"}
+      ] }
+    },
+    {
+      "id": "nowhere-orders-by-status",
+      "persona": { "rows": [] },
+      "seen_by": { "rows": [
+        {"orders_overview.status": "cancelled", "orders_overview.count": "602"},
+        {"orders_overview.status": "completed", "orders_overview.count": "17064"},
+        {"orders_overview.status": "returned", "orders_overview.count": "791"},
+        {"orders_overview.status": "shipped", "orders_overview.count": "1389"}
+      ] },
+      "unrestricted": { "rows": [
+        {"orders_overview.status": "cancelled", "orders_overview.count": "602"},
+        {"orders_overview.status": "completed", "orders_overview.count": "17064"},
+        {"orders_overview.status": "returned", "orders_overview.count": "791"},
+        {"orders_overview.status": "shipped", "orders_overview.count": "1389"}
+      ] }
+    }
+  ]
+}
