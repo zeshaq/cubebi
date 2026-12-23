@@ -118,7 +118,7 @@ export const CHART = {
     steps: ['#0e3d7e', '#1757ac', '#2370cd', '#519ced', '#84b9f3'],
     diverging: ['#be403e', '#ea877f', '#fcd6d2', '#efefef', '#cce3fd', '#6aabf1', '#2370cd'],
     surface: THEMES.light.surface, ink: THEMES.light.text, ink2: THEMES.light.muted, grid: THEMES.light.divider,
-    axis: '#c2c2c2', spark: '#c2c2c2', up: '#006c10', down: THEMES.light.danger,
+    axis: '#c2c2c2', spark: THEMES.light.accent, up: '#006c10', down: THEMES.light.danger,
   },
   dark: {
     series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
@@ -126,6 +126,6 @@ export const CHART = {
     steps: ['#b6d5f8', '#84b9f3', '#519ced', '#2370cd', '#1757ac'],
     diverging: ['#ee9b94', '#d04947', '#892223', '#383838', '#0f4a96', '#257de0', '#84b9f3'],
     surface: THEMES.dark.surface, ink: THEMES.dark.text, ink2: THEMES.dark.muted, grid: THEMES.dark.divider,
-    axis: '#474747', spark: '#474747', up: '#53c556', down: THEMES.dark.danger,
+    axis: '#474747', spark: THEMES.dark.accent, up: '#53c556', down: THEMES.dark.danger,
   },
 };

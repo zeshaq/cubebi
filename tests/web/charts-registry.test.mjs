@@ -16,6 +16,7 @@ const charts = new URL('../../web/client/src/components/charts/', import.meta.ur
 const fixtures = new URL('fixtures/charts/', import.meta.url);
 const { buildRegistry, whatToDraw, COMMON_CONTROLS } = await import(new URL('registryRules.js', charts).href);
 const { describe, unitOf } = await import(new URL('shape.js', charts).href);
+const { pickForClick } = await import(new URL('pickForClick.js', charts).href);
 const { esc } = await import(new URL('html.js', charts).href);
 const { drawingName, MAX_SERIES } = await import(new URL('base.js', charts).href);
 
@@ -24,7 +25,11 @@ const TYPES = {};
 for (const file of files) TYPES[`./types/${file}`] = (await import(new URL(`types/${file}`, charts).href)).default;
 const settingsDir = new URL('settings/', charts);
 const settingsFiles = existsSync(settingsDir) ? readdirSync(settingsDir).filter((f) => f.endsWith('.jsx')) : [];
-const registry = buildRegistry(TYPES, Object.fromEntries(settingsFiles.map((f) => [`./settings/${f}`, {}])));
+// JSX modules are exercised by render.check.mjs. Match the files here without loading React.
+const viewFiles = readdirSync(new URL('views/', charts)).filter((f) => f.endsWith('.jsx'));
+const registry = buildRegistry(TYPES,
+  Object.fromEntries(settingsFiles.map((f) => [`./settings/${f}`, () => null])),
+  Object.fromEntries(['Table.jsx', ...viewFiles].map((f) => [f, () => null])));
 
 const readJson = (name) => JSON.parse(readFileSync(new URL(name, fixtures), 'utf8'));
 const palettes = readJson('palettes.json');
@@ -88,7 +93,7 @@ const refused = (types, settings, message) => assert.throws(() => buildRegistry(
 
 test('buildRegistry refuses what breaks the contract, and names the file', () => {
   const good = { './types/one.js': made('one', 1) };
-  assert.equal(buildRegistry(good).types.length, 1);
+  refused(good, {}, 'chart registry: missing fallback type table.js');
   refused({ ...good, './more/one.js': made('one', 2) }, {}, 'chart type one.js: the id "one" is already taken');
   refused({ ...good, './types/two.js': made('two', 1) }, {}, 'chart type two.js: the order 1 is already that of "one"');
   refused({ './types/two.js': made('one', 1) }, {}, 'chart type two.js: its id "one" is not the name of the file');
@@ -101,7 +106,10 @@ test('buildRegistry refuses what breaks the contract, and names the file', () =>
   refused({ './types/one.js': made('one', '1') }, {}, 'chart type one.js: its order is not a number');
   refused({ './types/one.js': made('one', 1, { uses: undefined }) }, {}, 'chart type one.js: uses is not a list');
   refused({ './types/one.js': made('one', 1, { label: '' }) }, {}, 'chart type one.js: it has no label');
-  assert.equal(buildRegistry({ './types/one.js': made('one', 1, { uses: COMMON_CONTROLS }) }).types.length, 1);
+  refused({ './types/one.js': made('one', 1, { build: true }) }, {}, 'chart type one.js: build must be a function');
+  refused({ './types/one.js': made('one', 1, { build: undefined, view: 1 }) }, {}, 'chart type one.js: view must name a component');
+  refused({ './types/one.js': made('one', 1, { build: undefined, view: 'Missing' }) }, {}, 'chart type one.js: no component for view "Missing"');
+  assert.equal(buildRegistry({ './types/table.js': made('table', 1, { uses: COMMON_CONTROLS }) }).types.length, 1);
 });
 
 test('the registry: sorted by order, the settings and views of a type, and the table for everything unknown', () => {
@@ -192,6 +200,50 @@ for (const [name, r] of results) {
     }
   });
 }
+
+const click = (drawing, dataIndex, seriesIndex = 0, componentType = 'series') =>
+  pickForClick(drawing.points, { componentType, dataIndex, seriesIndex });
+
+test('chart clicks use the drawn order of the eight series and the raw period', () => {
+  for (const id of ['line', 'area', 'bar', 'stacked', 'hbar']) {
+    const chart = draw(registry.typeOf(id), recorded('nine-series'), palettes.light);
+    assert.equal(chart.option.series[0].name, 'Atlas');
+    assert.deepEqual(click(chart, 1), { not: false, parts: [
+      { member: 'sales.ordered_at', grain: 'month', value: '2026-02-01' },
+      { member: 'sales.product', grain: null, value: 'Atlas' },
+    ] }, id);
+    assert.equal(click(chart, 0, 7).parts[1].value, 'Harbor');
+    assert.equal(click(chart, 0, 8), null);
+    assert.equal(click(chart, undefined), null);
+    assert.equal(click(chart, 0, 0, 'legend'), null);
+    assert.equal(click(chart, 3), null);
+  }
+});
+
+test('a donut maps sorted slices, preserving null and a real Other but ignoring the lump', () => {
+  const r = structuredClone(recorded('one-series-categories'));
+  r.chartPivot[0].x = 'Other';
+  r.chartPivot[0].xValues = ['Other'];
+  r.chartPivot.reverse();
+  const chart = draw(registry.typeOf('pie'), r, palettes.light);
+  assert.equal(click(chart, 0).parts[0].value, 'Other');
+  assert.equal(click(chart, 1).parts[0].value, 'Birch');
+  assert.equal(click(chart, 3).parts[0].value, null);
+  assert.equal(click(chart, 7), null);
+  assert.equal(click(chart, 0, 1), null);
+});
+
+test('chart clicks skip annotated aggregate values, invalid periods and comparison queries', () => {
+  const r = structuredClone(recorded('series-lacks-month'));
+  const chart = () => draw(registry.typeOf('bar'), r, palettes.dark);
+  r.annotation.dimensions['sales.channel'].other = 'Online';
+  assert.equal(click(chart(), 0), null);
+  assert.equal(click(chart(), 0, 1).parts[1].value, 'Store');
+  r.chartPivot[0].xValues = ['2026-01-14'];
+  assert.equal(click(chart(), 0, 1), null);
+  r.query.timeDimensions[0].compareDateRange = ['last month', 'this month'];
+  assert.equal(click(chart(), 1, 1), null);
+});
 
 test('nine series: eight are drawn, and today\'s sentence stands below, word for word', () => {
   const r = recorded('nine-series');
