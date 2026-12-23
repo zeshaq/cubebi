@@ -4,7 +4,8 @@
 `scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4), by
 [ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: up to three builders, one per slot) and by
 [ADR 0042](/decisions/0042-nine-slots-and-building-ahead) (2026-12-22: documentation merges while agents work, and one
-standing exception to "only the owner accepts") · **Date:** 2026-12-02
+standing exception to "only the owner accepts"); its models changed on 2026-12-23 ([amendment](#amendment-of-2026-12-23-the-models))
+· **Date:** 2026-12-02
 · **Applies from:** Phase 1 · **Amends:** [ADR 0016](/decisions/0016-independent-review-gates)
 
 ## Context
@@ -135,3 +136,27 @@ plans and filed review reports stay in git but are not published on the docs sit
   [ADR 0027](/decisions/0027-parallel-builders), with one worktree, copy and fingerprint per slot).
 - **Builders commit their own work:** fewer hand-offs, but then the record of what was reviewed depends on the
   party being reviewed, and the fingerprint could no longer insist that refs stay unchanged.
+
+## Amendment of 2026-12-23: the models
+
+The owner on 2026-12-23: "I dont want to use fable anymore, replace fable with opus5.6 xhigh and for regular works opus 5.6 low".
+
+- **Reviews and every gate run on Claude Opus 5.6 at effort `xhigh`, building on Claude Opus 5.6 at effort `low`.** That this
+  holds at every tier, security included, is a reading of "regular works". The two definitions name the full model, because
+  the alias `opus` follows the version of the main session.
+- **The reviewer stays what it was otherwise:** a separate sub-agent, read-only, with the same tools, gates and tiers. The name
+  `fable-reviewer` stays, because records and briefs use it; it is historical.
+- **The model check** asks for "Opus 5.6" with the version instead of "Fable". A report cannot prove its effort, so the gate
+  log states it from the launch's own record ([Guards](/guide/workflow#guards)).
+- **One exception is gone:** no launch gets `ANTHROPIC_API_KEY` any more, since reviews run on the owner's subscription.
+
+What it costs:
+
+1. **The model no longer separates the reviewer from the builder.** Plan author, builder and reviewer run on one model and
+   can share its mistakes. A review is independent by its fresh context, its read-only role and a brief without the
+   orchestrator's conclusions. ADR 0016 and this record set "everything on Fable" aside because it gave "no independent
+   second look"; this is the answer to that, and it is a weaker separation than two models.
+2. **Building at a lower effort puts more weight on the checks after it:** the evidence check, and the limit of two fix
+   rounds, after which the owner decides.
+
+Filed reports, gate logs and the build log keep the model that ran.

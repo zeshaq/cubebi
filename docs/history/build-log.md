@@ -10490,8 +10490,9 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 
 ## 2026-12-23 · Plan 1.1 package 13 (task 1.1.13, second half): the working rules of nine slots
 
-Built in slot 3 (security tier) on `main` with package 12, by `opus-builder`, Claude Opus 5.6, beside plan 1.6 package 3 in slot 1. The pages now say what the
-owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script can check. No container of the stack, no `.env` key and no live deploy.
+Built in slot 3 (security tier) on `main` with package 12, by `opus-builder`, Claude Opus 5.6, in two sittings: the owner paused all work on 2026-12-23,
+and a second builder took the checkpoint over and ran every check again. The pages now say what the
+owner agreed to on 2026-12-22 and 2026-12-23, and `check-clean-merge.sh` checks what a script can check. No container of the stack, no `.env` key and no live deploy.
 
 ### What was done
 
@@ -10505,6 +10506,10 @@ owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script c
   built ahead has. The names of containers started by hand stand in the five places that hold the builder limits.
 - **`scripts/check-clean-merge.sh`,** condition 6: a new migration or realm script needs a number above the highest on `main`, and no two the same. Three
   options: `--remote-tip`, `--docs-only` and `--base` ([reference](/reference/configuration#guard-script-options)).
+- **The reviewer's and the builder's model** (point 9, the owner's word of 2026-12-23): reviews run on Claude Opus 5.6 at effort `xhigh`, building on the same model at
+  `low`. Both definitions name the full model; the rules, the model check and the fallback say it with its version, and the gate log states the effort. No launch
+  gets `ANTHROPIC_API_KEY` any more. [ADR 0017](/decisions/0017-orchestrator-builder-reviewer#amendment-of-2026-12-23-the-models) records what it costs: builder and reviewer
+  now share a model. The name `fable-reviewer` stays.
 
 ### Problems and fixes
 
@@ -10514,6 +10519,9 @@ owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script c
   of the old conditions now say themselves that they failed. The new lists are read with NUL between the names and an end mark that is
   written only after success, so a file name that git would quote is not missed either.
 - **Two of the new cases could not fail at first.** Both gave exit 2 for another reason as well. They now ask for the usage text.
+- **The reference had two rows for `--self-test`** of the merge check, the old one and a new one. They are one row now.
+- **One assertion of `run-kimi.sh --self-test` failed on the first run** (317 passed): it expects no test image yet, and one was there. The likely cause is
+  the first builder's self-test, cut off by the pause before its clean-up. The failed run removed the image at its end, and the repeat passed.
 
 ### Departures from the plan
 
@@ -10522,6 +10530,8 @@ owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script c
 - **`--remote-tip` also refuses** a new tip whose first parents do not lead back to the local `origin/main`: a branch that had merged `main` and was then pushed
   over it. Each of its commits can be a merge of two parents, which is all the plan asked for.
 - **Guard copies come from `origin/main`** since package 12, so the plan's texts about them needed no change.
+- **More than the plan's list for point 9:** the report templates of both definitions ask for the model with its version, since a report without one is now
+  rejected, and the row of ADR 0042 in the index of decisions names w11 to w17.
 
 ### Verified
 
@@ -10532,8 +10542,10 @@ owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script c
 - **The control:** the script of `c3f7d85`, given the same cases, passes 0009 when `main` has 0010.
 - On this repository, `--base` finds that folders was merged as it was approved (one record commit and one clean merge of `main` after the approval).
 - The two reads before a deploy were tried on the live stack: `schema_migrations` as `cubebi_ops`, and the names in `realm_attribute` as `keycloak`.
-- Self-tests of the scripts that read the changed pages, 0 failed: `agent-fingerprint.sh` 275, `slots.sh` 475, `run-kimi.sh` KIMIN.
-- The docs build. Its container was given an address of the Alpine package server with `--add-host`, since the server had not answered in this slot that
-  morning; whether it would have answered without was not tried.
+- Self-tests of the scripts that read the changed pages, 0 failed: `agent-fingerprint.sh` 275, `slots.sh` 475, `run-kimi.sh` 318.
+- The docs build, with the block of `CLAUDE.md` as written.
+- The searches of point 9 were run on the tree before the change and failed, and pass now: the four lines of the definitions, no sentence that still names
+  the earlier model as the reviewer's, and the new check in each of the three rule pages.
 - **Not verified:** CI; a real merge of documentation while an agent runs, which the orchestrator makes and records here; the fetch command with git
-  2.48 or later (this host has 2.43). No rehearsal ran: nothing of the stack, its images or its scripts changed.
+  2.48 or later (this host has 2.43). That an agent started from the changed definitions runs on
+  that model and effort is seen only after the merge. No rehearsal ran: nothing of the stack, its images or its scripts changed.

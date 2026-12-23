@@ -1,8 +1,8 @@
 ---
 name: opus-builder
 description: Builder for CubeBI. Implements one work package from an approved plan in the working tree, proves it, updates the docs it affects and reports; it never commits. Use it for every change to product code, configuration, scripts or documentation content, including one-line fixes and review fix rounds. Give it the approved plan's path (docs/plans/...), the work package and its task IDs, and for a fix round the reviewer's findings verbatim. Start it only on a clean, committed tree that the orchestrator has fingerprinted.
-model: opus
-effort: high
+model: claude-opus-5-6
+effort: low
 disallowedTools: Agent, Task
 ---
 
@@ -68,7 +68,7 @@ file of the second builder (Kimi through `scripts/run-kimi.sh`, ADR 0026); `./sc
 fails when they differ.
 
 **Step two of a Kimi package** (`docs/guide/workflow.md`, "A Kimi package"). When the brief says you are step two,
-you work on the committed tree after Fable's pre-evidence pass on Kimi's commit has ended: you write the API tests
+you work on the committed tree after the reviewer's pre-evidence pass on Kimi's commit has ended: you write the API tests
 and anything else the package needs that is in `kimi/protected-paths.txt` but not in the security tier (a runbook
 block, a script, an ADR), from Kimi's report. You do not change the files Kimi's commits touched (report a problem
 instead), and you run no `npm` or `node` on the host; you may run `./scripts/rehearse-rebuild.sh --worktree` to
@@ -117,7 +117,7 @@ Return only this, in plain markdown:
 ```
 # Build report: <package> · <task IDs> · <date>
 
-**Model:** <the model you are running on>
+**Model:** <the model you are running on, with its version>
 **Started from:** HEAD <sha>, working tree clean: yes | no (why)
 
 ## Files changed

@@ -139,8 +139,8 @@ Under automatic merging, a pull request that targets another unmerged branch is 
 | Role | Runs on | Does | Does not |
 |---|---|---|---|
 | **Orchestrator** (the main session) | Whatever model the owner starts it with | Plans, briefs, gates, evidence checks, git integration and records | Write or change product code, configuration, scripts or documentation content |
-| **Builder** (`.claude/agents/opus-builder.md`; or, for a light- or standard-tier package whose plan names it, Kimi through `scripts/run-kimi.sh`, ADR 0026) | Claude Opus; Kimi K3.1 Pro (Kimi Code, in its slot's container `cubebi-kimi-runN`) | Implements one work package from an approved plan in its slot's worktree ([Parallel packages](#parallel-packages)), proves it, updates the docs it affects, reports. Kimi works on a clone, and its work comes back as a patch the launcher checks and applies ([A Kimi package](#a-kimi-package)) | Commit, push or anything else in its limits below; Kimi also never reviews, never runs Docker or the stack, and never touches a path in `kimi/protected-paths.txt` |
-| **Reviewer** (`.claude/agents/fable-reviewer.md`) | Claude Fable | Reviews plans before building and committed code before merging; returns ranked findings and a verdict | Edit anything, or receive the author's conclusions |
+| **Builder** (`.claude/agents/opus-builder.md`; or, for a light- or standard-tier package whose plan names it, Kimi through `scripts/run-kimi.sh`, ADR 0026) | Claude Opus 5.6 at effort `low`; Kimi K3.1 Pro (Kimi Code, in its slot's container `cubebi-kimi-runN`) | Implements one work package from an approved plan in its slot's worktree ([Parallel packages](#parallel-packages)), proves it, updates the docs it affects, reports. Kimi works on a clone, and its work comes back as a patch the launcher checks and applies ([A Kimi package](#a-kimi-package)) | Commit, push or anything else in its limits below; Kimi also never reviews, never runs Docker or the stack, and never touches a path in `kimi/protected-paths.txt` |
+| **Reviewer** (`.claude/agents/fable-reviewer.md`) | Claude Opus 5.6 at effort `xhigh` | Reviews plans before building and committed code before merging; returns ranked findings and a verdict | Edit anything, or receive the author's conclusions |
 
 ### The standing acceptance
 
@@ -199,7 +199,7 @@ Items of one cause may share a line, but the items explained must be as many as 
 - **A Kimi package's records** (the one exception to "records only"): the roadmap tick and the **full** build-log
   entry, written from Kimi's report, because Kimi cannot write `docs/roadmap/` or `docs/history/`. They are written
   and committed before the second pass (step 6 of [A Kimi package](#a-kimi-package)) and are inside its range, so a
-  Fable pass reads text that came from a third-party model's report before it reaches the docs site.
+  reviewer's pass reads text that came from a third-party model's report before it reaches the docs site.
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
   pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
@@ -296,8 +296,8 @@ fixed.
    its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
    **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
    unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
-   holds no value of a `.env` key. The only exceptions are `ANTHROPIC_API_KEY` for a Fable review, set by shell expansion
-   at call time, and Kimi's sign-in for a Kimi run (ADR 0026). A launch that skips this is stopped and restarted clean.
+   holds no value of a `.env` key. The only exception is Kimi's sign-in for a Kimi run (ADR 0026). A
+   launch that skips this is stopped and restarted clean.
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
@@ -398,7 +398,7 @@ When `main` has moved, the orchestrator merges `main` into the branch in the slo
 `./scripts/check-clean-merge.sh` accepts) needs CI and the evidence on the merged head, not a new review (merge
 condition 1, D-1.1-p4). When a branch conflicts or the check fails, a builder resolves the merge in the slot's
 worktree (the one case where a builder starts on a tree that is not clean), and the orchestrator commits. That
-counts as a change after G1 and gets a scoped Fable pass.
+counts as a change after G1 and gets a scoped reviewer pass.
 
 **Changes after G1.** A change made after review (for example after a CI failure or an owner comment) is reviewed
 again if it touches code, configuration, scripts or documentation content. Planning and record edits are not.
@@ -417,13 +417,13 @@ builder of a light- or standard-tier package: `**Builder:** Kimi` in its section
 `opus-builder` adds afterwards (the template is in `docs/plans/README.md`). Kimi builds only through
 `scripts/run-kimi.sh` ([reference](/reference/configuration#kimi-launcher-run-kimi-sh)), never reviews, never pushes,
 opens a pull request or watches CI, and never builds a package that touches the security tier. Security-tier packages
-stay with `opus-builder` until Kimi has passed a first-pass G1 by Fable without a blocker on at least two
+stay with `opus-builder` until Kimi has passed a first-pass G1 by the reviewer without a blocker on at least two
 standard-tier packages built through the launcher; opening that tier is then again the owner's word (D-1.1-k2). A
 reviewer who raises a Kimi package's tier to security sends its fix rounds to `opus-builder`, and so does any
 merge-conflict round.
 
 **Review before run** (D-1.1-k8). Nothing from a `run-kimi.sh` patch is executed or loaded by any tool on the host or
-in a copy until a Fable G1 pass has read the commit that holds it. This holds for every Kimi patch of a package, not
+in a copy until a reviewer's G1 pass has read the commit that holds it. This holds for every Kimi patch of a package, not
 only the first. A pass that ends with an open blocker on Kimi's files does not release the commit. The protected
 floor (`kimi/protected-paths.txt`, which the launcher enforces) is a second line, not the guarantee.
 
@@ -468,7 +468,7 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    back out (`git apply -R` of the patch the launcher kept), and the next Kimi run starts at step 1.
 3. **Commit, then the Kimi pre-evidence pass.** The orchestrator commits Kimi's patch alone, as a checkpoint commit
    with the trailer `Built-by: Kimi K3.1 Pro`, and checks that the commit's tree equals `tree_after_patch` in the run's
-   `guard/run.txt` (`git rev-parse HEAD^{tree}`). It pushes nothing and starts Fable's G1 pass on that commit before
+   `guard/run.txt` (`git rev-parse HEAD^{tree}`). It pushes nothing and starts the reviewer's G1 pass on that commit before
    any rehearsal, `verify.sh`, screenshot or step two. The brief names it a **Kimi pre-evidence pass**: the first
    pass of a Kimi package is one, and so is the pass on the commit of every later Kimi run. The reviewer reads the
    patch as code and runs nothing from it; missing rehearsal and `verify.sh` results are not a finding there. A finding
@@ -498,13 +498,13 @@ decides, as for any package. A Kimi round after step 6 ends with step 6 run agai
 evidence; its head is then the approved head.
 
 Kimi's product code runs inside the copy's containers and Docker builds during the rehearsal, with the reach D-1.1-k6
-accepts for `cubebi-kimi-net`, after a Fable pass has read it. CI's `static` job covers the final tree; `--check`
+accepts for `cubebi-kimi-net`, after a reviewer's pass has read it. CI's `static` job covers the final tree; `--check`
 covers the commit plus Kimi's patch. A light-tier docs package's proof is `--check`'s docs build, and the docs build
 of `CLAUDE.md` after the pass of step 3 has ended.
 
 **Records of a Kimi package.** The orchestrator writes the roadmap tick and the full build-log entry from Kimi's
 report (Kimi cannot write `docs/roadmap/` or `docs/history/`), and commits them before the second pass, so they are in
-its range and a Fable pass reads them before they reach the docs site; an ADR the package needs is written by
+its range and a reviewer's pass reads them before they reach the docs site; an ADR the package needs is written by
 `opus-builder` in step two. The gate log names the builder of each reviewed range ("Built by", see `docs/plans/README.md`). The first
 Kimi package waits for the owner's answers to the two lines the pull request of task 1.1.7 put to the owner (the
 reach of a copy's containers under D-1.1-k6, and whether a package that is clean at the first pass and then fails the
@@ -636,7 +636,7 @@ until no agent runs ([Pauses](#pauses)).
 orchestrator's own fetch. When `main` moved under an approved branch, the orchestrator merges `main` into it in the
 slot's worktree; `./scripts/check-clean-merge.sh <approved head> HEAD` then decides whether the merge is clean (only
 record commits and clean merges of `main` after the approval). A clean merge needs CI and the evidence on the merged
-head, not a new review (D-1.1-p4); any other merge is resolved by a builder and gets a scoped Fable pass. The
+head, not a new review (D-1.1-p4); any other merge is resolved by a builder and gets a scoped reviewer pass. The
 orchestrator runs the check on the head it pushes, before every deploy and again right before merging, after its own
 `git fetch` while no agent runs; a moved `origin/main` means another merge of `main`. Only a documentation merge made while
 agents work reads the tip from the remote instead ([Documentation merges](#documentation-merges)). The cost: a package branch needs a
@@ -678,6 +678,7 @@ phase 1](/roadmap/phase-1-identity-content)):
 | The fetch that brings objects and moves no ref, while agents run | D-1.1-w4, reading 1 |
 | The orchestrator accepts a failed comparison itself, within the limits of the standing acceptance | D-1.1-w5 |
 | A review counts after such an acceptance, when nothing of its slot or the live stack is touched | D-1.1-w5, reading 2 |
+| The model check: a review names Opus 5.6 instead of the earlier model, and its effort stands in the gate log ([Guards](#guards)) | The owner on 2026-12-23; that it holds at every tier is a reading of "regular works" ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)) |
 
 ### Building ahead
 
@@ -744,9 +745,11 @@ chain order.
 
 ## Independent review gates
 
-The reviewer is a separate sub-agent on Claude Fable, defined in `.claude/agents/fable-reviewer.md`, so it runs on
-Fable whatever model the orchestrator uses ([ADR 0016](/decisions/0016-independent-review-gates), amended by
-[ADR 0017](/decisions/0017-orchestrator-builder-reviewer)).
+The reviewer is a separate sub-agent on Claude Opus 5.6 at effort `xhigh`, defined in `.claude/agents/fable-reviewer.md`,
+so it runs on that model whatever the orchestrator uses ([ADR 0016](/decisions/0016-independent-review-gates), amended by
+[ADR 0017](/decisions/0017-orchestrator-builder-reviewer)). Its name is historical: until 2026-12-23
+reviews ran on another model. The builder runs on the same model, so a review is independent by its fresh context, its read-only role and a
+brief without the orchestrator's conclusions.
 
 | Gate | When it is required | What is reviewed |
 |---|---|---|
@@ -806,7 +809,7 @@ reviewed slot and the live stack.
 5. After every fix round that changed code, configuration, scripts or documentation content, the reviewer runs a
    scoped pass on the fix commits.
 6. **Record it.** The orchestrator files the report unchanged under `docs/history/reviews/`, adds a row to the
-   plan's gate log (with the approved head commit, and the agent type and model it started), gives the pull request a "Review" section (gates, findings by severity, anything declined and
+   plan's gate log (with the approved head commit, the agent type, the model with its version and the effort it started), gives the pull request a "Review" section (gates, findings by severity, anything declined and
    why) and adds the outcome to the build-log entry.
 
 A review does not replace `scripts/verify.sh`, tests or the Phase 6 security review. It is an extra pair of eyes
@@ -928,12 +931,16 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   keys it skipped, how much it scanned, and on a hit the file, line and key or pattern name, never a value. It
   **fails (exit 2) if the env file is missing or yields no secret value**, so a pass always means something was
   compared.
-- **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable is
-  not accepted, and neither is a builder report that does not name the model of the plan's "Builder" field (Opus for
-  `opus-builder`, also for step two of a Kimi package; Kimi K3.1 Pro for Kimi). A Kimi report is accepted only from a
-  `scripts/run-kimi.sh` run, with the version and model it recorded in its `guard/run.txt`; there is no
-  general-purpose fallback for Kimi. The orchestrator also records, in the gate log, the agent type and model it
-  started.
+- **Model check:** every sub-agent report names the model it ran on. A reviewer report counts only when its model line
+  names **Opus 5.6**, with the version, and it came from `fable-reviewer`, or from the recorded fallback started with
+  model and effort set explicitly. "Opus" without a version, or another version, is rejected. A builder's report from
+  `opus-builder` names Opus 5.6 the same way, also for step two of a Kimi package; a Kimi report names Kimi K3.1 Pro and
+  is accepted only from a `scripts/run-kimi.sh` run, with the version and model it recorded in its `guard/run.txt`; there
+  is no general-purpose fallback for Kimi. A report cannot prove its effort: the gate log row states the agent type,
+  the model with its version and the effort, as the launch's own record shows them (`xhigh` for a review, `low` for a
+  build). A review launched at another effort is run again. The orchestrator starts both named agents without setting a model or
+  an effort, because a launch may take only an alias (`opus`), which follows the version of the main session; the
+  definitions name both.
 - **A Kimi run** (`scripts/run-kimi.sh`, [A Kimi package](#a-kimi-package)) takes its own "before" and "after"
   captures with copies of both guard scripts (and `scripts/slots.sh`) from the slot worktree's `HEAD` (the one exception
   to "from `origin/main`": the launcher takes its own), with
@@ -945,7 +952,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   as for any builder, with its own copies exported from `origin/main` and proved by hash (above); a run
   counts as a running sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
-  and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
+  and their tool restrictions load. The fallback (a general-purpose sub-agent with model and effort set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not
   available, and the report says so.
 

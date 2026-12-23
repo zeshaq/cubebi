@@ -83,15 +83,15 @@ One row per gate pass, added by the orchestrator when the pass returns:
   "-" otherwise. A fix round after an approval needs its own scoped pass, whose approved head then counts. Before
   merging, `git diff --name-only <approved head>..HEAD` must list planning and record files only, or
   `./scripts/check-clean-merge.sh` must pass.
-- **Reviewer started as:** the agent type and model the orchestrator actually started, for example
-  `fable-reviewer` (Fable), or `general-purpose` with model `fable` when the fallback was used. The report's own
-  model line is checked against it.
+- **Reviewer started as:** the agent type, the model with its version and the effort, as the launch's own record shows
+  them, for example `fable-reviewer` (Opus 5.6, `xhigh`), or `general-purpose` (Opus 5.6, `xhigh`) when the fallback was
+  used. The report's own model line is checked against it. A review launched at another effort is run again.
 - **Findings:** blockers / should fix / notes.
 - **Report:** the repository path of the filed report under `docs/history/reviews/`.
 - **Below the table,** when they apply: `Built ahead on: <branch> at <commit>`; why a package is paused; and each failed
   comparison accepted under the standing acceptance, with its failure lines, the commands and the check.
 - **Built by** (gate logs started after task 1.1.7; older logs keep nine columns): for a G1 pass, who built the
-  reviewed range: `opus-builder` (Opus), or Kimi with the version, the run folder and the `tree_after_patch` of its
+  reviewed range: `opus-builder` (Opus 5.6, `low`), or Kimi with the version, the run folder and the `tree_after_patch` of its
   `guard/run.txt` (for example `Kimi 2.9.1, kimi-20270301T101500Z-ab12, tree 3f2a…`), or both; for a Kimi
   pre-evidence pass, also the UTC time the pass returned. "-" for gate P.
 
@@ -129,8 +129,8 @@ A filled-in package section and gate log, for illustration only:
 
 | Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report | Built by |
 |---|---|---|---|---|---|---|---|---|---|
-| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | - | `fable-reviewer` (Fable) | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` | - |
-| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | `d4e5f6a` | `fable-reviewer` (Fable) | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` | - |
-| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | `0c1d2e3` | `fable-reviewer` (Fable) | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` | `opus-builder` (Opus) |
-| 2027-03-02 | G1 standard | 2 | approve | `0c1d2e3..4f5a6b7` | `4f5a6b7` | `fable-reviewer` (Fable) | 0 / 0 / 0 | `docs/history/reviews/2027-03-02-g1-5.1.5-pass-2.md` | `opus-builder` (Opus) |
+| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | - | `fable-reviewer` (Opus 5.6, `xhigh`) | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` | - |
+| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | `d4e5f6a` | `fable-reviewer` (Opus 5.6, `xhigh`) | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` | - |
+| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | `0c1d2e3` | `fable-reviewer` (Opus 5.6, `xhigh`) | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` | `opus-builder` (Opus 5.6, `low`) |
+| 2027-03-02 | G1 standard | 2 | approve | `0c1d2e3..4f5a6b7` | `4f5a6b7` | `fable-reviewer` (Opus 5.6, `xhigh`) | 0 / 0 / 0 | `docs/history/reviews/2027-03-02-g1-5.1.5-pass-2.md` | `opus-builder` (Opus 5.6, `low`) |
 ```

@@ -21,8 +21,8 @@ one's status is updated to say so.
 | [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted (the SQL API part superseded by 0029) | 2026-12-02 |
 | [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
 | [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
-| [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
-| [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted, amended by 0026 and 0027 | 2026-12-02 |
+| [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 and on 2026-12-23 (the reviewer's model, in 0017) | 2026-12-02 |
+| [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted, amended by 0026, 0027 and 0042, and on 2026-12-23 (reviews and building on Opus 5.6) | 2026-12-02 |
 | [0018](0018-platform-service) | A separate platform service | Accepted | 2026-12-03 |
 | [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted, amended by 0033 (exception accepted by the owner on 2026-12-17, D-2.0-b) | 2026-12-03 |
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
@@ -31,7 +31,7 @@ one's status is updated to say so.
 | [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted, amended by 0030 (the group all-countries) | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 | [0025](0025-sign-in-and-sessions) | Sign-in and sessions | Accepted, being completed by epic 1.3 (package 1: sessions, sealing, cookie, CSRF) | 2026-12-05 |
-| [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 | 2026-12-11 |
+| [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 and on 2026-12-23 (the reviewer's model, in 0017) | 2026-12-11 |
 | [0027](0027-parallel-builders) | Parallel builders: up to three slots, the main checkout the orchestrator's | Accepted, amended by 0042 | 2026-12-11 |
 | [0028](0028-per-user-cube-tokens) | A short-lived Cube token per person, from fail-closed claim rules | Accepted | 2026-12-12 |
 | [0029](0029-sql-protocol-closed) | Cube's SQL protocol closed; semantic SQL only over the REST API | Accepted | 2026-12-12 |
@@ -46,7 +46,7 @@ one's status is updated to say so.
 | [0038](0038-ops-read-role) | A read role for `bi_app`, and no superuser session on it | Accepted | 2026-12-21 |
 | [0039](0039-report-object) | The report object | Accepted | 2026-12-21 |
 | [0040](0040-folders) | Folders | Accepted | 2026-12-22 |
-| [0042](0042-nine-slots-and-building-ahead) | Nine slots, and building ahead | Accepted (D-1.1-w1 to w5 the owner's, w6 to w10 taken for the owner on 2026-12-22) | 2026-12-22 |
+| [0042](0042-nine-slots-and-building-ahead) | Nine slots, and building ahead | Accepted (D-1.1-w1 to w5 the owner's, w6 to w17 taken for the owner on 2026-12-22, w14 and w16 agreed by name) | 2026-12-22 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
