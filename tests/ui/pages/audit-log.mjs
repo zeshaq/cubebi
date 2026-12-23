@@ -156,7 +156,7 @@ export default async function auditLog(t) {
     await page.goto('#/audit-log');
     t.equal(await page.text('.no-access'), 'Not available Your role does not allow this', 'the refusal');
     t.equal(searches(page), 0, 'the number of searches');
-    t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.textContent.trim())), ['Home', 'Dashboards', 'Reports'], 'the items of the rail');
+    t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.textContent.trim())), ['Inbox', 'Home', 'Dashboards', 'Reports'], 'the items of the rail');
     await tabOrder(t, page, 'demo-viewer', []);
     await fits(t, page);
   });

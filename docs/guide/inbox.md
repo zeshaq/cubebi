@@ -1,0 +1,34 @@
+# Inbox
+
+The **Inbox** page, first in the Look group of the navigation, lists what has been shared with you. The navigation shows
+the number of unread items, in the name of the entry and, when the navigation is narrow, in the bar.
+
+## Shared with you
+
+An item appears when someone shares a report, dashboard or folder with you by name and you get access to it. It says
+what was shared and, when the same thing is shared with you again while the item is still unread, how many times.
+It does not say who shared it.
+
+Opening an item marks it as read and takes you to the report, dashboard or folder. **Mark all as read** marks as read
+every item up to and including the newest one shown, even on older pages.
+
+The list is newest first. The unread count is asked again when you move to another page and when this tab gets the
+focus, not on a timer.
+
+## When access changes
+
+The name of a report, dashboard or folder is looked up when you open the Inbox, with the access you have at that
+moment. If the thing has been deleted, or you no longer have access to it, the item stays but shows no name.
+
+Sharing with a group or with everyone makes no item: CubeBI does not know who that is. Raising the level of access
+you already have, and sharing something with yourself, make no item either.
+
+## View as
+
+While an admin is viewing as another role, the Inbox is empty and says that this is not the context's inbox. Nothing
+can be marked as read, and nothing is. Stop viewing as to see your own inbox.
+
+## What the Inbox does not keep
+
+Items are hints, not a record. An item older than 90 days goes, and a person keeps only the newest 500 items. The
+audit log is the record of what was shared.

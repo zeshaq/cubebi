@@ -644,3 +644,15 @@ Two of Cube's answers are easy to misread:
 ```json
 { "query": { "measures": ["sales.revenue"], "dimensions": ["sales.channel"] } }
 ```
+
+## Inbox
+
+Every signed-in person can use these routes. Responses are private and use `Cache-Control: no-store`. Each GET also supports HEAD.
+
+| Method and path | Result |
+| --- | --- |
+| `GET /api/inbox` | `{items, viewAs}`, up to 50 notices in descending ID order. Use `?before=ID` with the last item to continue. |
+| `GET /api/inbox/unread` | `{count, viewAs}`, with a count capped at 100. |
+| `POST /api/inbox/read` | 204. Send `{"ids":[3,4]}` for 1–100 IDs or `{"through":4}` to include every item up to that ID. Requires the usual CSRF token and origin. |
+
+IDs are positive integers. Unknown and foreign IDs have the same effect. In view-as mode reads return an empty inbox, a zero count and `viewAs: true`. Writes return 409. A notice has an ID, kind, repetition count, `updatedAt`, nullable `readAt` and an `object` with kind, ID and name. The object is null when deleted or inaccessible. A repeat share while unread advances the notice ID, so marking a previous page as read cannot dismiss it.

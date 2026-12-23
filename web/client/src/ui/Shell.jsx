@@ -5,6 +5,7 @@ import IconButton from './IconButton.jsx';
 import Icon from './icons.jsx';
 import Tooltip from './Tooltip.jsx';
 import { ContextBarLine, ContextIcon, ContextLine } from './ViewAsBanner.jsx';
+import { useUnread } from '../components/inbox/useUnread.js';
 
 // The app shell (pattern 1 of plan 2.0, task 2.0.2): one left navigation rail, grouped by task, with the account menu and
 // the theme at its foot, and the page beside it. Only a signed-in person sees it: the sign-in, signed-out, unsupported and
@@ -42,6 +43,7 @@ const strings = {
   themes: { system: 'System theme', light: 'Light', dark: 'Dark' },
   // The collapsed rail's theme button: it names the current theme and moves to the next.
   themeButton: { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' },
+  inboxUnread: (count) => (count === 1 ? 'Inbox, 1 unread item' : `Inbox, ${count} unread items`),
 };
 
 // Each item: its group, the address, the label, its icon, the permission it needs and the sections that mark it as the
@@ -51,6 +53,7 @@ const strings = {
 // was "Charts" until task 1.6.1 (R6). Home, the folders (task 1.6.2), needs content.read, which every role holds. "Manage" holds the admin pages: the audit log needs admin
 // (plan 1.7 package 2), so an admin under a lower role's "view as" context does not see it, as the server decides.
 export const NAV = [
+  { group: 'look', href: '#/inbox', label: 'Inbox', icon: 'empty', needs: null, sections: ['inbox'] },
   { group: 'look', href: '#/home', label: 'Home', icon: 'home', needs: 'content.read', sections: ['home'] },
   { group: 'look', href: '#/dashboards', label: 'Dashboards', icon: 'dashboards', needs: null, sections: ['dashboards'] },
   { group: 'look', href: '#/reports', label: 'Reports', icon: 'reports', needs: null, sections: ['reports'] },
@@ -111,6 +114,8 @@ export function visibleGroups(allowed = can) {
 }
 
 export default function Shell({ section, account, banner, context = '', waits = 0, children }) {
+  const { count, viewAs } = useUnread();
+  const unread = context || viewAs ? 0 : count;
   const narrow = useNarrow();
   const [collapsedPref, setCollapsedPref] = useState(readCollapsed);
   const [overlay, setOverlay] = useState(false);
@@ -220,13 +225,16 @@ export default function Shell({ section, account, banner, context = '', waits = 
   const groups = visibleGroups();
   const current = (item) => item.sections.includes(section);
   const link = (item) => {
+    const isInbox = item.href === '#/inbox';
+    const name = isInbox && unread > 0 ? strings.inboxUnread(unread) : item.label;
     const a = (
-      <a href={item.href} className={current(item) ? 'active' : undefined} aria-current={current(item) ? 'page' : undefined} onClick={onItem}>
+      <a href={item.href} className={current(item) ? 'active' : undefined} aria-current={current(item) ? 'page' : undefined} aria-label={isInbox && unread > 0 ? name : undefined} onClick={onItem}>
         <Icon name={item.icon} />
         <span className={collapsed ? 'rail-label visually-hidden' : 'rail-label'}>{item.label}</span>
+        {isInbox && unread > 0 && !collapsed && <span className="inbox-count">{unread}</span>}
       </a>
     );
-    return collapsed ? <Tooltip text={item.label} placement="right" describes={false}>{a}</Tooltip> : a;
+    return collapsed ? <Tooltip text={name} placement="right" describes={false}>{a}</Tooltip> : a;
   };
   const nextTheme = THEMES[(THEMES.indexOf(pref) + 1) % THEMES.length] || 'system';
 
@@ -243,6 +251,12 @@ export default function Shell({ section, account, banner, context = '', waits = 
             onClick={() => setOverlay(true)}
           />
           <a href="#/dashboards" className="brand">{strings.brand}</a>
+          {unread > 0 && (
+            <a href="#/inbox" className="shell-inbox" aria-label={strings.inboxUnread(unread)}>
+              <Icon name="empty" />
+              <span className="inbox-count">{unread}</span>
+            </a>
+          )}
           {context && <ContextBarLine text={context} />}
         </header>
       )}

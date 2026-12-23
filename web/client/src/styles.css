@@ -508,3 +508,9 @@ button.link:hover { text-decoration: underline; background: none; }
 }
 .drill-cell button:hover { text-decoration-style: solid; }
 .side-panel:has(.data-table) { width: min(52rem, 100vw); }
+
+.shell-inbox { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.inbox-count {
+  margin-left: auto; font-size: 0.8rem; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;
+  padding: 1px 7px; border-radius: 1rem; background: var(--accent); color: var(--accent-ink);
+}

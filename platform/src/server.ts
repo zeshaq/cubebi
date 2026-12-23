@@ -10,6 +10,7 @@ import { auditLog, viewAsEndRecorder } from './audit.js';
 import { consoleSink } from './authLog.js';
 import { ConfigError, loadConfig, type Config } from './config.js';
 import { createPool } from './db.js';
+import { purgeNotices } from './notices.js';
 import { startSessionPurge } from './sessionStore.js';
 
 function main(): void {
@@ -30,11 +31,23 @@ function main(): void {
   const audit = auditLog(pool, consoleSink);
   const stopPurge = startSessionPurge(pool, undefined, viewAsEndRecorder(audit, 'expired'));
 
+  const clearNotices = () => {
+    void purgeNotices(pool).then(
+      (count) => {
+        if (count > 0) console.log('Inbox notices removed:', count);
+      },
+      () => console.error('Inbox cleanup failed'),
+    );
+  };
+  clearNotices();
+  const noticeTimer = setInterval(clearNotices, 600_000).unref();
+
   // Node runs as PID 1 in the container and ignores SIGTERM unless handled; without this, `docker stop` waits ten
   // seconds and then kills the process mid-request.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.on(signal, () => {
       setTimeout(() => process.exit(0), 5000).unref();
+      clearInterval(noticeTimer);
       stopPurge();
       server.close(() => {
         void pool.end().finally(() => process.exit(0));

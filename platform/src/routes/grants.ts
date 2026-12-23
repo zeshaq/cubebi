@@ -25,6 +25,7 @@ import {
 } from '../contentAccess.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
+import { shareNotice } from '../notices.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
 import { grantLevel, onlyKeys, parseDbId, type Body } from '../validate.js';
 import { isViewAsName } from '../viewAs.js';
@@ -157,7 +158,12 @@ export function registerGrants(app: Express, pool: pg.Pool, onRefused: RefusalHo
           if (change) {
             if (user !== null && change.level !== null && !own.grants.has(change.key) && !names.has(user))
               throw new HttpError(400, 'This person has not signed in');
-            await changeGrant(db, actorOf(res), state, object, who, change);
+            const actor = actorOf(res);
+            // Only a new direct grant to somebody else. A level change, move or inherited grant
+            // must not create another notice. Capture the old grant before changeGrant mutates it.
+            const notify = user !== null && actor.sub !== user && change.level !== null && !own.grants.has(change.key);
+            await changeGrant(db, actor, state, object, who, change);
+            if (notify) await shareNotice(db, user, kind, id);
           }
           return settings(state, who, object, reports, names);
         });
