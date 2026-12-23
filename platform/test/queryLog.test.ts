@@ -392,9 +392,11 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
     'used_pre_aggregations',
     'db_type',
     'error',
+    'queue_wait_ms',
+    'cache_hit',
   ];
 
-  it('answers the columns of before and exactly one more, username, from the latest sign-in record', async () => {
+  it('answers the query metrics and username from the latest sign-in record', async () => {
     const asked: Array<{ text: string; values: unknown[] }> = [];
     const rows = [
       { ...Object.fromEntries(COLUMNS.map((c) => [c, c])), username: 'apitest-unit' },
@@ -429,7 +431,7 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
       {
         text:
           `SELECT ${COLUMNS.map((c) => `q.${c}`).join(', ')}, ${subquery} ` +
-          'FROM query_log q WHERE q.status = $2 ORDER BY q.at DESC LIMIT $1',
+          'FROM query_log q WHERE q.status = $2 ORDER BY q.at DESC, q.id DESC LIMIT $1',
         values: [2, 'error'],
       },
     ]);

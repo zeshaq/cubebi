@@ -500,12 +500,19 @@ like a token is refused.
 
 ## Query log
 
-`GET /api/query-log` needs `query-log.read`. It answers 200 with a list, the newest first.
+`GET /api/query-log` needs `query-log.read`. It answers 200 with a list in descending order by time and then by ID. Filters combine before applying the limit. The response has `Cache-Control: no-store`. A lookup by an ID that does not exist produces an empty list. See [Query history](/guide/query-history) for the corresponding page.
 
 | Parameter | Rule |
 |---|---|
 | `limit` | A whole number. 100 when it is left out, is 0 or is not a number. A number that is not whole, such as `1.5`, is 400 `limit must be a whole number`. Otherwise kept within 1 to 1000 |
-| `status` | `success` or `error`. Any other value is ignored, and the list is not filtered |
+| `status` | `success` or `error`. Other values leave the status unrestricted |
+| `id` | A positive decimal record ID up to 9223372036854775807, without leading zeros. Keep it as a string in JavaScript |
+| `user` | Exact subject or latest sign-in username, case sensitive, up to 255 characters |
+| `api` | Exact API type, up to 64 characters. Use `missing` for records with no API type |
+| `minMs`, `maxMs` | Inclusive duration bounds in milliseconds, decimal integers from 0 through 2147483647. Either bound excludes rows without a duration |
+| `from`, `to` | Include timestamps at or after `from` and strictly before `to`. Supply an ISO time with a UTC marker or explicit offset, for example `2026-12-22T10:00:00Z` |
+
+Invalid or repeated values of `id`, `user`, `api`, either duration bound or either timestamp return 400. The start must precede the end and the minimum must be at most the maximum.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -518,7 +525,9 @@ like a token is refused.
 | `user_sub` | text or null | The `sub` of the person who asked |
 | `query` | object or null | The query. In place of one that is too large or too deep, an object with `"omitted": true` ([Query-log events](/reference/configuration#query-log-events)) |
 | `sql` | text or null | The SQL Cube generated. A long one is cut |
-| `duration_ms` | number or null | |
+| `duration_ms` | number or null | Total recorded duration in milliseconds |
+| `queue_wait_ms` | number or null | Recorded queue wait in milliseconds, null when unknown |
+| `cache_hit` | boolean or null | Whether the result came from cache, null when unknown |
 | `used_pre_aggregations` | true or false | |
 | `db_type` | text or null | |
 | `error` | text or null | |
@@ -537,6 +546,8 @@ like a token is refused.
     "query": { "measures": ["sales.revenue"] },
     "sql": "SELECT …",
     "duration_ms": 42,
+    "queue_wait_ms": 3,
+    "cache_hit": false,
     "used_pre_aggregations": true,
     "db_type": "postgres",
     "error": null,

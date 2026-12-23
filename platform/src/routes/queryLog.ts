@@ -8,6 +8,7 @@ import type { Express } from 'express';
 import type pg from 'pg';
 import { wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
+import { queryFilters, queryUsername } from '../queryFilters.js';
 import { wholeNumber, type Body } from '../validate.js';
 
 /**
@@ -187,17 +188,12 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
     wrap(async (req, res) => {
       const limit = queryLogLimit(req.query.limit);
       const params: unknown[] = [limit];
-      let where = '';
-      if (req.query.status === 'success' || req.query.status === 'error') {
-        params.push(req.query.status);
-        where = 'WHERE q.status = $2';
-      }
+      const where = queryFilters(req.query, params);
       const { rows } = await pool.query(
         `SELECT q.id, q.at, q.request_id, q.status, q.event, q.api_type, q.user_sub, q.query, q.sql, q.duration_ms,
                 q.used_pre_aggregations, q.db_type, q.error,
-                (SELECT a.actor_name FROM audit_log a WHERE a.actor_sub = q.user_sub AND a.action = 'sign-in'
-                 ORDER BY a.at DESC, a.id DESC LIMIT 1) AS username
-         FROM query_log q ${where} ORDER BY q.at DESC LIMIT $1`,
+                q.queue_wait_ms, q.cache_hit, ${queryUsername} AS username
+         FROM query_log q ${where} ORDER BY q.at DESC, q.id DESC LIMIT $1`,
         params,
       );
       res.set('Cache-Control', 'no-store').json(rows); // the rows name people (username)
