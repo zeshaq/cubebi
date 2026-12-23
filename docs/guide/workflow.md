@@ -46,7 +46,7 @@ The orchestrator merges only when **all** of these hold:
 3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
    actually loaded the secret values.
 4. Every fingerprint comparison for the package held, or its failure was accepted by the owner or under
-   [the standing exception](#the-standing-acceptance) and is recorded in the pull request; and no comparison is still
+   [a standing exception](#the-standing-acceptance) and is recorded in the pull request; and no comparison is still
    open for a slot. A documentation merge made while agents work waits for the agents that overlapped its own; it does
    not wait for a pause.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
@@ -123,8 +123,8 @@ The orchestrator **stops and asks the owner** when:
 - a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own report,
   a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request or the docs site, or a
   third-party model host (a Kimi run's `KIMI-RUN: REJECTED; secret found`, exit 6: rotate it). The owner is told at once, because a secret then needs rotating. **Only the owner accepts a
-  failed fingerprint comparison, with one standing exception** ([The standing acceptance](#the-standing-acceptance)).
-  A failed comparison accepted under it does not stop the work and is reported to the owner; it is the only thing taken
+  failed fingerprint comparison, with two standing exceptions** ([The standing acceptance](#the-standing-acceptance)).
+  A failed comparison accepted under one does not stop the work and is reported to the owner; it is the only thing taken
   out of this condition. The outcome is recorded in the pull request either way;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
@@ -146,8 +146,9 @@ Under automatic merging, a pull request that targets another unmerged branch is 
 
 Since task 1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)).
 
-**Only the owner accepts a failed fingerprint comparison, with one standing exception (the owner, 2026-12-22).** The
-orchestrator may accept one itself when all of this is true:
+**Only the owner accepts a failed fingerprint comparison, with two standing exceptions (the owner, 2026-12-22).**
+
+**An agent's harmless slip.** The orchestrator may accept a failed comparison itself when all of this is true:
 
 1. For **every** failure line it names the command that caused it, from the command record of an agent it started
    itself, with the agent, the slot and the time, and the time lies between the two captures.
@@ -156,7 +157,16 @@ orchestrator may accept one itself when all of this is true:
 3. It writes the failure lines, the commands and the check into the pull request's "Review" section and the gate log,
    and tells the owner in its next report. Each one is reported, not a sum.
 
-**It never covers:**
+**The desktop app's refresh of `origin/main`.** The Claude desktop app refreshes `origin/main` in the main checkout when a
+session is opened. A comparison that failed only because of that is accepted when the app's own log shows
+`[refreshSourceRef] refreshed origin/main` at the time of the reflog entry, with the main checkout of this repository as
+the line's `baseRepo`, **and** the new value is a commit that is on GitHub's `main`. The app writes the same line for every
+repository it opens, so a line with another `baseRepo`, or none, proves nothing. Each case is reported to the owner. Any other failure line still stops the work, and a review counts then
+only under the rule for reviews below. It is not an act of an agent the orchestrator started, so condition 1 does not
+apply, and the two proofs stand in place of condition 2. It is recorded as condition 3 says, with the log line and the
+reflog entry as the cause.
+
+**Neither exception ever covers:**
 
 - a secret; data (a live volume, saved content, a file under `backups/`); a live container; an object of another
   project;
@@ -170,8 +180,8 @@ orchestrator may accept one itself when all of this is true:
 - the orchestrator's own act; a line it cannot attribute, or attributes by likelihood.
 
 Those stop the work and go to the owner, as before. When in doubt it is not covered. **The owner's standing approval of
-recommended answers (2026-12-04, [operating model](/design/operating-model)) does not widen this exception: a failed
-comparison outside it waits for the owner.**
+recommended answers (2026-12-04, [operating model](/design/operating-model)) does not widen either exception: a
+failed comparison outside them waits for the owner.**
 
 **A review** counts after such an acceptance only when every failure line lies wholly outside the reviewed slot and the
 live stack. Every other review with a failed comparison is discarded and run again.
@@ -679,6 +689,7 @@ phase 1](/roadmap/phase-1-identity-content)):
 | A merge into `main` on GitHub, and a push for it, while agents run: documentation only | D-1.1-w4 |
 | The fetch that brings objects and moves no ref, while agents run | D-1.1-w4, reading 1 |
 | The orchestrator accepts a failed comparison itself, within the limits of the standing acceptance | D-1.1-w5 |
+| The orchestrator accepts a comparison that failed only because the desktop app refreshed `origin/main`, with the app's log and GitHub's `main` as proof | The owner on 2026-12-22, asked by name |
 | A review counts after such an acceptance, when nothing of its slot or the live stack is touched | D-1.1-w5, reading 2 |
 | The model check: a review names Opus 5.6 instead of the earlier model, and its effort stands in the gate log ([Guards](#guards)) | The owner on 2026-12-23; that it holds at every tier is a reading of "regular works" ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)) |
 
@@ -712,6 +723,10 @@ Since task 1.1.13 the next package may be built on a finished one before that on
 6. **The lower package is dropped:** the upper one stops, and a builder rebuilds it on `main` as a new branch. Nothing is
    force-pushed. A lower package that was merged and then reverted on `main` counts as dropped. The merge check does not
    see a revert, so the orchestrator looks for one before the upper merge.
+7. **The lower package was squashed, or merged while it was behind `main`.** Neither may happen, and `--base` then fails for
+   good: no later merge changes that. The way on: `main` is merged into the upper branch, a scoped review reads the upper
+   package's whole difference from `main` (`<tip of main>..<upper head>`), and the head it approves is the new approved
+   head. The merge check then runs with that head and without `--base`. The gate log says why.
 
 ### Documentation merges
 
@@ -742,8 +757,12 @@ comparison, so the merge is made on GitHub and nothing here moves.
 
 All five merge conditions hold as before; only the way the tip is read differs. A live deploy, a merge of anything else, a
 tag and a pull still wait for a pause. When the check says that history was rewritten or that something was pushed straight
-to `main` (a merge made or edited by hand counts as that), the orchestrator stops and waits for the owner's answer; the
-standing approval of 2026-12-04 does not give it.
+to `main` (a merge edited by hand, or made from a branch behind `main`, counts as that), the orchestrator stops and waits
+for the owner's answer; the standing approval of 2026-12-04 does not give it.
+
+A clean local merge that was pushed by hand looks to the check like a merged pull request. So the orchestrator records the
+merge commit GitHub reports for each of its own merges (`gh pr view <number> --json mergeCommit`) in the pull request, and
+compares each new step of `main` with those. A step that is none of them stops the work in the same way.
 
 ### Pauses
 
@@ -978,7 +997,8 @@ the slot cases of format v8 with throwaway worktrees of its own.
   newest merge's second parent is that tip; the head contains that tip; and every new file with a number under
   `platform/migrations/` or `keycloak/realm/` has one above the highest there on `main`, no two the same. Three options add
   to that: `--remote-tip` takes the tip from the remote, not from the local `origin/main`, and fails when `main` was
-  rewritten or pushed to directly, also with a merge made or edited by hand; `--docs-only` accepts only documentation, by a
+  rewritten or pushed to directly, also with a merge edited by hand or made from a branch behind `main` (a clean local merge
+  pushed by hand it cannot tell from a merged pull request: [Documentation merges](#documentation-merges)); `--docs-only` accepts only documentation, by a
   fixed table; `--base <lower approved head>` asks that the first merge that brought that head into `main` was the package
   below as it was approved. Both options hold a merge on `main` to what a merged pull request leaves: its second parent
   contains the first, and its tree is the second parent's ([reference](/reference/configuration#guard-script-options)). It has a

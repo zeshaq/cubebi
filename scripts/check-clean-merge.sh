@@ -27,8 +27,9 @@
 #      the realm driver of a stack that has the higher number refuse the lower one (plan 1.1, D-1.1-w17).
 # With --remote-tip also: the remote answers one commit, its object is here (else exit 2, with the command that fetches
 #   it and moves no ref), and it follows the local origin/main by merges of two parents only, each a whole merge (below).
-#   History that was rewritten or a push straight to main, a merge made or edited by hand included, is exit 1: stop, and
-#   tell the owner.
+#   History that was rewritten or a push straight to main, a merge edited by hand or made from a branch behind main
+#   included, is exit 1: stop, and tell the owner. A clean local merge pushed by hand looks like a merged pull request
+#   and passes: the orchestrator compares each new step of main with the merge commits GitHub reported for its own merges.
 # With --docs-only also: something changed since the merge base with the tip, every changed path (a rename is two) is in
 #   the table of docs_path below, and each is a plain file at <head> or gone there.
 # With --base also: the lower approved head is an ancestor of <approved head>, and one merge decides: the first commit on

@@ -10584,3 +10584,23 @@ Built in slot 3 by `opus-builder`, Claude Opus 5.6.
 - `agent-fingerprint.sh --self-test`: 275, 0 failed. `run-kimi.sh --self-test`, which reads the workflow page, `CLAUDE.md` and the definitions: 318, 0 failed.
 - The docs build, with the block of `CLAUDE.md` as written.
 - **Not verified:** CI. No rehearsal ran: nothing of the stack changed. `--base` was not run again on this repository, because it writes loose objects there.
+
+### Fix round 2 (after G1 pass 2: approve, 0 blockers, 0 should fix, 5 notes)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6. Texts only; in `check-clean-merge.sh` only the header comment changed.
+
+- **A second accepted cause.** The Claude desktop app refreshes `origin/main` in the main checkout when a session is opened. The owner accepted that on
+  2026-12-22, asked by name, for that day's case and the same kind in future; the text of this package would have cancelled it.
+  [The standing acceptance](/guide/workflow#the-standing-acceptance) now has it as its own paragraph, with the two proofs it needs (the log line counts only with this
+  repository's main checkout as its `baseRepo`, because the app writes the same line for every repository it opens), and the short texts
+  say "two standing exceptions". The app is no agent and a ref is no throwaway object, so the page says that the two proofs stand in place of conditions 1 and 2.
+- **Four texts claimed too much.** They said that the merge check finds a merge "made or edited by hand". It finds one edited by hand or made from a branch
+  behind `main`. A clean local merge pushed by hand looks like a merged pull request, so the orchestrator compares each new step of `main` with the merge commits
+  GitHub reported for its own merges. ADR 0042 says it too.
+- **Explicit agreement** means the owner's answer about that change; the approval of 2026-12-04 is not one (operating model).
+- **A lower package squashed, or merged while behind `main`,** had no way on. [Building ahead](/guide/workflow#building-ahead) gives it: a scoped review of the
+  upper package's whole difference from `main`, then the check without `--base`.
+- **Left as it is:** the refusal text of the script for a merge whose tree is not its second parent's still says "made or edited by hand". It is printed only
+  when the check did find one.
+- **Verified:** `check-clean-merge.sh --self-test`: 127, 0 failed. `run-kimi.sh --self-test`: 318, 0 failed. The docs build, with the block of `CLAUDE.md` as written.
+  No rehearsal ran. **Not verified:** CI, and the desktop app's log line, whose form this round took from the task and did not look up.

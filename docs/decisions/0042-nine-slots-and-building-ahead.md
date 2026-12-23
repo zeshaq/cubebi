@@ -64,11 +64,16 @@ owner asked for more to be done early. Nine slots need more than larger numbers:
   GitHub, and a fetch brings its objects without moving a ref. The local `origin/main` is then behind, so the merge check asks the remote
   for the tip (`--remote-tip`), and it takes only documentation by a fixed table (`--docs-only`). Every new step of `main` must be what a merged
   pull request leaves: a merge that contains the `main` before it and has the tree of its second parent. Anything else is a push by hand.
+  A clean local merge pushed by hand has the same form and passes, so the orchestrator also compares each new step with the merge commits
+  GitHub reported for its own merges.
 - **Numbers rise on `main`.** A fresh copy and CI apply 0009 before 0010 and pass. The live stack, which has 0010 already, would refuse 0009 at the
   deploy. The merge check always looks at this, so the refusal comes before the live stack is touched.
 - **The standing acceptance asks for proof.** Each failure line needs the command that caused it, not a likelihood. Data, secrets, live containers,
   other projects, anything a reviewer changed and the orchestrator's own slips stay with the owner. The owner's standing approval of
-  recommended answers (2026-12-04) does not widen it: a failed comparison outside it waits for the owner.
+  recommended answers (2026-12-04) does not widen it: a failed comparison outside the standing exceptions waits for the owner.
+- **A second accepted cause.** The Claude desktop app refreshes `origin/main` in the main checkout when a session is opened. No agent does that, so
+  the standing acceptance of D-1.1-w5 does not reach it. The owner accepted it on 2026-12-22, asked by name, for that day's case and the same kind in
+  future: only with the app's own log line at the time of the reflog entry, whose `baseRepo` is this repository's main checkout, and a new value that is on GitHub's `main`, each case reported.
 
 ## Consequences
 

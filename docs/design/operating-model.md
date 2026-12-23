@@ -16,7 +16,7 @@ for light- and standard-tier packages, inside a container and through one launch
 before run ([ADR 0026](/decisions/0026-kimi-second-builder), owner decisions D-1.1-k1 to k8). Revision 10 (2026-12-23,
 task 1.1.13, reviewed at gate P as package 13 of the plan for epic 1.1 and at G1 with it) writes in what the owner agreed
 on 2026-12-22: building ahead, packages with disjoint files side by side whatever they change, documentation merges while
-agents work, and one standing exception to "only the owner accepts a failed comparison"
+agents work, and two standing exceptions to "only the owner accepts a failed comparison"
 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)). It also moves the reviewer to Claude Opus 5.6 at effort
 `xhigh` and building to effort `low`, on the owner's word of 2026-12-23
 ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)). · **Requested by:** the project owner
@@ -57,7 +57,7 @@ The orchestrator merges only when **all** of these hold:
    When a quick copy stood in for a rehearsal anywhere in the package, by a builder or by the orchestrator, the full
    rehearsal (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed.
 3. The secret check is clean over the whole range being pushed, and it actually loaded the secret values.
-4. Every fingerprint comparison for the package held, or its failure was accepted by the owner or under the standing
+4. Every fingerprint comparison for the package held, or its failure was accepted by the owner or under a standing
    exception (below) and is recorded in the pull request; and no comparison is still open for a slot. A documentation
    merge made while agents work waits for the agents that overlapped its own; it does not wait for a pause.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
@@ -83,7 +83,7 @@ The orchestrator **stops and asks the owner** when:
   report, a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request
   or the docs site, or a third-party model host (a Kimi run that ends `REJECTED; secret found`). The owner is told
   at once, because a secret then needs rotating. The only thing taken out of this condition is a failed comparison
-  accepted under the standing exception below;
+  accepted under a standing exception below;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
 - a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
@@ -91,11 +91,14 @@ The orchestrator **stops and asks the owner** when:
   the pull request. A change that only adds a restriction goes through the security tier and is reported to the
   owner afterwards.
 
-**Only the owner accepts a failed fingerprint comparison, with one standing exception (the owner, 2026-12-22).** The
-orchestrator may accept one itself when, for every failure line, it names the command of an agent it started that caused
+**Only the owner accepts a failed fingerprint comparison, with two standing exceptions (the owner, 2026-12-22).**
+The first: the orchestrator may accept one itself when, for every failure line, it names the command of an agent it started that caused
 it; when nothing was harmed (a throwaway Docker object of this project, or a file in a slot's scratch folder), which it
 checks; and when it records all of this in the pull request and the gate log and reports each one to the owner. The
-exception never covers a secret, data, a live container, another project's object, a slot under review, a change a
+second: a comparison that failed only because the Claude desktop app refreshed `origin/main` in the main checkout is
+accepted when the app's own log shows `[refreshSourceRef] refreshed origin/main` at the time of the reflog entry, with
+this repository's main checkout as its `baseRepo`, and the new value is a commit on GitHub's `main`; it is recorded and reported the same way. Neither
+exception ever covers a secret, data, a live container, another project's object, a slot under review, a change a
 reviewer made, a builder's change to the index, a ref, the stash, `.git/`, `.env` or `backups/`, a Kimi run, a line without
 a proven cause, or the orchestrator's own act. The full text, with what "NOT DECIDED" asks for, is
 [The standing acceptance](/guide/workflow#the-standing-acceptance) on the workflow page, and that text decides.
@@ -110,8 +113,9 @@ log, and reports it in its next message. Two things it still never does on this 
 (the live volumes, `backups/`, another project's objects) and rewrite remote history (a force-push, deleting a branch
 or a tag). For those it takes the non-destructive path, continues with everything else, and lists the step as
 waiting for the owner. This changes who answers, not what the conditions are: every condition above still applies.
-**It does not widen the standing exception above: a failed comparison outside that exception waits for the owner**, also
-when a sub-agent reported the breach behind it itself.
+**It does not widen the standing exceptions above: a failed comparison outside them waits for the owner**, also
+when a sub-agent reported the breach behind it itself. **Explicit agreement means the
+owner's answer about that change; this approval is not one.**
 
 Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
 `main` and it has been retargeted to `main`.
@@ -244,7 +248,7 @@ describe weaknesses before they are fixed.
    on a copy built from the tree (the live stack stays on `main` until step 10), and looks at screenshots for
    user-interface changes. The copy is a full run of the script; only for a round with a short proof may it be a
    quick copy (Fix rounds). It runs the secret check. If a check of the work fails, the package goes back to a builder
-   as a fix round. **If a fingerprint comparison failed and the standing exception does not cover it, or a secret is found
+   as a fix round. **If a fingerprint comparison failed and no standing exception covers it, or a secret is found
    in something already pushed, the orchestrator stops and tells the owner first**; that is not a fix round.
 6. **Checkpoint commit, then rehearsal.** The orchestrator commits locally. When Compose, images, the seed or
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit, so the rehearsal contains the new
@@ -257,7 +261,7 @@ describe weaknesses before they are fixed.
    may be committed and pushed with a plain `git push origin <branch>` (never `-u`). Anything else changes refs the
    fingerprint records, and the comparison then reports a failure. The one exception is documentation, merged on GitHub
    with a fetch that moves no ref ([Documentation merges](/guide/workflow#documentation-merges)). A failed comparison is
-   accepted by the owner, or under the standing exception; the outcome is recorded in the pull request.
+   accepted by the owner, or under a standing exception; the outcome is recorded in the pull request.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
@@ -334,7 +338,7 @@ G1 has three tiers. The orchestrator proposes the tier in the plan; the reviewer
 | **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the whole of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
 
 A scoped pass follows every fix round (loop step 8). A review whose fingerprint comparison failed is discarded
-and run again; it counts only when the standing exception covers the failure and every failure line lies wholly outside the
+and run again; it counts only when a standing exception covers the failure and every failure line lies wholly outside the
 reviewed slot and the live stack.
 
 ## Guards
@@ -477,7 +481,7 @@ L9, L10); the push/fetch freeze covers only fetches, merges, tags, deploys and b
 review beside a builder in another slot (L5); a Kimi run per slot, on three bridges with outbound internet (L6); hard
 rule 1's slot ranges and Kimi networks (L7); a clean merge of `main` covered by the approval (L8). What the owner agreed to
 on 2026-12-22 (nine slots, building ahead, no list of packages that run alone any more, documentation merges, the standing
-exception, and three readings by name), and the model check of 2026-12-23, is listed with its decisions under
+exceptions, and three readings by name), and the model check of 2026-12-23, is listed with its decisions under
 [Parallel packages](/guide/workflow#parallel-packages). Read-only research sub-agents may still run alongside builders.
 
 ## Cost and limits

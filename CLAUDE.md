@@ -390,15 +390,18 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   (the index differs from `HEAD` where the "before" capture had nothing staged, or a path is staged that was not when
   something was). In the evidence check, a failed check
   of the work is a fix round; a failed fingerprint comparison the standing acceptance does not cover, or a secret found in
-  something already pushed, means stop and tell the owner first. **Only the owner accepts a failed comparison, with one
-  standing exception** (the owner, 2026-12-22; the whole text is
-  [The standing acceptance](docs/guide/workflow.md#the-standing-acceptance), read it before each use): you name, for every
+  something already pushed, means stop and tell the owner first. **Only the owner accepts a failed comparison, with two
+  standing exceptions** (the owner, 2026-12-22; the whole text is
+  [The standing acceptance](docs/guide/workflow.md#the-standing-acceptance), read it before each use). The first: you name, for every
   failure line, the command of an agent you started that caused it, with slot and time; nothing was harmed (a throwaway
   Docker object of this project or a file in a slot's scratch folder), and you checked it; you record it in the pull
-  request and the gate log and report each one to the owner. It never covers a secret, data, a live container, another
+  request and the gate log and report each one to the owner. The second: the comparison failed only because the Claude
+  desktop app refreshed `origin/main` in the main checkout, its own log shows `[refreshSourceRef] refreshed origin/main` at
+  the time of the reflog entry with this repository's main checkout as its `baseRepo`, and the new value is a commit on GitHub's `main`; you record and report it the same way.
+  Neither ever covers a secret, data, a live container, another
   project, a slot under review, any change a reviewer made, a builder's change to the index, a ref, the stash, `.git/`, `.env`
   or `backups/`, a Kimi run, a line without a proven cause, or your own act; the standing
-  approval of 2026-12-04 does not widen it, and a failed comparison outside it waits for the owner. "NOT DECIDED" is neither a failure nor a pass: match every CHECK item to its cause as that page says; an
+  approval of 2026-12-04 does not widen them, and a failed comparison outside them waits for the owner. "NOT DECIDED" is neither a failure nor a pass: match every CHECK item to its cause as that page says; an
   item left open for a slot holds up the merge. Other projects'
   containers, volumes and networks that changed are a warning with their names, to attribute by names and ages
   before accepting; what cannot be attributed goes to the owner. Another project's container attached to a
@@ -432,7 +435,7 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed; (3) the secret
   check is clean over the whole
   range pushed and loaded the secret values; (4) every fingerprint comparison for the package held, or its failure was
-  accepted by the owner or under the standing exception and is recorded in the pull request, and none is still open for a
+  accepted by the owner or under a standing exception and is recorded in the pull request, and none is still open for a
   slot (a documentation merge made while agents work waits for the agents that overlapped its own, not for a pause); (5) CI is
   green. A pull request that targets another unmerged branch is merged only after its base is in `main` and it is
   retargeted to `main`. **Stop and ask the owner** when: blockers remain after two fix rounds; you believe a
@@ -440,7 +443,7 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   roadmap decision is needed or the work is not on the roadmap (add a task only on the owner's word); a command or
   a change to be merged would remove or overwrite data in the live volumes, `backups/` or remote history
   (force-push, deleting a branch or tag); a sub-agent broke a limit, however it came to light (a failed fingerprint
-  comparison, its own report, a reviewer's finding or anything else; only a failed comparison accepted under the standing
+  comparison, its own report, a reviewer's finding or anything else; only a failed comparison accepted under a standing
   exception is taken out of this), or a secret reached a pushed commit, a pull
   request or the docs site, or a third-party model host (a Kimi run's `secret found`, exit 6: rotate it); another project's container or volume disappeared and cannot be attributed; a change would remove or weaken this instruction, its conditions, the hard rules, the
   builder or reviewer limits, or what the guard scripts fail on (that needs the owner's explicit agreement). A
