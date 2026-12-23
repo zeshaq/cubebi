@@ -1,3 +1,4 @@
+import { RETURN_KEY, toKeep } from './components/returnRoute.js';
 import cube from '@cubejs-client/core';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -49,6 +50,7 @@ export function keepCsrfToken(me) {
 }
 
 export function clearSession() {
+  try { sessionStorage.removeItem(RETURN_KEY); } catch { /* Storage may be unavailable. */ }
   currentUser = null;
   csrfToken = '';
   permissions = new Set();
@@ -72,7 +74,12 @@ export function redirectToSignIn(returnTo = currentRoute()) {
   previous = { at: now };
   memoryLoop = previous;
   try { sessionStorage.setItem(LOOP_KEY, JSON.stringify(previous)); } catch { /* The fallback is enough for this page. */ }
-  window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`);
+  const { path, kept } = toKeep(returnTo, now);
+  try {
+    sessionStorage.removeItem(RETURN_KEY);
+    if (kept) sessionStorage.setItem(RETURN_KEY, JSON.stringify(kept));
+  } catch { /* The path alone still works. */ }
+  window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(path)}`);
   return true;
 }
 
