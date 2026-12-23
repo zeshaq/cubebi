@@ -155,11 +155,12 @@ describe('requireLabel', () => {
 });
 
 describe('everyoneField', () => {
-  it('is full or absent, and refuses anything else with 400, null included', () => {
+  it('accepts every level, null or absence, and refuses anything else', () => {
     expect([everyoneField({ everyone: 'full' }), everyoneField({})]).toEqual(['full', undefined]);
-    for (const everyone of ['view', 'edit', 'Full', '', null, true, 1, ['full'], {}]) {
+    for (const everyone of ['view', 'edit', null]) expect(everyoneField({ everyone })).toBe(everyone);
+    for (const everyone of ['Full', '', true, 1, ['full'], {}]) {
       const e = refusal(() => everyoneField({ everyone }));
-      expect([e.status, e.message]).toEqual([400, 'everyone must be full']);
+      expect([e.status, e.message]).toEqual([400, 'everyone must be view, edit, full or null']);
     }
   });
 });

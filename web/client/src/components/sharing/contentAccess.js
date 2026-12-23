@@ -31,3 +31,13 @@ export function createBody(body) {
   const place = body.folder_id ?? body.parent_id ?? null;
   return place === null ? { ...body, everyone: 'full' } : body;
 }
+
+/** Content edit rights include full access. Missing or unknown access never enables a write control. */
+export function mayEdit(content) {
+  return content?.access === 'edit' || content?.access === 'full';
+}
+
+/** Moving and deleting saved content require full access. */
+export function mayManage(content) {
+  return content?.access === 'full';
+}

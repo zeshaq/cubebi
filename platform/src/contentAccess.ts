@@ -1,4 +1,4 @@
-// Content permissions (plan 1.6 package 3, task 1.6.3; ADR 0041): who may view, edit or fully manage a report, a dashboard or
+// Content permissions (plan 1.6 packages 3 and 4, task 1.6.3; ADR 0041): who may view, edit or fully manage a report, a dashboard or
 // a folder. This module holds the whole rule; the content routes (src/routes/reports.ts, dashboards.ts, folders.ts) ask it and hold
 // none of their own.
 //
@@ -143,9 +143,14 @@ export interface ContentObject {
 }
 
 export interface FolderPlaceRow {
+  name: string;
   id: number;
   parent_id: number | null;
   owner_sub: string | null;
+}
+export interface FolderPlace extends Place {
+  id: number;
+  name: string;
 }
 export interface GrantRow {
   folder_id: number | null;
@@ -169,11 +174,14 @@ export function folderObject(row: FolderPlaceRow): ContentObject {
 
 /** The statements (the unit tests answer them in a stand-in client; scripts/test-migrations.sh runs a move's on Postgres). */
 export const ACCESS_SQL = {
-  folders: 'SELECT id, parent_id, owner_sub FROM folders',
+  folders: 'SELECT id, name, parent_id, owner_sub FROM folders',
   /** Every folder's grants, and those of the reports $1 and the dashboards $2: one statement for a list of any length. */
   grants:
     'SELECT folder_id, report_id, dashboard_id, principal_type, principal, level FROM content_grants ' +
     'WHERE folder_id IS NOT NULL OR report_id = ANY($1::int[]) OR dashboard_id = ANY($2::int[])',
+  removeGrant:
+    'DELETE FROM content_grants WHERE folder_id IS NOT DISTINCT FROM $1 AND report_id IS NOT DISTINCT FROM $2 ' +
+    'AND dashboard_id IS NOT DISTINCT FROM $3 AND principal_type = $4 AND principal = $5',
   /** Sets one grant of one object. Who set it first stays. */
   setGrant:
     'INSERT INTO content_grants (folder_id, report_id, dashboard_id, principal_type, principal, level, created_by) ' +
@@ -185,11 +193,11 @@ const objectKey = (kind: ContentKind, id: number): string => `${kind} ${id}`;
 
 /** The folders and grants a request is decided with. */
 export class ContentState {
-  readonly #folders = new Map<number, { parent: number | null; owner: string | null }>();
+  readonly #folders = new Map<number, FolderPlaceRow>();
   readonly #grants = new Map<string, Map<PrincipalKey, Level>>();
 
   constructor(folders: readonly FolderPlaceRow[], grants: readonly GrantRow[]) {
-    for (const f of folders) this.#folders.set(f.id, { parent: f.parent_id, owner: f.owner_sub });
+    for (const f of folders) this.#folders.set(f.id, f);
     for (const g of grants) {
       const [kind, id] =
         g.folder_id !== null
@@ -201,10 +209,11 @@ export class ContentState {
     }
   }
 
-  setGrant(object: Pick<ContentObject, 'kind' | 'id'>, key: PrincipalKey, level: Level): void {
+  setGrant(object: Pick<ContentObject, 'kind' | 'id'>, key: PrincipalKey, level: Level | null): void {
     const name = objectKey(object.kind, object.id);
     const held = this.#grants.get(name) ?? new Map<PrincipalKey, Level>();
-    held.set(key, level);
+    if (level === null) held.delete(key);
+    else held.set(key, level);
     this.#grants.set(name, held);
   }
 
@@ -213,14 +222,14 @@ export class ContentState {
   }
 
   /** A folder and each one above it, closest first; none for Home. Throws when the folders are not one whole tree. */
-  above(folderId: number | null): Place[] {
-    const places: Place[] = [];
+  above(folderId: number | null): FolderPlace[] {
+    const places: FolderPlace[] = [];
     for (let id = folderId; id !== null;) {
       const folder = this.#folders.get(id);
       if (!folder || places.length > this.#folders.size)
         throw new Error('content access: the folders are not one tree');
-      places.push({ owner: folder.owner, grants: this.#held('folder', id) });
-      id = folder.parent;
+      places.push({ id, name: folder.name, owner: folder.owner_sub, grants: this.#held('folder', id) });
+      id = folder.parent_id;
     }
     return places;
   }
@@ -258,10 +267,20 @@ export class ContentState {
     if (rank(decide(who, this.above(folderId))) < rank('edit')) throw new ContentRefused();
   }
 
-  /** What an answer says about an object: the person's level, and everyone's. */
-  fields(who: ContentIdentity, object: ContentObject): { access: Level | null; everyone_access: Level | null } {
+  /** Use after changes inside their transaction. The effective identity must still be able to manage the object. */
+  requireRetainedFull(who: ContentIdentity, object: ContentObject): void {
+    if (this.level(who, object) !== 'full') throw new HttpError(409, 'This would remove your own full access');
+  }
+
+  /** A direct grant to the caller or a group counts even when they also have wider access. */
+  fields(who: ContentIdentity, object: ContentObject) {
     const places = this.#places(object);
-    return { access: decide(who, places), everyone_access: levelOf(places, EVERYONE) };
+    const own = this.place(object);
+    const shared =
+      !owns(who.sub, own) &&
+      ((who.sub !== null && own.grants.has(principalKey('user', who.sub))) ||
+        who.groups.some((group) => own.grants.has(principalKey('group', group))));
+    return { access: decide(who, places), everyone_access: levelOf(places, EVERYONE), shared_with_me: shared };
   }
 }
 
@@ -299,7 +318,7 @@ export interface DashboardRow {
 /** Whether the person's role may read and save Semantic SQL. */
 export const maySeeSql = (who: ContentIdentity): boolean => roleHolds(who.role, 'cube.semantic-sql');
 
-/** A report as every answer carries it: with the two access fields, and without the text of Semantic SQL for a lower role. */
+/** A report as every answer carries it: with its access fields, and without the text of Semantic SQL for a lower role. */
 export function shownReport<T extends ReportRow>(state: ContentState, who: ContentIdentity, row: T) {
   const query = row.query_kind === 'sql' && !maySeeSql(who) ? null : row.query;
   return { ...row, query, ...state.fields(who, reportObject(row)) };
@@ -313,27 +332,39 @@ export function shownFolder<T extends FolderPlaceRow>(state: ContentState, who: 
 
 // ---- Changes of grants --------------------------------------------------------------------------------------------
 
+// Stable across PUT and GET, even when a row moves in the database after an update.
+export function orderedGrants<T>(grants: ReadonlyMap<PrincipalKey, T>) {
+  return [...grants].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function principalOf(key: PrincipalKey) {
+  const type = PRINCIPAL_TYPES.find((t) => key === t || key.startsWith(`${t}:`)) as PrincipalType;
+  return { principal_type: type, principal: type === 'everyone' ? null : key.slice(type.length + 1) };
+}
+
 /** Writes one grant and its *.grant record, in the caller's transaction, and keeps the state in step. */
 async function writeGrant(
   db: AuditQueryable,
   actor: AuditInput['actor'],
   state: ContentState,
   object: Pick<ContentObject, 'kind' | 'id'>,
-  change: GrantChange,
+  change: Omit<GrantChange, 'level'> & { level: Level | null },
 ): Promise<void> {
   const { kind, id } = object;
-  const type = PRINCIPAL_TYPES.find((t) => change.key === t || change.key.startsWith(`${t}:`)) as PrincipalType;
-  const principal = type === 'everyone' ? '' : change.key.slice(type.length + 1);
+  const principal = principalOf(change.key);
   const at = (k: ContentKind): number | null => (kind === k ? id : null);
-  const reference = [at('folder'), at('report'), at('dashboard')];
-  await db.query(ACCESS_SQL.setGrant, [...reference, type, principal, change.level, actor.sub]);
+  const reference = [at('folder'), at('report'), at('dashboard'), principal.principal_type, principal.principal ?? ''];
+  const result =
+    change.level === null
+      ? await db.query(ACCESS_SQL.removeGrant, reference)
+      : await db.query(ACCESS_SQL.setGrant, [...reference, change.level, actor.sub]);
+  if (result.rowCount !== 1) throw new Error('content access: expected one changed grant');
   await writeRecord(db, {
     actor,
     action: `${kind}.grant`,
     objectId: id,
     detail: {
-      principal_type: type,
-      principal: type === 'everyone' ? null : principal,
+      ...principal,
       level: change.level,
       previous_level: change.previous,
     },
@@ -341,14 +372,36 @@ async function writeGrant(
   state.setGrant(object, change.key, change.level);
 }
 
-/** Opens a new object to everyone with full, as every new top-level object is until package 4 of plan 1.6. */
-export function openToEveryone(
+/** Set one direct grant. The route has locked the object and checked full access and the principal. */
+export async function changeGrant(
   db: AuditQueryable,
   actor: AuditInput['actor'],
   state: ContentState,
   object: ContentObject,
+  who: ContentIdentity,
+  { key, level, narrow }: { key: PrincipalKey; level: Level | null; narrow: boolean },
 ): Promise<void> {
-  return writeGrant(db, actor, state, object, { key: EVERYONE, level: 'full', previous: null });
+  const held = state.place(object).grants;
+  const previous = held.get(key) ?? null;
+  if (previous === level) return;
+  if (previous === null && held.size >= 100) throw new HttpError(409, 'This item already has 100 or more grants');
+  if (level !== null && !narrow && rank(level) < rank(levelOf(state.above(object.folderId), key)))
+    throw new HttpError(409, 'This would lower existing access');
+  await writeGrant(db, actor, state, object, { key, level, previous });
+  state.requireRetainedFull(who, object);
+}
+
+/** A new object inherits only, unless explicitly opened at Home. */
+export async function initialAccess(
+  db: AuditQueryable,
+  actor: AuditInput['actor'],
+  state: ContentState,
+  object: ContentObject,
+  who: ContentIdentity,
+  level: Level | null | undefined,
+): Promise<void> {
+  if (level) await writeGrant(db, actor, state, object, { key: EVERYONE, level, previous: null });
+  state.requireRetainedFull(who, object);
 }
 
 /**
@@ -360,16 +413,25 @@ export function requireMove(state: ContentState, who: ContentIdentity, object: C
   state.requireDestination(who, to);
 }
 
-/** The *.move record of a move, and the grants (each with its record) that keep everybody's access to the object. */
+/** Record a move once and either adopt the destination's grants or preserve existing access. */
 export async function recordMove(
   db: AuditQueryable,
   actor: AuditInput['actor'],
   state: ContentState,
   object: ContentObject,
   to: number | null,
+  who: ContentIdentity,
+  adopt: boolean,
 ): Promise<void> {
   const detail = { from_folder_id: object.folderId, to_folder_id: to };
-  await writeRecord(db, { actor, action: `${object.kind}.move`, objectId: object.id, detail });
+  if (to !== object.folderId)
+    await writeRecord(db, { actor, action: `${object.kind}.move`, objectId: object.id, detail });
+  if (adopt) {
+    for (const [key, previous] of orderedGrants(state.place(object).grants))
+      await writeGrant(db, actor, state, object, { key, previous, level: null });
+    state.requireRetainedFull(who, { ...object, folderId: to });
+    return;
+  }
   for (const change of grantsForMove(state.place(object), state.above(object.folderId), state.above(to)))
     await writeGrant(db, actor, state, object, change);
 }
@@ -413,6 +475,13 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`DELETE ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`PUT ${PATHS.dashboardOrder}`, { needs: 'edit', on: 'dashboard' }],
+  ...both(PATHS.people, { exempt: 'exact sign-in name lookup by role, no content' }),
+  ...both(PATHS.reportGrants, { needs: 'full', on: 'report' }),
+  [`PUT ${PATHS.reportGrants}`, { needs: 'full', on: 'report' }],
+  ...both(PATHS.dashboardGrants, { needs: 'full', on: 'dashboard' }),
+  [`PUT ${PATHS.dashboardGrants}`, { needs: 'full', on: 'dashboard' }],
+  ...both(PATHS.folderGrants, { needs: 'full', on: 'folder' }),
+  [`PUT ${PATHS.folderGrants}`, { needs: 'full', on: 'folder' }],
   ...both(PATHS.queryLog, { exempt: 'queries that were run, by the role alone; it names no saved content (ADR 0041)' }),
   ...both(PATHS.auditLog, { exempt: 'admins only, who have full access; it names content by id' }),
   [`POST ${PATHS.viewAs}`, { exempt: "the session's context, no content" }],

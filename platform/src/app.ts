@@ -16,7 +16,7 @@ import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
 import { cookieNames } from './cookies.js';
 import { registerCubeProxy } from './cubeProxy.js';
-import { requirePermission, ROUTE_TABLE } from './permissions.js';
+import { PATHS, requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
@@ -24,6 +24,8 @@ import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerFolders } from './routes/folders.js';
+import { registerGrants } from './routes/grants.js';
+import { registerPeople } from './routes/people.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerReports } from './routes/reports.js';
 import { registerViewAs } from './routes/viewAs.js';
@@ -71,6 +73,11 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
   app.use(requireSession(checker, cookies));
   app.use(defaultDeny);
+  // These answers name people. Cover failures before the route, including parser errors.
+  app.use([PATHS.people, PATHS.reportGrants, PATHS.dashboardGrants, PATHS.folderGrants], (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
   app.use((req, res, next) => {
     if (req.method === 'POST' && req.path === '/internal/query-log') {
@@ -96,6 +103,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
   // permission that depends on the kind of query, so they are given the same refusal hook.
+  registerGrants(app, pool, onRefused);
+  registerPeople(app, pool);
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(app, pool, onRefused);

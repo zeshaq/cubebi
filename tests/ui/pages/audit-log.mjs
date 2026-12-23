@@ -45,7 +45,7 @@ async function enoughRecords(t, page) {
     if ((await ask(`${path}?limit=${limit}`)).body.truncated) return 'enough';
     const headers = { 'X-CSRF-Token': (await ask('/api/me')).body.csrfToken, 'Content-Type': 'application/json' };
     for (const name of all) {
-      const made = await ask('/api/reports', { method: 'POST', headers, body: JSON.stringify({ name, query: { measures: ['sales.revenue'] } }) });
+      const made = await ask('/api/reports', { method: 'POST', headers, body: JSON.stringify({ name, everyone: 'full', query: { measures: ['sales.revenue'] } }) });
       if (made.status !== 201) return `a report was answered ${made.status}`;
       const gone = await ask(`/api/reports/${made.body.id}`, { method: 'DELETE', headers });
       if (gone.status !== 204) return `its deletion was answered ${gone.status}`;

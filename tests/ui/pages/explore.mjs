@@ -76,6 +76,16 @@ export default async function explore(t) {
     await page.settled();
     t.equal((await creates(page)).map(([path, body]) => [path, body.name, body.everyone]), [['/api/reports', name, 'full'], ['/api/reports', copy, 'full']], 'the creates sent');
 
+    for (const user of ['demo-developer', 'demo-viewer']) {
+      const reader = await t.page(user);
+      await reader.goto('#/reports');
+      const row = (await reader.texts('.list-main strong')).indexOf(name);
+      t.ok(row >= 0, `${user} sees the saved report`);
+      await reader.click(`.list-row:nth-child(${row + 1}) .list-main`);
+      await reader.waitFor((n) => (document.querySelector('.title-input')?.value ?? document.querySelector('h1')?.innerText) === n, 'the shared report', { args: [name] });
+      await reader.settled();
+    }
+
     await page.goto('#/reports');
     t.equal((await page.texts('.list-main strong')).slice(0, 2), [copy, name], 'the newest reports');
     page.onDialog = 'accept';

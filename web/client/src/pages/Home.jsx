@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, can } from '../api.js';
 import { HOME, destinations, failure, inFolder, pathText, pathTo, placeOf, requestFor } from '../components/folders.js';
 import { reportHref } from '../components/reportQuery.js';
+import { mayEdit, mayManage } from '../components/sharing/contentAccess.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
@@ -187,7 +188,7 @@ export default function Home({ id, navigate }) {
     ? (tree && pathTo(tree, thing.id)?.at(-1))
     : lists[`${kind}s`].rows?.find((row) => row.id === thing.id)) || thing;
   const about = ask.thing && newestOf(ask.kind, ask.thing);
-  const places = ask.act === 'move' && tree ? destinations(tree, strings.home, ask.kind === 'folder' ? about.id : null) : [];
+  const places = ask.act === 'move' && tree ? destinations(tree, strings.home, ask.kind === 'folder' ? about.id : null, mayEdit) : [];
   // A place that has gone from the picker cannot be sent while the picker shows another: the thing's own place then, or Home.
   const place = [ask.place, about && placeOf(ask.kind, about), HOME].find((p) => places.some(({ value }) => value === p)) ?? HOME;
   const noPicker = ask.act === 'move' && !tree; // the folders could not be read again: nothing can be chosen, or sent
@@ -334,9 +335,9 @@ export default function Home({ id, navigate }) {
     { id: 'rename', label: strings.rename, onSelect: () => open('rename', 'folder', f) },
     { id: 'move', label: strings.move, onSelect: () => open('move', 'folder', f) },
     { id: 'delete', label: strings.delete, danger: true, onSelect: () => open('delete', 'folder', f) },
-  ];
+  ].filter(({ id }) => id === 'rename' ? mayEdit(f) : mayManage(f));
   // Moving needs the tree for its picker.
-  const moveButton = (kind, thing) => writes && tree && (
+  const moveButton = (kind, thing) => writes && mayManage(thing) && tree && (
     <Button variant="link" aria-label={strings.moveFor(thing.name)} onClick={() => open('move', kind, thing)}>{strings.move}</Button>
   );
   const rows = {
@@ -351,7 +352,7 @@ export default function Home({ id, navigate }) {
           <strong className="home-folder"><Icon name="folder" />{f.name}</strong>
           {strings.holds(f) && <span className="muted small">{strings.holds(f)}</span>}
         </a>
-        {writes && <Menu className="more-menu" trigger={<Icon name="more" />} triggerLabel={strings.actionsFor(f.name)} label={strings.actionsFor(f.name)} items={folderActions(f)} />}
+        {writes && folderActions(f).length > 0 && <Menu className="more-menu" trigger={<Icon name="more" />} triggerLabel={strings.actionsFor(f.name)} label={strings.actionsFor(f.name)} items={folderActions(f)} />}
       </div>
     ),
     dashboards: (d) => (
@@ -374,14 +375,15 @@ export default function Home({ id, navigate }) {
     ),
   };
   const empty = NAMES.every((name) => rows[name]?.length === 0);
-  const emptyText = writes ? strings.emptyFolderWrites : strings.emptyFolder;
+  const canCreate = writes && (!folder || mayEdit(folder));
+  const emptyText = canCreate ? strings.emptyFolderWrites : strings.emptyFolder;
   const updating = NAMES.some((name) => lists[name].loading && lists[name].rows);
   return (
     <div className={`page home${inPanel ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={folder ? [{ label: strings.home, href: '#/home' }, ...path.slice(0, -1).map((f) => ({ label: f.name, href: `#/home/${f.id}` }))] : []}
         title={folder ? folder.name : strings.home}
-        primary={writes && <Button ref={newButton} variant="primary" onClick={() => open('create')}>{strings.newFolder}</Button>}
+        primary={canCreate && <Button ref={newButton} variant="primary" onClick={() => open('create')}>{strings.newFolder}</Button>}
         more={writes && folder ? folderActions(folder) : []}
       />
       <p className="muted small">{strings.intro}</p>

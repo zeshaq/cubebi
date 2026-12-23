@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, can, viewOf } from '../api.js';
 import { VIZ_TYPES } from '../components/Chart.jsx';
 import { isSqlReport, reportHref } from '../components/reportQuery.js';
+import { mayManage } from '../components/sharing/contentAccess.js';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
@@ -55,7 +56,7 @@ export default function Reports() {
               <strong>{c.name}</strong>
               <span className="muted small">{describeReport(c)} · updated {new Date(c.updated_at).toLocaleString()}</span>
             </a>
-            {writes && <Button variant="link-danger" onClick={() => remove(c)}>Delete</Button>}
+            {writes && mayManage(c) && <Button variant="link-danger" onClick={() => remove(c)}>Delete</Button>}
           </div>
         ))}
       </div>

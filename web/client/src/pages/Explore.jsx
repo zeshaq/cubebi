@@ -9,7 +9,7 @@ import {
   unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
 import { isSqlReport } from '../components/reportQuery.js';
-import { NOT_SHARED, createBody, isContentRefusal } from '../components/sharing/contentAccess.js';
+import { NOT_SHARED, createBody, isContentRefusal, mayEdit } from '../components/sharing/contentAccess.js';
 import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
 import Badge from '../ui/Badge.jsx';
@@ -297,7 +297,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [handed] = useState(() => takeHandoff(reportId));
   const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
-  // The report as last loaded or saved ({ id, name, description, query, viz }); null for a new report.
+  // The report as last loaded or saved (including its access); null for a new report.
   const [saved, setSaved] = useState(handed?.saved || null);
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || null);
@@ -383,7 +383,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
         setOpening({ status: 'sql', name: c.name });
         return;
       }
-      setSaved({ id: c.id, name: c.name, description: c.description ?? '', query: c.query, viz: c.viz || { type: 'table' } });
+      setSaved({ ...c, description: c.description ?? '', viz: c.viz || { type: 'table' } });
       setName(c.name);
       setType(c.viz?.type || 'table');
       setQ(normalize(c.query));
@@ -406,11 +406,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     setDashboards((d) => (again ? { ...d, retrying: true } : { ...d, status: 'loading' }));
     api.get('/api/dashboards').then((list) => {
       if (!alive.current) return;
-      setDashboards({ status: 'ready', list });
+      setDashboards({ status: 'ready', list: list.filter(mayEdit) });
       if (again) focusAfter(addSelect);
     }).catch((e) => { if (alive.current) setDashboards({ status: 'error', list: [], message: e.message }); });
   };
-  const savedId = saved?.id;
+  const savedId = mayEdit(saved) ? saved.id : null;
   useEffect(() => {
     if (savedId) loadDashboards();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -529,11 +529,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     setSaving(true);
     setNameError(false);
     try {
-      await api.put(`/api/reports/${id}`, body);
+      const updated = await api.put(`/api/reports/${id}`, body);
       if (!alive.current) return;
       // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark. What the
       // stored query no longer holds (a filter group, "no row limit") leaves the builder's state too (afterSave).
-      setSaved({ id, ...body });
+      setSaved({ ...updated, ...body });
       setQ((p) => afterSave(p, body.query));
       if (root.current?.querySelector('[data-save-error]')?.contains(document.activeElement)) focusAfter(saveButton);
       setSaveError(null);
@@ -555,7 +555,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     setType(saved.viz?.type || 'table');
     setViewName((v) => viewOf(saved.query) || v);
     setNameError(false);
-    focusAfter(saveButton);
+    focusAfter(mayEdit(saved) ? saveButton : resultTab);
   };
 
   // ---- The save dialog (a new report, and "Save as new") --------------------------------------------------------------
@@ -611,7 +611,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     handoff = {
       id: created.id,
       meta,
-      saved: { id: created.id, name: body.name, description: body.description, query: body.query, viz: body.viz },
+      saved: { ...created, name: body.name, description: body.description, query: body.query, viz: body.viz },
       viewName,
       q: afterSave(q, body.query),
       type,
@@ -756,7 +756,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     { id: 'query', label: strings.tabs.query },
   ];
 
-  const addControl = saved && (
+  const addControl = mayEdit(saved) && (
     <span className="add-to-dashboard">
       {dashboards.status === 'error' ? (
         <>
@@ -840,8 +840,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       <section className="explore-result">
         <PageHeader
           crumbs={CRUMBS}
-          title={saved ? undefined : strings.newReport}
-          heading={saved && (
+          title={saved ? (mayEdit(saved) ? undefined : saved.name) : strings.newReport}
+          heading={mayEdit(saved) && (
             <input
               ref={nameInput}
               className="title-input"
@@ -864,7 +864,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               {addControl}
             </>
           )}
-          primary={(
+          primary={(!saved || mayEdit(saved)) && (
             <Button
               ref={saveButton}
               variant="primary"

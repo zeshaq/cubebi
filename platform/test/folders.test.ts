@@ -111,7 +111,7 @@ describe('through the app', () => {
     app.world.grant('folder', 1, 'everyone', 'full');
     const s = await app.session('viewer');
     const a = await app.send(s, 'GET', '/api/folders');
-    const open = { access: 'view', everyone_access: 'full' };
+    const open = { shared_with_me: false, access: 'view', everyone_access: 'full' };
     expect([a.status, a.body]).toEqual([
       200,
       [{ ...row(1, null), ...open, children: [{ ...row(2, 1), ...open, children: [] }] }],
@@ -132,7 +132,10 @@ describe('through the app', () => {
   });
 
   it('a create at the root: the lock first, then the insert with the person as creator, and full for everyone', async () => {
-    const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', { name: '  Team  ' });
+    const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', {
+      name: '  Team  ',
+      everyone: 'full',
+    });
     expect([a.status, (a.body as FolderRow).name]).toEqual([201, 'Team']);
     expect(a.body).toMatchObject({ access: 'full', everyone_access: 'full' });
     expect(app.texts()).toEqual([
@@ -165,7 +168,10 @@ describe('through the app', () => {
 
   it('under "view as" the real admin is the creator and the person of the record', async () => {
     const context: ViewAsContext = { role: 'explorer', groups: [], country: null };
-    const a = await app.send(await app.session('admin', context), 'POST', '/api/folders', { name: 'x' });
+    const a = await app.send(await app.session('admin', context), 'POST', '/api/folders', {
+      name: 'x',
+      everyone: 'full',
+    });
     expect(a.status).toBe(201);
     expect(app.values(FOLDER_SQL.insert)?.[2]).toBe('made-up-sub-admin');
     expect(app.values(AUDIT_SQL.insert)?.slice(0, 2)).toEqual(['made-up-sub-admin', 'made-up-admin']);
@@ -304,8 +310,8 @@ describe('through the app', () => {
     [{ name: 'x', parent_id: 2147483648 }, 'parent_id must be null or a positive integer'],
     [{ name: 'x', owner_sub: 'made-up' }, 'only name, parent_id and everyone can be given'],
     [{ name: 'x', id: 5 }, 'only name, parent_id and everyone can be given'],
-    [{ name: 'x', everyone: 'view' }, 'everyone must be full'],
-    [{ name: 'x', everyone: null }, 'everyone must be full'],
+    [{ name: 'x', everyone: 'invalid' }, 'everyone must be view, edit, full or null'],
+    [{ name: 'x', parent_id: 7, everyone: null }, 'everyone cannot be given for a folder inside another'],
     [{ name: 'x', parent_id: 7, everyone: 'full' }, 'everyone cannot be given for a folder inside another'],
   ])('a create with %j is 400 and asks the database nothing', async (body, error) => {
     const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', body);
@@ -318,7 +324,7 @@ describe('through the app', () => {
     const bad = async (path: string, body: unknown) => (await app.send(s, 'PUT', `/api/folders/${path}`, body)).body;
     expect(await bad('41', {})).toEqual({ error: 'name or parent_id is required' });
     expect(await bad('41', { name: null })).toEqual({ error: 'name is required' });
-    expect(await bad('41', { name: 'x', extra: 1 })).toEqual({ error: 'only name and parent_id can be given' });
+    expect(await bad('41', { name: 'x', extra: 1 })).toEqual({ error: 'only name, parent_id and access can be given' });
     expect(await bad('41', { parent_id: '7' })).toEqual({ error: 'parent_id must be null or a positive integer' });
     for (const id of ['0', '-1', '1.5', '1e3', '0x10', '%205', '041', '2147483648', '99999999999999999999', 'abc']) {
       expect(await bad(id, { name: 'x' }), id).toEqual({ error: 'bad id' });
@@ -326,7 +332,9 @@ describe('through the app', () => {
     }
     expect(app.seen).toEqual([]);
     expect((await app.send(s, 'PUT', '/api/folders/2147483647', { name: 'x' })).status).toBe(404);
-    expect(await bad('41', { name: 'x', everyone: 'full' })).toEqual({ error: 'only name and parent_id can be given' });
+    expect(await bad('41', { name: 'x', everyone: 'full' })).toEqual({
+      error: 'only name, parent_id and access can be given',
+    });
   });
 
   it('a name of 200 characters is accepted, counted in code points', async () => {

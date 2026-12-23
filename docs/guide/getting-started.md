@@ -166,8 +166,7 @@ Explorer gets `403 {"error":"Not allowed for your role"}`
 Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
 1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
 reports, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. Content
-permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)), but everything is still open to everyone, because nobody can give or
-take access before the second half of task 1.6.3: every Explorer may change or delete every report, dashboard and folder. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
+permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)). Owners, Admins and people with full access and a writable role can manage grants through the [HTTP API](/reference/http-api#content-permissions). The web app still creates open content; private creation and sharing controls follow in task 1.6.4. A person can only use the content controls their access level allows. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
 and a dashboard's date range does not apply to its tile. Cube
 receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and
 since task 1.4.2 the access policies use it on the sample model: each person sees their own country's rows (the group

@@ -204,7 +204,7 @@
 # made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
 # package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
-# Default deny (plan 1.3 package 4): every data method/path pair (25 harmless requests, the two view-as routes of plan 1.4
+# Default deny (plan 1.3 package 4): every data method/path pair (32 harmless requests, the two view-as routes of plan 1.4
 # package 8 and the four of the folders among them), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
@@ -3920,6 +3920,9 @@ ACCESS_SPECS=(
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
   'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -'
+  'GET /api/reports/0/grants -' 'PUT /api/reports/0/grants {}'
+  'GET /api/dashboards/0/grants -' 'PUT /api/dashboards/0/grants {}'
+  'GET /api/folders/0/grants -' 'PUT /api/folders/0/grants {}' 'GET /api/people -'
 )
 access_answer() { # access_answer <method> <path> <body or -> <cookie>
   local method="$1" path="$2" body="$3" cookie="$4"

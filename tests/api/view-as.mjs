@@ -264,7 +264,7 @@ async function main() {
     check('start with the role explorer: 201', start.status, 201);
     const since = await mark();
     const own = (await meOf(a)).sub;
-    const made = await send(a, 'POST', '/api/reports', { name: uniqueName('viewas'), query: { measures: ['sales.revenue'] } });
+    const made = await send(a, 'POST', '/api/reports', { name: uniqueName('viewas'), everyone: 'full', query: { measures: ['sales.revenue'] } });
     let folder = null;
     let deleted = null;
     try {
@@ -275,7 +275,7 @@ async function main() {
         (await poll(ADMIN, since, ofAction('refused'))).map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'PUT /api/reports/:id', { role: 'explorer' }]]);
       const kept = await send(a, 'GET', `/api/reports/${made.json?.id}`);
       check('  ... and the report is as it was', [kept.json?.query_kind, kept.json?.version], ['json', 1]);
-      folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas') });
+      folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas'), everyone: 'full' });
       deleted = folder.status === 201 ? await send(a, 'DELETE', `/api/folders/${folder.json?.id}`) : null;
       check("under it a folder is made, owned by the admin's own subject, and deleted again", [folder.status, folder.json?.owner_sub === own, deleted?.status], [201, true, 204]);
       const records = (await recordsOf(ADMIN, since)).filter((r) => r.action.startsWith('folder.'));

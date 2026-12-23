@@ -147,19 +147,19 @@ export function objects(t) {
     adoptDashboard(res) { adopt(dashboards, res); },
     adoptFolder(res) { adopt(folders, res); },
     async report(fields = {}) {
-      const res = await api('POST', '/api/reports', { name: uniqueName('report'), query: QUERY, ...fields });
+      const res = await api('POST', '/api/reports', { name: uniqueName('report'), query: QUERY, everyone: 'full', ...fields });
       if (res.status !== 201) throw new Error(`creating a report answered ${res.status}: ${JSON.stringify(res.body)}`);
       reports.push(res.body.id);
       return res.body;
     },
     async dashboard(fields = {}) {
-      const res = await api('POST', '/api/dashboards', { name: uniqueName('dashboard'), ...fields });
+      const res = await api('POST', '/api/dashboards', { name: uniqueName('dashboard'), everyone: 'full', ...fields });
       if (res.status !== 201) throw new Error(`creating a dashboard answered ${res.status}: ${JSON.stringify(res.body)}`);
       dashboards.push(res.body.id);
       return res.body;
     },
     async folder(fields = {}) {
-      const res = await api('POST', '/api/folders', { name: uniqueName('folder'), ...fields });
+      const res = await api('POST', '/api/folders', { name: uniqueName('folder'), ...(fields.parent_id == null ? { everyone: 'full' } : {}), ...fields });
       if (res.status !== 201) throw new Error(`creating a folder answered ${res.status}: ${JSON.stringify(res.body)}`);
       folders.push(res.body.id);
       return res.body;

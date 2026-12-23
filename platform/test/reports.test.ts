@@ -113,6 +113,9 @@ describe('the table entries', () => {
       'POST /api/reports',
       'PUT /api/reports/:id',
       'DELETE /api/reports/:id',
+      'GET /api/reports/:id/grants',
+      'HEAD /api/reports/:id/grants',
+      'PUT /api/reports/:id/grants',
     ]);
     expect(ROUTE_TABLE.filter((e) => e.path.includes('chart'))).toEqual([]);
   });
@@ -246,19 +249,22 @@ describe('through the app', () => {
       version: 9,
     });
     expect(a.status).toBe(201);
+    expect(JSON.parse(a.body)).toMatchObject({ access: 'full', everyone_access: null });
+    expect(records().map((r) => r?.[0])).toEqual(['report.create']);
     const insert = seen.find((q) => q.text === REPORT_SQL.insert);
     expect(insert?.values).toEqual([json.name, '', query, 'json', { type: 'table' }, 'made-up-sub-explorer']);
     expect(REPORT_SQL.insert).toMatch(/owner_sub, version\) VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,1\)/);
   });
 
-  it('a create opens the report to everyone, with a record of its own; everyone "full" says the same', async () => {
+  it('a create with an explicit level opens the report to everyone, with a record of its own', async () => {
     const s = await session('explorer');
-    for (const body of [json, { ...json, everyone: 'full' }]) {
+    for (const level of ['view', 'edit', 'full']) {
+      const body = { ...json, everyone: level };
       seen = [];
       const a = await send(s, 'POST', '/api/reports', body);
-      expect([a.status, JSON.parse(a.body)]).toMatchObject([201, { access: 'full', everyone_access: 'full' }]);
+      expect([a.status, JSON.parse(a.body)]).toMatchObject([201, { access: 'full', everyone_access: level }]);
       const grant = seen.find((q) => q.text === ACCESS_SQL.setGrant);
-      expect(grant?.values).toEqual([null, 41, null, 'everyone', '', 'full', 'made-up-sub-explorer']);
+      expect(grant?.values).toEqual([null, 41, null, 'everyone', '', level, 'made-up-sub-explorer']);
       expect(records()).toEqual([
         ['report.create', 'ok', 'report', '41', '{}'],
         [
@@ -266,13 +272,17 @@ describe('through the app', () => {
           'ok',
           'report',
           '41',
-          '{"principal_type":"everyone","principal":null,"level":"full","previous_level":null}',
+          JSON.stringify({ principal_type: 'everyone', principal: null, level, previous_level: null }),
         ],
       ]);
     }
     seen = [];
-    const refused = await send(s, 'POST', '/api/reports', { ...json, everyone: 'view' });
-    expect([refused.status, refused.body, seen]).toEqual([400, '{"error":"everyone must be full"}', []]);
+    const refused = await send(s, 'POST', '/api/reports', { ...json, everyone: 'bad' });
+    expect([refused.status, refused.body, seen]).toEqual([
+      400,
+      '{"error":"everyone must be view, edit, full or null"}',
+      [],
+    ]);
   });
 
   it('a read is one snapshot: the report, the folders and the grants', async () => {
@@ -430,7 +440,7 @@ describe('through the app', () => {
         `refused ${who} PUT /api/reports/:id {"role":"${effective}"}`,
       ]);
       // The same person still saves a json report.
-      expect((await send(s, 'POST', '/api/reports', json)).status).toBe(201);
+      expect((await send(s, 'POST', '/api/reports', { ...json, everyone: 'full' })).status).toBe(201);
     },
   );
 

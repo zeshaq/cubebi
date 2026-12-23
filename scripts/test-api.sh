@@ -136,10 +136,10 @@
 #
 # Content permissions (plan 1.6 package 3, task 1.6.3, ADR 0041): tests/api/content.mjs runs after "view as", in a seventh
 # container (cubebi-apitest-content), as a coprocess in the same way. It signs in as users 6, 11, 12, 13, 15 and 17 and asks this
-# script for "hash", "auditmax", "audit", "failclosed" (as above) and two operations of its own, refused on the live stack as
+# script for "hash", "auditmax", "audit", "failclosed" (as above) and three operations of its own, refused on the live stack as
 # "failclosed" is: "grant <report|dashboard|folder> <id> <user|group|everyone> <view|edit|full|none>" sets or removes one grant for a
 # user of this run, the run's group or everyone, and "disown <report|dashboard> <id>" clears the recorded owner. Both change only an
-# object whose name starts with apitest-, and answer an error when there is none. No route grants access before plan 1.6 package 4.
+# object whose name starts with apitest-, and answer an error when there is none. The normal grant cases use the API. "fake-sign-in <subject> <username>" appends a made-up sign-in record to test reused names.
 #
 # No secret in an audit record (plan 1.4 package 10): after the last program, once the test users are removed (some records
 # are written after the answer, so the last ones need that moment), this script reads every audit record written since it
@@ -827,6 +827,8 @@ answer() {
     audit) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^[0-9]{1,18}$ ]] || { echo "error bad user or mark"; return; } ;;
     auditnew) [[ "$a" =~ ^[0-9]{1,18}$ ]] || { echo "error bad mark"; return; } ;;
     appendonly) [[ "$a" =~ ^(update|delete|truncate)$ ]] || { echo "error bad statement"; return; } ;;
+    fake-sign-in) [[ "$a" =~ ^apitest-[0-9a-f]{8}-[12]$ ]] && [[ "$b" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [ -z "${4:-}" ] ||
+      { echo "error bad fake-sign-in"; return; } ;;
     failclosed) [[ "$a" =~ ^(add|drop)$ ]] || { echo "error bad failclosed"; return; } ;;
     grant) [[ "$a" =~ ^(report|dashboard|folder)$ ]] && [[ "$b" =~ ^[1-9][0-9]{0,9}$ ]] && [[ "${5:-}" =~ ^(view|edit|full|none)$ ]] &&
       { [[ "${4:-}" =~ ^apitest-user-[0-9a-f]{8}$ ]] || [ "${4:-}" = "$APITEST_GROUP" ] || [ "${4:-}" = everyone ]; } || { echo "error bad grant"; return; } ;;
@@ -835,6 +837,13 @@ answer() {
     qldel) [ "$a" = "$QL_SUBJECT" ] && [ -z "$b" ] || { echo "error bad subject"; return; } ;;
   esac
   case "$op" in
+    fake-sign-in)
+      if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
+        echo "error refused: fake sign-ins do not run on the live stack (prefix cubebi without CI=true)"; return
+      fi
+      id="$(uid_of "$b")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such test user"; return; }
+      out="$(admin_sql "insert into public.audit_log (actor_sub, actor_name, action, outcome, detail) values ('$a', '$b', 'sign-in', 'ok', '{}')")" &&
+        [ "$out" = "INSERT 0 1" ] && echo "ok 1" || echo "error psql" ;;
     grant | disown)
       if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
         echo "error refused: grants are not planted on the live stack (prefix cubebi without CI=true)"; return
@@ -1121,7 +1130,7 @@ if selected content.mjs; then
   else
     echo "Content permissions (tests/api/content.mjs; the content hash, audit_log, planted grants and the fail-closed constraint asked of this script):"
     c_start=$SECONDS
-    run_coprocess 'hash|auditmax|audit|failclosed|grant|disown' \
+    run_coprocess 'hash|auditmax|audit|failclosed|grant|disown|fake-sign-in' \
       -i --rm --name "$CONTENT_CONTAINER" --network host --read-only --user node \
       -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
       -e APITEST_USER_6 -e APITEST_PASSWORD_6 -e APITEST_USER_11 -e APITEST_PASSWORD_11 \

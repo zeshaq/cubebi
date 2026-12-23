@@ -8,7 +8,7 @@
 // What the person may do with a report is src/contentAccess.ts's to decide (ADR 0041): every handler asks it, a change after its
 // locks and in its transaction. A body that names folder_id locks folders before the report's row, as every move does.
 // A report is in at most one folder (folder_id, null at Home; plan 1.6 package 2, ADR 0040). A new one starts at Home. A full
-// update changes the folder only when the body names it; a body with the one key folder_id files the report and changes
+// update changes the folder only when the body names it; a body with folder_id and optional access files the report and changes
 // nothing else of it, so it needs content.write alone, also for an `sql` report.
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
@@ -21,7 +21,7 @@ import {
   ContentState,
   loadContent,
   maySeeSql,
-  openToEveryone,
+  initialAccess,
   recordMove,
   reportObject,
   requireMove,
@@ -34,6 +34,7 @@ import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
 import {
   everyoneField,
+  useFolderAccess,
   isPlacementOnly,
   optionalJson,
   optionalText,
@@ -153,7 +154,7 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
     contentRoute('POST', PATHS.reports, onRefused, async (req, res, who) => {
       const body = req.body as Body;
       const { name, description, query, queryKind, viz } = reportFields(body, { kindRequired: false });
-      everyoneField(body);
+      const everyone = everyoneField(body);
       if (queryKind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
       const actor = actorOf(res);
       const report = await inTransaction(pool, async (db) => {
@@ -162,7 +163,7 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (!row) throw new Error('reports: the insert answered no row');
         await writeRecord(db, { actor, action: 'report.create', objectId: row.id });
         const state = new ContentState([], []);
-        await openToEveryone(db, actor, state, reportObject(row));
+        await initialAccess(db, actor, state, reportObject(row), who, everyone);
         return shownReport(state, who, row);
       });
       res.status(201).json(report);
@@ -174,6 +175,7 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
     contentRoute('PUT', PATHS.report, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       const folderId = referenceField(body, 'folder_id');
+      const adopt = useFolderAccess(body, folderId);
       const id = parseId(req.params.id);
       const placementOnly = isPlacementOnly(body);
       let change: { text: string; values: unknown[] };
@@ -195,11 +197,13 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
         state.require(who, object, needs);
         const moved = folderId !== undefined && folderId !== stored.folder_id;
         if (moved) requireMove(state, who, object, folderId);
+        else if (adopt) state.require(who, object, 'full');
         if (!placementOnly && stored.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
         const row = (await db.query<ReportRow>(change.text, change.values)).rows[0];
         if (!row) throw new Error('reports: the update of a locked row answered none');
         if (!placementOnly || !moved) await writeRecord(db, { actor, action: 'report.update', objectId: id });
-        if (moved) await recordMove(db, actor, state, object, folderId);
+        if (folderId !== undefined && (moved || adopt))
+          await recordMove(db, actor, state, object, folderId, who, adopt);
         return shownReport(state, who, row);
       });
       if (report) res.json(report);

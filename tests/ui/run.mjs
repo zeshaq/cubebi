@@ -26,6 +26,7 @@
 // Limits: every wait has its own (driver.mjs) and the whole run has RUN_LIMIT. The container ends by itself, also when
 // this process hangs (test-ui.sh starts it under timeout -s KILL) and when the script goes away (its stdin closes).
 
+import { removeMade } from './cleanup.mjs';
 import { appendFileSync } from 'node:fs';
 import { Browser, CheckError, NETWORK_CHANGED, StopRun, THEMES, WIDTHS, oneLine, saveShot, startForwarder } from './driver.mjs';
 
@@ -217,16 +218,14 @@ class Run {
       stopped = contexts.stopped;
     }
     if (!this.own.length) return { removed: 0, stopped, why: '' };
-    let removed = 0;
-    let why = 'no open page has a session to remove what the first attempt made';
     for (const p of browser.pages) p.begin();
-    for (const page of browser.pages) {
+    const visit = async (page, remove) => {
       try {
         await page.idle(); // a request that saves has its answer first
         page.onDialog = 'accept'; // the app's question about unsaved changes, should it ask one
         await page.navigate('');
         await page.waitFor(() => document.readyState === 'complete', 'the app to remove what the first attempt made');
-        const r = await page.eval(async (names) => {
+        const r = await page.eval(async ({ names, remove }) => {
           // Every body is read to its end: Chromium counts a request whose answer was not read as still running.
           const ask = async (path, init) => {
             const answer = await fetch(path, init);
@@ -239,18 +238,20 @@ class Run {
           const n = { removed: 0, left: 0 };
           for (const kind of ['dashboards', 'reports']) {
             const list = await ask(`/api/${kind}`);
-            if (!list.ok) return null;
+            if (!list.ok) return { error: 'cannot list content' };
             for (const { id } of JSON.parse(list.text).filter((o) => names.includes(o.name))) {
+              if (!remove) { n.left += 1; continue; }
               const answer = await ask(`/api/${kind}/${id}`, { method: 'DELETE', headers });
               n[answer.ok ? 'removed' : 'left'] += 1;
             }
           }
           for (;;) {
             const list = await ask('/api/folders');
-            if (!list.ok) return null;
+            if (!list.ok) return { error: 'cannot list content' };
             const flat = (tree) => tree.flatMap((f) => [f, ...flat(f.children)]);
             const own = flat(JSON.parse(list.text)).filter((f) => names.includes(f.name));
             if (!own.length) break;
+            if (!remove) { n.left += own.length; break; }
             let gone = 0;
             for (const { id } of own.filter((f) => !f.children.length)) {
               if ((await ask(`/api/folders/${id}`, { method: 'DELETE', headers })).ok) gone += 1;
@@ -262,17 +263,15 @@ class Run {
             }
           }
           return n;
-        }, this.own);
-        if (!r) continue;
-        removed += r.removed;
+        }, { names: this.own, remove });
         await page.settled();
-        why = r.left ? `${r.left} object(s) of the first attempt could not be removed` : '';
-        if (!why) break;
+        return r;
       } catch (e) {
         if (e instanceof StopRun) throw e;
-        why = `what the first attempt made could not be removed (${oneLine(e?.message || e)})`;
+        return { error: oneLine(e?.message || e) };
       }
-    }
+    };
+    const { removed, why } = await removeMade([...browser.pages], visit);
     this.#record(`${check}: what its first attempt made is removed`);
     return { removed, stopped, why };
   }
