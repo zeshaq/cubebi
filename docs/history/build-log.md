@@ -10860,3 +10860,52 @@ tooltips read as before.
 - **On a stack:** `./scripts/rehearse-rebuild.sh --worktree`, whole: `REHEARSAL PASSED.`, with 201 checks of `verify.sh` and 222 browser checks in 10 files (502 s, 12 s of
   them for `charts.mjs`). Of the four screenshots of the demo dashboard three equal the old client's byte for byte; the fourth differs in the 9 pixels named above. A chart
   without rows was not looked at in a browser. The docs build: exit 0.
+## 2026-12-23 · Plan 2.4 package 1 (first part of tasks 2.5.1 and 2.4.1): from a mark to a query
+
+Slot 8, branch `p2-2.5-1-rules`, by `opus-builder` (Claude Opus 5.6). The owner paused the work half way; a second builder finished it from
+the checkpoint. Built before the tag `phase-1` (`docs/plans/early-packages.md`). No page uses it yet, and nothing changes for a user.
+
+### What was done
+
+- **Four modules in `web/client/src/components/interaction/`,** plain functions that import nothing but each other:
+  - `marks.js`: what a click on a point, a cell or a figure stands for, with the raw values, or that it can only be copied.
+  - `timeBuckets.js`: the first and last moment of a period, the shorter periods it can be split into, and the cut with a report's dates.
+  - `filters.js`: a mark as a pick of plan 2.3, and picks as Cube filters, null and rows without a date included.
+  - `drill.js`: the query for the rows behind a figure and the one that splits its period, or a fixed key that says why there is none.
+- **The shared cases,** `tests/api/fixtures/drill-cases.json`: 26 drills and 21 lists of picks over both views of the sample model. Package 4 sends the
+  same queries to Cube.
+- **Four test files** in `tests/web/`, 49 tests.
+
+### Problems and fixes
+
+- **The key of a series without a value** was written by hand as `∅,sales.revenue` in the mark tests. The client library (1.8.36, run in the scratch
+  folder) writes `sales.revenue`. The tests have its form now; the functions read the raw values and were right.
+- **The library's rows are numbers already.** Its `chartPivot()` turns `"10.50"` into 10.5 and a null into 0, so "Copy value" on a chart cannot give the
+  answer's own text from them, and a masked value looks like 0. `marks.js` hands on what stands in the row. Package 5, which connects the charts, has to
+  settle it. The table and the number view are affected too: both read `tablePivot()` today, which keeps the text of a number but also makes 0 of a
+  null. So package 5 must hand in the answer's raw rows there as well. (Corrected in fix round 1; this entry first said that they are not affected.)
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'`: 153 passed, 0 failed, 13 test files ran (9 before).
+- Generated with the printed seed 20261223: 6,000 periods whose parts cover them without gap or overlap, and 2,000 lists of picks whose filters choose
+  exactly the rows that the plan's sentence chooses. The controls fail as they must: weeks for a month, "not" picks joined by "or", `equals` with a null.
+- **The tests can fail:** 36 faults were put into scratch copies of the modules, one at a time, and each was caught.
+- `npm run build` in `web/`: the 4 built files are byte-identical to those of `47c41e6`. Nothing imports the modules, so the client grows by 0 bytes.
+- The docs build.
+- **Time in CI:** the four files take about 4 seconds in `static`.
+- **Not verified:** that Cube answers these queries as its code reads (packages 3 and 4), and CI. No rehearsal was run: no container changes, and the plan asks
+  for none.
+
+### Fix round 1
+
+After G1 pass 1 (no blockers, three "should fix"), by `opus-builder` (Claude Opus 5.6).
+
+- **A figure of an "earlier period"** (`sales.revenue~previous`, plan 2.7) gave a pick for the current period when it was a point or a number. A measure
+  that the sent query did not ask for can now only be copied, as in a table. The head of `marks.js` says that `query` is the one that was sent.
+- **A figure without a row** (an empty answer) stood for the rows without a value. `markOfNumber` and `markOfCell` now answer null, as `markOfPoint` did.
+- **The sentence above on tables and the number view** was wrong and is corrected.
+- **From the review's notes:** cases for two ranges on one time field and for a clicked period of a field that the query does not have, and the comment on
+  `crossExtra` says that it leaves unreadable picks out without a word.
+- **Verified:** `node --test 'tests/web/*.test.mjs'`: 157 passed, 0 failed (four new tests, so 53 in the four files). The two new mark tests fail against
+  the old `marks.js`, and eight single faults in scratch copies, at least one per function and rule, were each caught. No rehearsal: no container changes.

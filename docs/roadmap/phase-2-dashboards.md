@@ -87,6 +87,9 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.5.2 | Drill-through: dimension `links` with a `dashboard:` target in the model, dashboard slugs, and a landing dashboard that applies the passed filters | M | 2.3.4 | ☐ |
 | 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
 
+Note on 2.4.1 and 2.5.1: their rules (what a click stands for, the filters it makes, the queries behind a figure) are built as functions that no page uses
+yet (plan 2.4 package 1). The tasks stay open until the dashboard page has the menu.
+
 ### 2.6 Charts and tables
 
 | ID | Task | Size | Depends on | Status |
@@ -164,3 +167,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 - 2026-12-16: Added epic 2.0 (UI foundations) on the owner's word.
 - 2026-12-18: Epic 2.0's closing review (G2): the items it leaves open are listed under the 2.0 table and noted on 2.2.1 and 2.7.6.
 - 2026-12-22: 2.7.2 names a second query in place of `compareDateRange` (plan 2.7, D-2.7-c).
+- 2026-12-23: Note under 2.5: the rules of 2.4.1 and 2.5.1 are built, not yet used (plan 2.4 package 1).
