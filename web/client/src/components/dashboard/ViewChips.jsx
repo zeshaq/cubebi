@@ -9,6 +9,7 @@ export default function ViewChips({ view, change, paper = false }) {
     <div className="dashboard-picks">
       {[...view.choices].map(([id, value]) => {
         const widget = view.switchers.find(entry => entry.id === id);
+        if (!widget) return null;
         return <Button key={'switch.' + id} disabled={paper} onClick={() => {
           const choices = new Map(view.choices);
           choices.delete(id);

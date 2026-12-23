@@ -24,6 +24,7 @@ export function applySwitchers(query, widgetId, switchers, choices = new Map(), 
   const labels = [];
   const warnings = [];
   const renamed = new Map();
+  const claimed = new Set();
   let grain;
   const original = query;
   for (const widget of switchers) {
@@ -58,9 +59,10 @@ export function applySwitchers(query, widgetId, switchers, choices = new Map(), 
         !original[to.role]?.includes(from) || from.split('.')[0] !== selected.split('.')[0]) {
       warn('Selected field is not available.'); continue;
     }
-    if (renamed.has(from) || (selected !== from && query[to.role].includes(selected))) {
+    if (claimed.has(from) || (selected !== from && query[to.role].includes(selected))) {
       warn('Overlapping field choices.'); continue;
     }
+    claimed.add(from);
     labels.push('Showing ' + (to.shortTitle || to.title || selected));
     if (from === selected) continue;
     renamed.set(from, selected);

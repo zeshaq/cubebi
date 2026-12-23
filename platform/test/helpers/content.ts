@@ -108,9 +108,9 @@ export class World {
     const change = <T extends { id: number }>(rows: T[], id: unknown, fields: Partial<T>): Reply =>
       reply(one(rows, id).map((r) => Object.assign(r, fields)));
     if (text.startsWith('UPDATE dashboards SET draft='))
-      return reply([{ ...this.dashboards[0], draft: b, revision: 2 }]);
+      return reply(one(this.dashboards, a).map((row) => ({ ...row, draft: b, revision: 2 })));
     if (text.startsWith('SELECT document FROM dashboard_versions'))
-      return reply([{ document: this.dashboards[0]?.document }]);
+      return reply(one(this.dashboards, a).map((row) => ({ document: row.document })));
     switch (text) {
       case ACCESS_SQL.folders:
       case FOLDER_SQL.list:

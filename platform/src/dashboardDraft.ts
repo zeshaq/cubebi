@@ -41,7 +41,7 @@ export function draftChange(did: number, document: DashboardDocument, value: unk
       !Array.isArray(next) ||
       next.length !== ids.length ||
       new Set(next).size !== ids.length ||
-      !next.every((id) => ids.includes(id))
+      !next.every((id: unknown) => typeof id === 'number' && ids.includes(id))
     )
       throw new HttpError(400, 'Expected every tile once');
     return repack(

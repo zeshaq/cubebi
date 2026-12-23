@@ -40,13 +40,15 @@ function normalizeValue(value, present) {
   return `v:${typeof value}:${String(value)}`;
 }
 
-function dimensionKey(row, dimensions) {
+function dimensionKey(row, dimensions, members) {
   const parts = [];
   for (const dimension of dimensions) {
     const present = row !== null && typeof row === 'object' && Object.hasOwn(row, dimension);
-    parts.push(normalizeValue(present ? row[dimension] : undefined, present));
+    const value = present ? row[dimension] : undefined;
+    parts.push(members?.get(dimension)?.type === 'string' && typeof value === 'string'
+      ? 's:' + value : normalizeValue(value, present));
   }
-  return parts.join('\u0000');
+  return JSON.stringify(parts);
 }
 
 function dateOf(value) {
@@ -68,7 +70,7 @@ function timeDate(row, time) {
 }
 
 export function compareRows(input) {
-  const { rows, earlier, query, pairs } = input ?? {};
+  const { rows, earlier, query, pairs, members } = input ?? {};
   const current = Array.isArray(rows) ? rows : [];
   const previous = Array.isArray(earlier) ? earlier : [];
   const measures = stringList(query?.measures);
@@ -106,7 +108,7 @@ export function compareRows(input) {
       dates.push(date);
     }
     if (!usable) continue;
-    const key = `${dimensionKey(row, dimensions)}\u0001${dates.join('\u0000')}`;
+    const key = `${dimensionKey(row, dimensions, members)}\u0001${dates.join('\u0000')}`;
     if (!earlierByKey.has(key)) earlierByKey.set(key, row);
   }
 
@@ -131,7 +133,7 @@ export function compareRows(input) {
         expected.push(earlierStart);
       }
       if (usable) {
-        matched = earlierByKey.get(`${dimensionKey(row, dimensions)}\u0001${expected.join('\u0000')}`) ?? null;
+        matched = earlierByKey.get(`${dimensionKey(row, dimensions, members)}\u0001${expected.join('\u0000')}`) ?? null;
       }
     }
     for (const measure of measures) {

@@ -4,7 +4,7 @@ import FilterEditor from './FilterEditor.jsx';
 import FilterTargets from './FilterTargets.jsx';
 import { duplicateWidget } from './duplicateWidget.js';
 import Button from '../../ui/Button.jsx';
-import { autoHeight, destinations, limitsFor, walk } from './layoutChanges.js';
+import { autoHeight, destinations, limitsFor } from './layoutChanges.js';
 
 const uid = () => crypto.randomUUID();
 

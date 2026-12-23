@@ -1,6 +1,18 @@
+import { useState } from 'react';
 import { availability } from './options.js';
 import Field from '../../ui/Field.jsx';
 import './resultSettings.css';
+
+function GroupCount({ count, disabled, change }) {
+  const [text, setText] = useState(null);
+  return <input type="number" min={MIN_N} max={MAX_N} step={1} value={text ?? count ?? ''}
+    disabled={disabled} onBlur={() => setText(null)}
+    onChange={event => {
+      const n = event.target.valueAsNumber;
+      setText(event.target.value);
+      if (Number.isInteger(n) && n >= MIN_N && n <= MAX_N) change(n);
+    }} />;
+}
 
 const MIN_N = 1;
 const MAX_N = 50;
@@ -45,22 +57,19 @@ export default function ResultSettings({ query, value, onChange, members }) {
           </select>
         </Field>
         <Field label="Number of groups">
-          <input type="number" min={MIN_N} max={MAX_N} step={1} value={shownTopN?.n ?? ''}
-            disabled={!topNEnabled || !topNPossible.ok}
-            onChange={(event) => {
-              const n = Number(event.target.value);
-              if (Number.isInteger(n) && n >= MIN_N && n <= MAX_N) setTopN({ n });
-            }} />
+          <GroupCount count={shownTopN?.n} disabled={!topNEnabled || !topNPossible.ok} change={n => setTopN({ n })} />
         </Field>
         <Field label="Top N by">
           <select value={shownTopN?.by ?? ''} disabled={!topNEnabled || !topNPossible.ok}
             onChange={(event) => setTopN({ by: event.target.value })}>
+            {shownTopN && !byOptions.includes(shownTopN.by) && <option disabled value={shownTopN.by}>Unavailable field</option>}
             {byOptions.map((name) => <option key={name} value={name}>{titleOf(name)}</option>)}
           </select>
         </Field>
         <Field label="Rank by measure">
           <select value={shownTopN?.measure ?? ''} disabled={!topNEnabled || !topNPossible.ok}
             onChange={(event) => setTopN({ measure: event.target.value })}>
+            {shownTopN && !measureOptions.includes(shownTopN.measure) && <option disabled value={shownTopN.measure}>Unavailable field</option>}
             {measureOptions.map((name) => <option key={name} value={name}>{titleOf(name)}</option>)}
           </select>
         </Field>

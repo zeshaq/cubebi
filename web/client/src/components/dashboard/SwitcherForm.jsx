@@ -75,12 +75,13 @@ export default function SwitcherForm({ type, widget, cubes, onSave, onCancel }) 
   if (eligibleFields(cubeObject, 'dimension').length) roles.push('dimension');
   const effectiveRole = roles.includes(role) ? role : (roles[0] || '');
   const candidates = cube && effectiveRole ? eligibleFields(cubeObject, effectiveRole) : [];
+  const unavailable = members.filter(name => !candidates.some(field => field.name === name));
   const defaultChoices = isGrain
     ? grains
     : [...candidates.filter((field) => members.includes(field.name)).map((field) => field.name),
        ...members.filter((name) => !candidates.some((field) => field.name === name))];
   const canSave = typeof onSave === 'function'
-    && (isGrain ? grains.length >= 1 && grains.length <= GRAINS.length : members.length >= 2 && members.length <= MAX_MEMBERS);
+    && (isGrain ? grains.length >= 1 && grains.length <= GRAINS.length : !unavailable.length && members.length >= 2 && members.length <= MAX_MEMBERS);
 
   const toggleGrain = (grain) => {
     const next = grains.includes(grain) ? grains.filter((item) => item !== grain) : [...grains, grain];
@@ -142,6 +143,12 @@ export default function SwitcherForm({ type, widget, cubes, onSave, onCancel }) 
           </Field>
           <fieldset>
             <legend>Fields</legend>
+            {unavailable.map(name => (
+              <label className="field inline" key={name}>
+                <input type="checkbox" checked onChange={() => toggleMember(name)} />
+                {name} (unavailable, uncheck to remove)
+              </label>
+            ))}
             {candidates.length === 0
               ? <p className="muted small">No fields available</p>
               : candidates.map((field) => (

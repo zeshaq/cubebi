@@ -180,3 +180,14 @@ test('inputs are not mutated', () => {
   assert.deepEqual(q.order, { 'sales.revenue': 'desc' });
   assert.deepEqual(switchers[1].members, ['sales.revenue', 'sales.units']);
 });
+
+test('the first choice claims a field even when it leaves that field unchanged', () => {
+  const members = ['sales.revenue', 'sales.units'];
+  for (const order of [members, [...members].reverse()]) {
+    const switches = order.map(name => ({ type: 'field-switcher', id: name, members, default: name }));
+    const result = applySwitchers({ measures: ['sales.revenue'] }, 'tile-1', switches, new Map(), cubes);
+    assert.deepEqual(result.query.measures, [order[0]]);
+    assert.equal(result.labels.length, 1);
+    assert.equal(result.warnings[0].reason, 'Overlapping field choices.');
+  }
+});

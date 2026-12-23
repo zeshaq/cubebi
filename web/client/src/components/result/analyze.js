@@ -22,6 +22,8 @@ function sortedRows(result, rest, top, ranked, label, query) {
   const rank = new Map(ranked.map((v, i) => [v == null ? null : String(v), i]));
   const index = r => rank.get(r[top.by] == null ? null : String(r[top.by])) ?? rank.size;
   const order = Array.isArray(query.order) ? Object.fromEntries(query.order) : query.order || {};
+  const primary = Object.keys(order)[0];
+  if (primary && primary !== key && primary !== td?.dimension) return rows;
   const direction = (order[key] || order[td?.dimension]) === 'desc' ? -1 : 1;
   return rows.sort((a,b) => {
     const dateOrder = key ? direction * String(a[key]).localeCompare(String(b[key])) : 0;
@@ -115,7 +117,7 @@ export async function analyze(query, viz, load, loadMeta, now = new Date()) {
     const pastRest = restQuery ? await run(earlierQuery(restQuery, earlier)) : null;
     const pastRows = sortedRows(past, pastRest, topN, ranked, other, query);
     pairs = positions.pairs || [];
-    data = compareRows({ rows: data, earlier: pastRows, query, pairs });
+    data = compareRows({ rows: data, earlier: pastRows, query, pairs, members });
     for (const row of data) for (const m of query.measures) {
       row[m + '~change'] = changeOf(row[m], row[m + '~previous'], main.annotation().measures[m]);
     }

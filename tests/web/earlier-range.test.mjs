@@ -172,3 +172,8 @@ test('refused: future, sub-day, malformed, unknown granularity or compare', () =
   assert.deepEqual(range(), { reason: 'no-range' });
   assert.deepEqual(range(null), { reason: 'no-range' });
 });
+
+test('a rolling 28 days matching February stays 28 days in the prior leap year', () => {
+  assert.equal(range({ stored: 'last 28 days', resolved: ['2025-02-01', '2025-02-28'], granularity: 'day',
+    compare: 'year', today: '2025-03-02' }).to, '2024-02-28');
+});

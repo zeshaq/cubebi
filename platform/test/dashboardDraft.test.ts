@@ -63,12 +63,12 @@ describe('draftChange metadata', () => {
   });
 
   it.each([
-    { name: '' },
+    { description: '', date_range: null, name: '' },
     { description: 'x' },
-    { name: 1 },
-    { name: 'x', description: null },
-    { name: 'x', date_range: 7 },
-    { name: 'x', folder_id: 1 },
+    { description: '', date_range: null, name: 1 },
+    { name: 'x', description: null, date_range: null },
+    { description: '', name: 'x', date_range: 7 },
+    { description: '', date_range: null, name: 'x', folder_id: 1 },
     { name: 'x', layout: { crossFilter: true, widgets: [] } },
   ])('refuses an invalid metadata body %j', (body) => {
     refused(400, () => draftChange(41, document, { method: 'PUT', path: '/api/dashboards/41', body }));
@@ -214,16 +214,16 @@ describe('draftChange removal', () => {
 describe('draftChange request shape', () => {
   it.each([
     null,
-    [],
+    [[]],
     { method: 'PUT', path: '/api/dashboards/41' },
-    { method: 'PUT', path: '/api/dashboards/41', body: {}, extra: 1 },
-    { method: 'put', path: '/api/dashboards/41', body: { name: 'x' } },
+    { method: 'PUT', path: '/api/dashboards/41', body: { name: 'x', description: '', date_range: null }, extra: 1 },
+    { method: 'put', path: '/api/dashboards/41', body: { name: 'x', description: '', date_range: null } },
     { method: 'GET', path: '/api/dashboards/41' },
     { method: 'POST', path: '/api/dashboards/41/items', body: { report_id: 1, width: 1 } },
     { method: 'PUT', path: '/api/dashboards/41/unknown', body: {} },
-    { method: 'PUT', path: '/api/dashboards/42', body: { name: 'x' } },
-    { method: 'PUT', path: '/api/dashboards/041', body: { name: 'x' } },
-    { method: 'PUT', path: '/api/dashboards/41/', body: { name: 'x' } },
+    { method: 'PUT', path: '/api/dashboards/42', body: { name: 'x', description: '', date_range: null } },
+    { method: 'PUT', path: '/api/dashboards/041', body: { name: 'x', description: '', date_range: null } },
+    { method: 'PUT', path: '/api/dashboards/41/', body: { name: 'x', description: '', date_range: null } },
     { method: 'PUT', path: '/api/dashboards/41/items/abc', body: { width: 2 } },
     { method: 'DELETE', path: '/api/dashboards/41/items/41', body: {} },
     { method: 'DELETE', path: '/api/dashboards/41/items/0' },
@@ -232,6 +232,12 @@ describe('draftChange request shape', () => {
   });
 
   it('refuses a bad dashboard id', () => {
-    refused(400, () => draftChange(0, document, { method: 'PUT', path: '/api/dashboards/41', body: { name: 'x' } }));
+    refused(400, () =>
+      draftChange(0, document, {
+        method: 'PUT',
+        path: '/api/dashboards/41',
+        body: { name: 'x', description: '', date_range: null },
+      }),
+    );
   });
 });

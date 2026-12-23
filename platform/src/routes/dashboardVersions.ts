@@ -159,7 +159,13 @@ export function registerVersions(app: Express, pool: pg.Pool, onRefused: Refusal
           state.require(who, dashboardObject(row), 'edit');
           if (path === PATHS.dashboardDraft) return draftDetail(db, row, who);
           return (
-            await db.query(
+            await db.query<{
+              number: number;
+              published_at: Date;
+              published_by_name: string | null;
+              name: string;
+              item_count: number;
+            }>(
               `SELECT number,published_at, CASE WHEN $2 THEN published_by_name END AS published_by_name,
       document->>'title' AS name, jsonb_array_length(jsonb_path_query_array(document,'strict $.** ? (@.type == "chart")'::jsonpath, '{}', true)) AS item_count
       FROM dashboard_versions WHERE dashboard_id=$1 ORDER BY number DESC LIMIT 200`,

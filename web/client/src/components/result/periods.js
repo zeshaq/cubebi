@@ -184,7 +184,7 @@ export function earlierRange(input) {
   } else if (byWeeks) {
     earlierFrom = shiftDaysParts(from.parts, -364);
     earlierTo = shiftDaysParts(to.parts, -364);
-  } else if (wholeMonths) {
+  } else if (byMonths) {
     earlierFrom = shiftMonthsParts(from.parts, -12, false);
     const shiftedTo = shiftMonthsParts(to.parts, -12, false);
     earlierTo = { year: shiftedTo.year, month: shiftedTo.month, day: daysInMonth(shiftedTo.year, shiftedTo.month) };
@@ -201,7 +201,7 @@ export function earlierRange(input) {
       capped = byMonths ? shiftMonthsParts(todayParsed.parts, -monthCount, true) : shiftDaysParts(todayParsed.parts, -length);
     } else if (byWeeks) {
       capped = shiftDaysParts(todayParsed.parts, -364);
-    } else if (wholeMonths) {
+    } else if (byMonths) {
       capped = shiftMonthsParts(todayParsed.parts, -12, true);
     } else {
       capped = shiftYearParts(todayParsed.parts);

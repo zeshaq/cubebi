@@ -118,3 +118,11 @@ test('inputs are cloned, not mutated', () => {
   assert.notEqual(out[0], rows[0]);
   assert.deepEqual(out[0], { ...rows[0], 'sales.revenue~previous': null, 'sales.gross_margin~previous': null });
 });
+
+test('numeric-looking string codes retain their identity across periods', () => {
+  const query = { measures: ['sales.units'], dimensions: ['sales.code'] };
+  const members = new Map([['sales.code', { type: 'string' }]]);
+  const rows = ['1.1', '1.10'].map((code, i) => ({ 'sales.code': code, 'sales.units': i + 1 }));
+  const result = compareRows({ query, members, rows, earlier: rows.slice().reverse() });
+  assert.deepEqual(result.map(r => r['sales.units~previous']), [1, 2]);
+});
