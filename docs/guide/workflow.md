@@ -13,6 +13,13 @@ Formal review gates, mandatory fingerprints, complete per-package rebuild rehear
 
 The Codex coordinator can launch up to **20 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit slots and the Claude and Kimi launchers retain their original meanings.
 
+OpenCode defaults to `comptech/comptech-ai`. A host with two approved Muse endpoints can set
+`~/.config/cubebi/builder-models.json` to `["comptech/comptech-ai", "cubebi-gpu0/comptech-ai"]`.
+The pool assigns aliases in order by builder number, repeating the list. Odd slots use the first endpoint and even slots
+use the second. Check the assignments with `./scripts/builder-pool.py status`. The file contains aliases only.
+Keep provider URLs and keys in the local OpenCode configuration. Move the routing file aside to restore the default
+for new launches. Existing processes keep their chosen endpoint. A failed job stays on its worktree for review.
+
 From the main checkout, use Python 3, Git and OpenCode with the locally configured model alias `comptech/comptech-ai`. Keep credentials out of briefs. For example, after preparing two independent text briefs outside the checkout, run the following commands.
 
 ```sh

@@ -10926,3 +10926,11 @@ checks each. Core and content API sets and 24 dashboard browser checks passed. N
 
 The second-provider fixture still expected migration 0009. Updated its latest-version check to 0010 while keeping both
 session column checks. The isolated dashboard copy checks above did not exercise the historical restore fixtures.
+The second-provider run passed all 57 checks. Historical fixtures now undo migration 0010 in scratch databases and verify
+report references and tile ordering after reapplying the migration.
+
+## 2026-12-23 · Two Muse endpoints
+
+The source pool introduced in #98 can use a local list of approved OpenCode aliases. Slots alternate between configured
+servers. Without a list they all retain the original alias. No test slot or Claude or Kimi configuration changed.
+Verified the second provider with an authenticated OpenCode file edit and checked that anonymous model requests fail.
