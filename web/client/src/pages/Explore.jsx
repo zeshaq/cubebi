@@ -124,7 +124,7 @@ const strings = {
   queryFailed: 'The query could not be run',
   slow: 'Still working…',
   stopWaiting: 'Stop waiting',
-  stopped: 'Stopped waiting for this result. The query may still be running on the server.',
+  stopped: 'Stopped waiting for this result. The database may finish work it already started.',
   loading: 'Loading',
   queryJson: 'Query',
   sql: 'Generated SQL',

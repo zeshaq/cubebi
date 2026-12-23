@@ -48,7 +48,7 @@ export default function SqlWorkspace({ report, initialSql, onBack, onFields, nav
 
   const result = useCubeQuery(run, { kind: 'sql', slowAfter: 30000 });
   const converted = useCubeQuery(preview);
-  const valid = !!run && result.query === run && result.resultSet && !result.error && !result.loading;
+  const valid = !!run && result.query === run && result.resultSet && !result.error && !result.loading && !result.stopped;
   const reset = () => { setRun(null); setPreview(null); setError(''); setMessage(''); };
   async function perform(action) {
     if (busy) return;
@@ -140,6 +140,7 @@ export default function SqlWorkspace({ report, initialSql, onBack, onFields, nav
     </div>}
     {run && <div className="card result">
       {result.loading && <p role="status">Running… <Button onClick={result.stop}>Stop waiting</Button></p>}
+      {result.stopped && <p role="status">Stopped waiting. The database may finish work it already started. <Button onClick={result.retry}>Retry</Button></p>}
       {result.error && <ErrorState what="Could not run SQL" message={result.error} reference={result.reference} onRetry={result.retry} />}
       {valid && <>
         <ResultTools resultSet={result.resultSet} loadedAt={result.loadedAt} name={name || 'SQL'} />

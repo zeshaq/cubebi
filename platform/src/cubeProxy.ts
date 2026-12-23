@@ -13,6 +13,7 @@
 // groups and country, the session's own subject, and the role the gate decided for the request; under a view-as
 // context, the admin's own role, while the gate decides with the context's (D-1.4-y). A caller still sends nothing that
 // reaches Cube as identity: a context is stored by an admin through its own audited route, of a fixed form.
+import { RunningQueries } from './runningQueries.js';
 import { validateBindings } from './sqlParams.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
@@ -96,6 +97,35 @@ export interface CubeProxyOptions {
 
 const realNowSeconds = (): number => Math.floor(Date.now() / 1000);
 
+// Cancel only server-minted request ids. Cube returns full queue entries, possibly
+// containing SQL and filter values. Neither callers nor logs get those entries.
+async function cancelAtCube(url: string, token: string, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  const signal = AbortSignal.timeout(10000);
+  let count = 0;
+  // Limit fan-out for a request that polled for a long time.
+  for (let i = 0; i < ids.length; i += 4) {
+    const counts = await Promise.all(
+      ids.slice(i, i + 4).map(async (id) => {
+        const response = await fetch(url + '/cubejs-api/v1/running-query/' + id, {
+          method: 'DELETE',
+          headers: { Authorization: token, 'x-request-id': randomUUID() },
+          signal,
+          redirect: 'error',
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw new Error('Cube refused cancellation');
+        }
+        const body = (await response.json()) as { result?: unknown } | null;
+        return Array.isArray(body?.result) ? body.result.length : 0;
+      }),
+    );
+    for (const n of counts) count += n;
+  }
+  return count;
+}
+
 /**
  * Forwards one request to Cube, in the session's name. The permission decided for the request is required: without one,
  * or with one the person's role does not hold, nothing is forwarded and the answer is the role refusal (rule 5), after
@@ -106,6 +136,7 @@ async function forwardToCube(
   res: Response,
   path: string,
   opts: CubeProxyOptions,
+  running: RunningQueries,
   decided: Permission,
   entry: string,
 ): Promise<void> {
@@ -132,6 +163,8 @@ async function forwardToCube(
       return;
     }
   }
+  let finish: (() => string[]) | undefined;
+  const caller = req.get('x-request-id');
   try {
     const headers: Record<string, string> = {
       // The session's real role: the role compared above when no context is applied; under a view-as context the
@@ -143,8 +176,17 @@ async function forwardToCube(
         (opts.nowSeconds ?? realNowSeconds)(),
       ),
       'Content-Type': 'application/json',
-      'x-request-id': mintRequestId(req.get('x-request-id')),
+      'x-request-id': mintRequestId(caller),
     };
+    if (decided === 'cube.cancel') {
+      const ids = running.cancel(session.idHash.toString('hex'), String(req.params.id));
+      const cancelled = await cancelAtCube(opts.cubeUrl, headers.Authorization!, ids);
+      res.set('Cache-Control', 'no-store').json({ cancelled });
+      return;
+    }
+    if ((path === 'load' || path === 'cubesql') && caller && CALLER_REQUEST_ID.test(caller)) {
+      finish = running.begin(session.idHash.toString('hex'), caller, headers['x-request-id']!);
+    }
     const upstream = await fetch(`${opts.cubeUrl}/cubejs-api/v1/${path}${qs}`, {
       method: req.method,
       headers,
@@ -156,13 +198,22 @@ async function forwardToCube(
       .type(type)
       .send(await upstream.text());
   } catch (e) {
-    console.error(`Cube request failed (${req.method} ${path}):`, e instanceof Error ? e.message : String(e));
+    if (decided !== 'cube.cancel')
+      console.error(`Cube request failed (${req.method} ${path}):`, e instanceof Error ? e.message : String(e));
     res.status(502).json({ error: 'Cube is unreachable' });
+  } finally {
+    // An in-flight load may have queued another step after the first DELETE.
+    const retry = finish?.();
+    if (retry?.length) {
+      const token = cubeTokenFor(session, identity.realRole, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)());
+      void cancelAtCube(opts.cubeUrl, token, retry).catch(() => {});
+    }
   }
 }
 
 /** Registers the proxy's routes. The order matters; see the comment on the first route. */
 export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
+  const running = new RunningQueries();
   // Cancel a long-running query (e.g. when a user leaves a dashboard). Registered BEFORE the general route below:
   // that pattern also matches this path and would answer 404 first.
   // The gate decided cube.cancel for this route (src/permissions.ts).
@@ -177,6 +228,7 @@ export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
       res,
       `running-query/${id}`,
       opts,
+      running,
       'cube.cancel',
       tableEntryName({ method: 'DELETE', path: PATHS.cubeCancel }),
     );
@@ -191,6 +243,6 @@ export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    return forwardToCube(req, res, path, opts, permission, cubeEntryName(path));
+    return forwardToCube(req, res, path, opts, running, permission, cubeEntryName(path));
   });
 }

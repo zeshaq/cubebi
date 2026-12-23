@@ -621,7 +621,7 @@ documentation. Which rows a person gets is decided inside Cube, by the access po
 | `POST /cubejs-api/v1/cubesql/params` | `cube.semantic-sql` | Names the `:name` placeholders of such a text and their types |
 | `POST /cubejs-api/v1/convert-query` | `cube.semantic-sql` | Turns such a text into a Cube query. It needs both `"input": "sql"` and `"output": "rest"` beside `query` |
 | `POST /cubejs-api/v1/sql-filters` | `cube.semantic-sql` | Adds filters to such a text: `query` and `add` |
-| `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` | Stops a running query |
+| `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` | Asks Cube to cancel this session’s queued requests for a caller id |
 
 The table shows one method for each path. The platform passes on any other method too, under the same rule for the permission, and Cube decides what it
 answers; only the cancel route takes `DELETE` alone. `load`, `sql`, `dry-run` and `sql-filters` also take a `GET`, with the query in the
@@ -633,6 +633,12 @@ What the platform adds:
 - **The request id.** Send `x-request-id` with 1 to 64 letters, digits, `_` or `-`, and the query log's `request_id` holds it after an id of
   the platform's; Cube may add an ending of its own. Any other value is dropped.
 - **Its own errors:** 400 `bad id` for the cancel route, where an id has 1 to 200 letters, digits, `_` or `-`, and 502 when Cube cannot be reached.
+
+For cancellation, repeat the same caller `x-request-id` across all polls of a `load` or `cubesql` call. Pass that caller id
+to `DELETE /cubejs-api/v1/running-query/:id` with the same session and CSRF token. The response `{"cancelled": 1}`
+counts queue entries Cube reported removing. It contains no SQL or results. Unknown, expired, already cancelled
+and other sessions’ ids all return 200 with `{"cancelled": 0}`. A final best-effort cleanup after pending requests
+finish does not change the returned count. Database statements already started may still finish.
 
 Two of Cube's answers are easy to misread:
 

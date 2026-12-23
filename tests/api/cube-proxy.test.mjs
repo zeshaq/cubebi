@@ -42,9 +42,10 @@ test('a malformed query-cancel id is refused with 400', async () => {
   }
 });
 
-test('the query-cancel route reaches Cube: a well-formed id of no running query answers 200', async () => {
+test('an unknown query-cancel id answers 200 with only {cancelled: 0}', async () => {
   const res = await api('DELETE', `/cubejs-api/v1/running-query/apitest-no-such-query-${randomUUID().slice(0, 8)}`);
   assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { cancelled: 0 });
 });
 
 // The query-log rows whose request id ends with the caller's id (Cube may append "-span-N").
@@ -150,4 +151,50 @@ test('a request with a forged Authorization header still carries the person\'s t
   const rows = await waitForRows(callerId, 3);
   assert.equal(rows.length, 3, 'one row per request');
   for (const r of rows) assert.equal(r.user_sub, sub, 'the row names the person, never the forged subject');
+});
+
+// Plan 2.7 package 3: the cancel route takes the caller's id, looks it up in this session only, and answers with
+// only the count Cube reports as cancelled, never Cube's own answer.
+test('query-cancel without the CSRF token is refused with 403', async () => {
+  const res = await api('DELETE', `/cubejs-api/v1/running-query/apitest-csrf-${randomUUID().slice(0, 8)}`, undefined,
+    { 'x-csrf-token': undefined });
+  assert.equal(res.status, 403);
+  assert.deepEqual(res.body, { error: 'Request refused' });
+});
+
+test("cancelling by a caller's id of a finished query answers only {cancelled: 0}, again and by minted id", async () => {
+  const callerId = `apitest-cancel-${randomUUID().slice(0, 8)}`;
+  assert.equal((await api('GET', MISSING_MEMBER, undefined, { 'x-request-id': callerId })).status, 400);
+  const rows = await waitForRows(callerId, 1);
+  assert.equal(rows.length, 1);
+  for (const id of [callerId, callerId, rows[0].request_id]) {
+    const res = await api('DELETE', `/cubejs-api/v1/running-query/${id}`);
+    assert.equal(res.status, 200, `running-query/${id.slice(0, 24)}`);
+    assert.deepEqual(res.body, { cancelled: 0 });
+  }
+});
+
+test("another person cancelling by the caller's id or the minted id answers {cancelled: 0}", async (t) => {
+  const callerId = `apitest-cancel-other-${randomUUID().slice(0, 8)}`;
+  assert.equal((await api('GET', MISSING_MEMBER, undefined, { 'x-request-id': callerId })).status, 400);
+  const rows = await waitForRows(callerId, 1);
+  assert.equal(rows.length, 1);
+  const { jar } = await signIn(testUser(2));
+  t.after(async () => {
+    const m = await me(jar);
+    if (m.status === 200) await logout(jar, m.body.csrfToken);
+  });
+  const m2 = await me(jar);
+  assert.equal(m2.status, 200);
+  const cancel = async (id) => {
+    const res = await fetch(BASE + `/cubejs-api/v1/running-query/${id}`, {
+      method: 'DELETE',
+      headers: { cookie: jar.header('/cubejs-api/v1/running-query'), 'x-csrf-token': m2.body.csrfToken, origin: BASE },
+      signal: AbortSignal.timeout(30_000),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  for (const id of [callerId, rows[0].request_id]) {
+    assert.deepEqual(await cancel(id), { status: 200, body: { cancelled: 0 } }, `running-query/${id.slice(0, 24)}`);
+  }
 });
