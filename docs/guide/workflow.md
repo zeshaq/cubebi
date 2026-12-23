@@ -3,6 +3,12 @@
 The rules that keep this project rebuildable and understandable later. They apply to people and to AI coding
 agents alike. `CLAUDE.md` at the repository root is the short version for agents.
 
+## Lightweight Codex development (active)
+
+On 2026-12-23 the owner approved replacing the heavy development loop with a lightweight Codex workflow: choose a task, build, run relevant tests and the secret check, commit and merge through a PR, then continue. The active Codex instructions are in the repository root `AGENTS.md`, with the agent configurations in `.codex/`. Codex can coordinate and build in one session; separate builders and reviewers are optional. Keep worktree and Docker isolation, credential protection and product-level access-control checks. Fix relevant test and CI failures; keep the existing CI and Claude/Kimi configurations available.
+
+Formal review gates, mandatory fingerprints, complete per-package rebuild rehearsals, model launch attestation and detailed review records are deferred until the production readiness checkpoint (task [5.10.6](/roadmap/phase-5-ops-modeling-lakes)). The detailed workflow below is retained as the comprehensive procedure for that checkpoint and for Claude Code if the owner restores it. During Codex development, the lightweight instructions govern the work loop and merge requirements; the technical product, slot, migration, realm and secret invariants still apply. No prior review result is relabelled as an approval under the new process.
+
 ## Where things are written down
 
 | Question | Where the answer lives |
@@ -578,7 +584,7 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, `.codex/`, `AGENTS.override.md`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
 
 A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
 (loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
