@@ -1,6 +1,6 @@
 // The saved reports (#/reports) and a report's own page (#/reports/<id>), as an Explorer and as a Viewer; and a report
 // written in Semantic SQL (plan 1.6 package 1): its table for a Developer, the no-access state for the roles below, on its page
-// and on a dashboard's tile, and Explore, which does not edit it.
+// and on a dashboard's tile, and the Developer SQL editor in Explore.
 import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs';
 
 // Newest first, as the list shows them; each link's name goes on with the kind, the view and the time of the last change.
@@ -146,7 +146,7 @@ export default async function reports(t) {
     }
   });
 
-  await t.check('a Developer: a Semantic SQL report is a table on its page and on a tile, and Explore does not edit it', async () => {
+  await t.check('a Developer: a Semantic SQL report is a table on its page and on a tile, and Explore opens its SQL editor', async () => {
     await withSqlReport(t, async ({ page, report, empty, dashboard }) => {
       await page.goto('#/reports');
       await page.settled();
@@ -160,7 +160,7 @@ export default async function reports(t) {
       t.equal(await page.count('.result table.data-table tbody tr'), 4, 'the number of rows, one for each channel');
       t.ok((await page.texts('.result table.data-table tbody td:nth-child(2)')).every((v) => /^\$[\d,]+$/.test(v)), 'the revenue is not shown as an amount');
       t.equal(await page.count('.result tbody button'), 0, 'no cell actions for Semantic SQL');
-      await tabOrder(t, page, 'demo-developer', ['Reports', 'Print view', 'Share', 'Download CSV']);
+      await tabOrder(t, page, 'demo-developer', ['Reports', 'Edit SQL', 'Print view', 'Share', 'Download CSV']);
       await showsTheme(t, page);
       await fits(t, page);
       await t.shot(page, 'sql');
@@ -176,9 +176,10 @@ export default async function reports(t) {
 
       await page.goto(`#/explore/${report.id}`);
       await page.settled();
-      t.equal(await page.text('.empty-state'), 'This report is written in Semantic SQL, which Explore cannot edit. Open the report', 'what Explore says');
-      t.equal([await page.count('.explore'), await page.count('.title-input')], [0, 0], 'the editor and its name field');
-      await tabOrder(t, page, 'demo-developer', ['Reports', 'Open the report']);
+      t.equal(await page.eval(() => document.querySelector('#sql-editor').value), SQL, 'the stored statement');
+      await page.click('button', 'Run');
+      await page.waitFor(() => document.querySelector('.result table.data-table tbody tr'), 'SQL result');
+      t.equal(await page.count('.result table.data-table tbody tr'), 4, 'one row per channel');
       await fits(t, page);
     });
   });

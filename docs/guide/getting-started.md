@@ -176,12 +176,38 @@ too, one row per request. Recent entries are at
 Explorer gets `403 {"error":"Not allowed for your role"}`
 ([Roles and permissions](/reference/configuration#roles-and-permissions)).
 
+## Explore with Semantic SQL
+
+Developers and Admins can choose **Semantic SQL** in Explore. Try this query against the sample data.
+
+```sql
+SELECT channel, MEASURE(count) AS orders
+FROM orders_overview
+WHERE channel = :ch
+GROUP BY 1
+```
+
+Choose **Find parameters**, select the string type for `ch`, enter `Web` and press **Run** or Ctrl+Enter.
+Each parameter takes one value. Use **Set as default** to store a value with the report. People with
+access to the SQL report can read defaults. Enter a report name and save after a successful run.
+Open a saved report from Reports, then choose **Edit SQL** to change its statement.
+
+For statements without parameters, **Edit as fields** asks Cube for the corresponding builder query.
+Check the preview and row limit before starting a new report. The reverse direction checks that Cube
+can convert the statement back to the same fields. If a query cannot make that round trip, you can
+start with blank SQL. Converting never changes the original saved report.
+
+To use a parameter on a dashboard, add a filter and open the SQL tile settings. Under **SQL parameter
+controls**, select the filter for the parameter. Pick one value. Without a mapping, the tile uses the
+report default or prompts for a missing value. Exclude the tile from other active controls that
+require a SQL rewrite. The current Cube version cannot rewrite a statement containing placeholders.
+
 ## Limitations today
 
 Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
 1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
 reports, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. Content
-permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)). Owners, Admins and people with full access and a writable role can manage grants through the [HTTP API](/reference/http-api#content-permissions). The app also offers [sharing controls](#sharing). A person can only use the content controls their access level allows. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
+permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)). Owners, Admins and people with full access and a writable role can manage grants through the [HTTP API](/reference/http-api#content-permissions). The app also offers [sharing controls](#sharing). A person can only use the content controls their access level allows. A report written in Semantic SQL runs for a Developer or Admin only,
 and a dashboard's date range does not apply to its tile. Cube
 receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and
 since task 1.4.2 the access policies use it on the sample model: each person sees their own country's rows (the group

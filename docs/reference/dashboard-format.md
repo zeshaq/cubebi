@@ -72,6 +72,10 @@ then a compatible dimension chosen under **Filter aliases**, then a unique field
 A tile with an active condition it cannot use shows a notice. Expand it to see the reason. Report filters
 remain in force. Clearing a control leaves the reader's data access rules unchanged.
 
+An SQL chart widget can map parameter names to filter widget IDs with `"parameters": {"ch": "channel-filter"}`.
+A mapped control supplies one typed value. A missing, invalid or excluded control blocks the query.
+See [Explore with Semantic SQL](/guide/getting-started#explore-with-semantic-sql).
+
 For Semantic SQL, users with SQL permission can apply controls through Cube's `/v1/sql-filters` endpoint.
 Choose the original field used by the SQL report. Automatic mapping and aliases apply to JSON reports only.
 Cube may reject a field outside the outermost SELECT, a UNION or a limited subquery. The tile shows an error
@@ -145,7 +149,7 @@ is unique in the whole document; the ids of tabs count too.
 
 | `type` | Own keys (optional ones in italics) | May lie in |
 |---|---|---|
-| `chart` | `report`, *`title`*, *`crossFilter`* | canvas, tab, grid, stack |
+| `chart` | `report`, *`title`*, *`crossFilter`*, *`parameters`* | canvas, tab, grid, stack |
 | `text` | `markdown` | canvas, tab, grid, stack |
 | `filter` | `member`, `operator`, `values`, *`also`*, *`defaultFrom`*, *`label`*, *`exclude`* | canvas, tab, grid, stack |
 | `time-grain` | `grains`, `default`, *`label`*, *`exclude`* | canvas, tab, grid, stack |

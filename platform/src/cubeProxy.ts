@@ -13,6 +13,7 @@
 // groups and country, the session's own subject, and the role the gate decided for the request; under a view-as
 // context, the admin's own role, while the gate decides with the context's (D-1.4-y). A caller still sends nothing that
 // reaches Cube as identity: a context is stored by an admin through its own audited route, of a fixed form.
+import { validateBindings } from './sqlParams.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
@@ -121,6 +122,15 @@ async function forwardToCube(
     refuseByRole(res);
     opts.onRefused(session, role, entry);
     return;
+  }
+  // Keep the role check first so a refused role cannot probe statement validation.
+  if (path === 'cubesql' && req.body && Object.hasOwn(req.body as object, 'params')) {
+    try {
+      validateBindings((req.body as Record<string, unknown>).params);
+    } catch {
+      res.status(400).json({ error: 'Invalid SQL parameter bindings' });
+      return;
+    }
   }
   try {
     const headers: Record<string, string> = {
