@@ -25,7 +25,7 @@ anything on screen can be downloaded as an image or PDF.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.2.1 | `cubebi-renderer`: headless Chromium (Playwright) with fonts baked in; no outbound network | M | | ☐ |
-| 4.2.2 | Print routes in the web app that render a dashboard or report with the same components, sized for paper | M | 2.2.1 | ☐ |
+| 4.2.2 | Print routes in the web app that render a dashboard or report with the same components, sized for paper | M | 2.2.1 | ✅ |
 | 4.2.3 | Short-lived, single-purpose render tickets bound to the person who receives the file and to one report or dashboard | S | 4.1.4 | ☐ |
 | 4.2.4 | Download buttons: PNG and PDF for a tile and a whole dashboard; a permission that controls who may download | S | 4.2.2, 1.5.1 | ☐ |
 | 4.2.5 | Visual checks in CI: rendered demo dashboard compared with a stored reference | S | 4.2.2 | ☐ |

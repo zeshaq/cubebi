@@ -8,8 +8,8 @@ function address(path) {
 
 // Page navigation belongs to App. Back and Forward within the same dashboard
 // reuse this page, while pushState needs an explicit local update.
-export default function useDashboardView(id, dashboard, editing) {
-  const path = '#/dashboards/' + id;
+export default function useDashboardView(id, dashboard, editing, paper = false) {
+  const path = (paper ? '#/print/dashboards/' : '#/dashboards/') + id;
   const [search, setSearch] = useState(() => address(path));
   const current = useRef(search);
   function remember(next) {

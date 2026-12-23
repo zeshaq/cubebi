@@ -19,6 +19,7 @@ import {
 } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import SharePanel from '../components/sharing/SharePanel.jsx';
+import DrillPanel from '../components/interaction/DrillPanel.jsx';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
@@ -204,7 +205,7 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ item, cycle, view, widget, onPick, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
@@ -228,7 +229,9 @@ function Tile({ item, cycle, view, widget, onPick, height = 280, title, dateRang
   const type = sql ? 'table' : item.report.viz?.type || 'table';
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
-  const toggles = !['table', 'kpi'].includes(type);
+  const toggles = !paper && type !== 'table' && (type !== 'kpi' || onDrill);
+  const onMark = onDrill && !sql && !loading && resultSet
+    ? mark => onDrill({ query: loaded, mark, answered: resultSet.query().timeDimensions }) : undefined;
 
   let body;
   if (!allowed) {
@@ -245,8 +248,8 @@ function Tile({ item, cycle, view, widget, onPick, height = 280, title, dateRang
     body = <EmptyState message={strings.stopped} action={<Button onClick={retry}>{strings.retry}</Button>} />;
   } else if (resultSet && loaded) {
     if (resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
-    else if (showTable) body = <DataTable resultSet={resultSet} query={loaded} maxRows={100} />;
-    else body = <Chart onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
+    else if (showTable) body = <DataTable onMark={onMark} resultSet={resultSet} query={loaded} maxRows={100} />;
+    else body = <Chart onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
     body = <Skeleton lines={3} />;
   }
@@ -311,11 +314,12 @@ function MetaInput({ value, onLeave, ...rest }) {
 
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
-export default function Dashboard({ id, navigate, tellUnsaved }) {
+export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) {
+  const [drill, setDrill] = useState(null);
   const roleWrites = can('content.write');
   const path = `/api/dashboards/${id}`;
   const [d, setD] = useState(null);
-  const writes = roleWrites && mayEdit(d);
+  const writes = !paper && roleWrites && mayEdit(d);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [selectedReport, selectReport] = useState('');
   const [reports, setReports] = useState([]);
@@ -323,7 +327,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [editing, setEditing] = useState(false);
   const [addingFilter, setAddingFilter] = useState(false);
   const isEditing = writes && editing;
-  const address = useDashboardView(id, d, isEditing);
+  const address = useDashboardView(id, d, isEditing, paper);
+  useEffect(() => { setDrill(null); }, [address.view, isEditing]);
   const { view, change } = address;
   const { values, range: viewRange } = view;
   const [panelId, setPanelId] = useState(null);
@@ -443,7 +448,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [cycle, setCycle] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const refresh = d?.layout?.refresh;
-  const pause = isEditing || unsaved || shareOpen || accessLost;
+  const pause = paper || isEditing || unsaved || shareOpen || accessLost;
   useEffect(() => {
     if (pause || !refresh) return;
     return scheduleRefresh(refresh, async (signal) => {
@@ -756,8 +761,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile cycle={cycle} view={view} widget={widget}
-          onPick={!isEditing && layout?.crossFilter && widget?.crossFilter !== false
+      ? <Tile paper={paper} onDrill={!paper && !isEditing && !shareOpen ? setDrill : undefined} cycle={cycle} view={view} widget={widget}
+          onPick={!paper && !isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
           key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
       : <UnsharedTile key={item.id} {...shared} />;
@@ -819,9 +824,9 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   };
 
   return (
-    <div className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen ? ' with-panel' : ''}`}>
+    <div className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || drill ? ' with-panel' : ''}`}>
       <PageHeader
-        crumbs={presenting ? [] : CRUMBS}
+        crumbs={paper || presenting ? [] : CRUMBS}
         title={d.name}
         heading={isEditing && (
           <MetaInput
@@ -831,8 +836,9 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             onLeave={leaveField('name')}
           />
         )}
-        controls={(
+        controls={paper ? <span>{shownRange || strings.asSaved}</span> : (
           <>
+            {!isEditing && !presenting && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
             <Field label={strings.dateRange} inline>
               <select value={shownRange || ''} onChange={(e) => chooseRange(e.target.value)}>
                 <option value="">{strings.asSaved}</option>
@@ -853,7 +859,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           </>
         )}
         primary={!presenting && writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
-        share={!presenting && mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
+        share={!paper && !drill && !presenting && mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
         more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
@@ -915,7 +921,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           } });
           setAddingFilter(false);
         }} />}
-      {!isEditing && layout?.crossFilter && <p className="muted small">
+      {!paper && !isEditing && layout?.crossFilter && <p className="muted small">
         Select a chart point to filter other reports from the same cube. Selections appear in the address.
       </p>}
       {address.notice && (
@@ -924,7 +930,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           <Button variant="link" onClick={address.dismiss}>Dismiss</Button>
         </div>
       )}
-      <ViewChips view={view} change={change} />
+      <ViewChips view={view} change={change} paper={paper} />
       {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
       {!isEditing && d.description && <p className="muted">{d.description}</p>}
       {(layout?.widgets.length ?? d.items.length) === 0 && (
@@ -942,7 +948,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           save={save}
           onSettings={openWidget}
           renderControl={widget => (
-            <fieldset disabled={isEditing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <fieldset disabled={paper || isEditing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <DashboardControl widget={widget} values={values.get(widget.id) ?? widget.values}
                 onChange={next => change({ values: new Map(values).set(widget.id, next) })} />
             </fieldset>
@@ -952,6 +958,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
       ) : (
         <div className="dash-grid">{d.items.map((item) => renderChart(null, item))}</div>
       )}
+      {drill && !isEditing && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
       <SidePanel
         open={panelOpen}
         focusKey={selectedId}

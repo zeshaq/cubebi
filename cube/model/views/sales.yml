@@ -9,7 +9,7 @@ views:
         prefix: false
         includes: [category, brand, {name: name, alias: product}]
       - join_path: line_items.orders
-        includes: [channel, status]
+        includes: [{name: id, alias: order_id}, channel, status]
       - join_path: line_items.orders.customers
         prefix: false
         includes: [country, city, segment]

@@ -38,6 +38,7 @@ cubes:
         format: percent
     measures:
       - name: line_count
+        drill_members: [orders.id, ordered_at, products.name, customers.country, line_count, units, revenue]
         title: Line items
         description: Number of order lines; one order can have several.
         meta:
@@ -46,6 +47,7 @@ cubes:
             orders_overview. Lines of orders of every status count, cancelled and returned included.
         type: count
       - name: units
+        drill_members: [orders.id, ordered_at, products.name, customers.country, units, revenue]
         title: Units sold
         description: Quantity sold, added up over the order lines.
         meta:
@@ -54,6 +56,7 @@ cubes:
         sql: quantity
         type: sum
       - name: revenue
+        drill_members: [orders.id, ordered_at, products.name, customers.country, units, revenue]
         title: Revenue
         description: Quantity times unit price, net of line discounts, for orders of every status.
         meta:
@@ -64,6 +67,7 @@ cubes:
         type: sum
         format: currency
       - name: cost
+        drill_members: [orders.id, ordered_at, products.name, customers.country, revenue, cost]
         title: Cost of goods
         description: Quantity times the unit cost of the product; empty for people who may not see it.
         meta:
@@ -76,6 +80,7 @@ cubes:
         type: sum
         format: currency
       - name: gross_profit
+        drill_members: [orders.id, ordered_at, products.name, customers.country, revenue, cost, gross_profit]
         title: Gross profit
         description: Revenue minus cost of goods; empty for people who may not see it.
         meta:
@@ -87,6 +92,7 @@ cubes:
         type: number
         format: currency
       - name: gross_margin
+        drill_members: [orders.id, ordered_at, products.name, customers.country, revenue, cost, gross_profit]
         title: Gross margin
         description: Gross profit in percent of revenue; empty for people who may not see it.
         meta:

@@ -4,9 +4,9 @@ import { escapeFromAccountMenu, fits, showsTheme, tabOrder, touchMenuItem } from
 
 const DEMO = 'Sales overview';
 const DIALOG = 'dialog.dialog[open]';
-// The demo dashboard's tiles in order; a table and a number have no table/chart toggle.
+// The demo dashboard's tiles in order; a table has no table/chart toggle.
 const TILES = [
-  ['Monthly headline', false], ['Revenue by channel', true], ['Revenue by category', true], ['Quarterly revenue by segment', true],
+  ['Monthly headline', true], ['Revenue by channel', true], ['Revenue by category', true], ['Quarterly revenue by segment', true],
   ['Orders by channel', true], ['Return rate by country', true], ['Top products', false],
 ];
 const TILE_NAMES = TILES.flatMap(([name, toggles]) => [name, ...(toggles ? ['Show table'] : [])]);
@@ -25,7 +25,7 @@ export default async function dashboard(t) {
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Date range', 'Present', ...TILE_NAMES]);
+    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Date range', 'Present', ...TILE_NAMES, ...await page.texts('.tile .drill-cell button')]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
@@ -138,6 +138,27 @@ export default async function dashboard(t) {
     t.equal(page.requests.filter((r) => r.method === 'PUT').length, 0, 'the number of requests that save');
   });
 
+  await t.check('drill into the current dashboard and print its selected dates', async () => {
+    const page = await t.page('demo-viewer');
+    await openDemo(page);
+    await page.choose('.page-actions select', 'Last 90 days');
+    await page.settled();
+    const before = await page.hash();
+    await page.click('.drill-cell button');
+    await page.waitFor(() => document.querySelector('.side-panel li button:enabled'), 'drill options');
+    await page.click('.side-panel button', 'Detail rows');
+    await page.waitFor(() => document.querySelector('.side-panel tbody tr'), 'scoped order lines');
+    t.ok((await page.texts('.side-panel th')).includes('Order number'), 'the order number');
+    await page.click('.side-panel button', 'Close panel');
+    await page.click('.page-actions a', 'Print view');
+    await page.waitFor(() => document.querySelector('.paper .tile tbody tr'), 'print view tiles');
+    t.equal(await page.hash(), before.replace('#/dashboards/', '#/print/dashboards/'), 'the print range');
+    t.equal(await page.count('.paper .drill-cell'), 0, 'no drill buttons on paper');
+    await page.click('.paper-toolbar a', 'Back to dashboard');
+    await page.waitFor(() => document.querySelector('.view-changed'), 'dashboard returns with the range');
+    t.equal(await page.hash(), before, 'same dashboard after printing');
+  });
+
   await t.check('a timed refresh rechecks access before asking for any more tile data', async () => {
     const page = await t.page('demo-viewer');
     await page.goto('#/dashboards');
@@ -195,9 +216,10 @@ export default async function dashboard(t) {
       await page.settled();
       t.equal(await shown(), '1', 'the opacity of a tile\'s action row under the mouse');
     }
-    await page.click('.tile-toggle', 'Show table');
+    const tile = await page.eval(() => document.querySelectorAll('.tile')[1].dataset.tile);
+    await page.click(`.tile[data-tile="${tile}"] .tile-toggle`, 'Show table');
     await page.waitFor(() => document.querySelectorAll('.tile')[1].querySelector('table.data-table tbody tr'), 'the table of the first chart');
-    t.equal((await page.texts('.tile-toggle'))[0], 'Show chart', 'the toggle\'s text');
+    t.equal((await page.texts('.tile-toggle'))[1], 'Show chart', 'the toggle\'s text');
     await escapeFromAccountMenu(t, page, 'demo-explorer');
   });
 

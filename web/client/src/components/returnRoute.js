@@ -1,5 +1,5 @@
 // A dashboard's view stays in this tab. Only the path may leave the browser for sign-in.
-const DASHBOARD = /^#\/dashboards\/\d{1,20}$/;
+const DASHBOARD = /^#\/(?:print\/)?dashboards\/\d{1,20}$/;
 const TEN_MINUTES = 600_000;
 export const RETURN_KEY = 'cubebi-return';
 export const MAX_SEARCH = 8000;
