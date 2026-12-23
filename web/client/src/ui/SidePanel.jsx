@@ -44,7 +44,8 @@ export default function SidePanel({ open, title, onClose, children, footer, focu
     if (shownKey.current === focusKey) return;
     shownKey.current = focusKey;
     const now = document.activeElement;
-    if (now && !panel.current?.contains(now)) opener.current = now;
+    // Changing a drill step unmounts its button. Do not replace the opener with the document body.
+    if (now && now !== document.body && !panel.current?.contains(now)) opener.current = now;
     closeButton.current?.focus();
   }, [open, focusKey]);
 

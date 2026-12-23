@@ -132,6 +132,7 @@ describe('readMigrations', () => {
       '0011_dashboard_presets.sql',
       '0012_dashboard_slugs.sql',
       '0013_dashboard_versions.sql',
+      '0014_download_audit.sql',
     ]);
   });
 

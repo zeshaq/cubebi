@@ -73,7 +73,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 [Dashboard controls](/reference/dashboard-format#sharing-a-filtered-view) now support typed filters, profile defaults,
 searchable values, saved views and highlighting. Use the [value menu](/guide/drill) to act on a mark or cell.
-Filter settings show tile reach, exclusions and compatible aliases. Semantic SQL rewrites use Cube. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
+Filter settings show tile reach, exclusions and compatible aliases. Semantic SQL rewrites use Cube. Layout files require existing reports. [Portable files](/reference/dashboard-format#portable-files) include the reports. Connected CLI updates remain open under 2.9.2.
 
 ### 2.6 Charts and tables
 
@@ -115,7 +115,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.9.1 | Export and import a dashboard, with its reports, as one file | M | 2.1.1 | ☐ |
+| 2.9.1 | Export and import a dashboard, with its reports, as one file | M | 2.1.1 | ✅ |
 | 2.9.2 | `apply` endpoint and a small CLI to push files from a repo; a `content/` folder in this repo with the demo dashboard; validation in CI | M | 2.9.1 | ☐ |
 
 ### 2.10 Live and presentation
@@ -130,7 +130,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ✅ |
-| 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ☐ |
+| 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ✅ |
 | 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

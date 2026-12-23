@@ -122,6 +122,7 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Build a dashboard', link: '/guide/dashboards' },
+          { text: 'Download a dashboard or report', link: '/guide/downloads' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
@@ -173,6 +174,8 @@ export default defineConfig({
         items: [
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
+          { text: 'Offline installation', link: '/runbooks/offline-bundle' },
+          { text: 'Upgrade and load tests', link: '/runbooks/version-upgrade' },
           { text: 'People and access', link: '/runbooks/people-and-access' },
           { text: 'Directory federation', link: '/runbooks/directory-federation' },
         ],

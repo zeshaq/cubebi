@@ -97,6 +97,8 @@ BEGIN
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, p, 1, 4);
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, r, 1, 5);
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, t, 2, 6);
+  -- Let readers use the demo as a cross-filter and drill-through example.
+  UPDATE public.dashboards SET document = jsonb_set(document, '{settings,crossFilter}', 'true') WHERE id = d;
   -- Without a grant only Admins would see them.
   INSERT INTO public.content_grants (report_id, principal_type, principal, level)
     SELECT id, 'everyone', '', 'full' FROM unnest(ARRAY[k, l, c, p, s, r, t]) AS id;

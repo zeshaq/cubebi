@@ -48,6 +48,7 @@ describe('the permission names (D-1.5-b, D-1.5-f)', () => {
       'cube.query': 'viewer',
       'cube.meta': 'viewer',
       'cube.cancel': 'viewer',
+      'content.download': 'explorer',
       'content.write': 'explorer',
       'cube.semantic-sql': 'developer',
       'cube.sql': 'developer',
@@ -60,6 +61,7 @@ describe('the permission names (D-1.5-b, D-1.5-f)', () => {
   it('roles stack: each role holds its own and every lower role permission, and nothing above', () => {
     expect(permissionsOf('viewer')).toEqual(['content.read', 'cube.cancel', 'cube.meta', 'cube.query', 'signed-in']);
     expect(permissionsOf('explorer')).toEqual([
+      'content.download',
       'content.read',
       'content.write',
       'cube.cancel',
@@ -68,6 +70,7 @@ describe('the permission names (D-1.5-b, D-1.5-f)', () => {
       'signed-in',
     ]);
     expect(permissionsOf('developer')).toEqual([
+      'content.download',
       'content.read',
       'content.write',
       'cube.cancel',
@@ -512,6 +515,7 @@ const LOWEST: Record<Permission, Role> = {
   'cube.query': 'viewer',
   'cube.meta': 'viewer',
   'cube.cancel': 'viewer',
+  'content.download': 'explorer',
   'content.write': 'explorer',
   'cube.semantic-sql': 'developer',
   'cube.sql': 'developer',
@@ -693,6 +697,20 @@ describe('the gate, for each role', () => {
     { method: 'POST', path: '/api/auth/logout-everywhere', permission: 'signed-in', reaches: 'none', fresh: true },
     { method: 'GET', path: '/api/me', permission: 'signed-in', reaches: 'none' },
     { method: 'HEAD', path: '/api/me', permission: 'signed-in', reaches: 'none' },
+    {
+      method: 'POST',
+      path: '/api/reports/1/download',
+      body: { format: 'pdf' },
+      permission: 'content.download',
+      reaches: 'db',
+    },
+    {
+      method: 'POST',
+      path: '/api/dashboards/1/download',
+      body: { format: 'png' },
+      permission: 'content.download',
+      reaches: 'db',
+    },
     { method: 'GET', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'HEAD', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'GET', path: '/api/reports/1/grants', permission: 'content.write', reaches: 'db' },
@@ -809,6 +827,29 @@ describe('the gate, for each role', () => {
       permission: 'content.write',
       reaches: 'db',
       body: { revision: 1 },
+    },
+    { method: 'GET', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/content/apply?mode=copy',
+      permission: 'content.write',
+      reaches: 'db',
+      body: {
+        format: 'cubebi-dashboard',
+        formatVersion: 1,
+        reports: [],
+        dashboard: {
+          uid: '00000000-0000-4000-a000-000000000001',
+          document: {
+            formatVersion: 1,
+            title: 'D',
+            description: '',
+            settings: { dateRange: null, timeZone: null, crossFilter: false },
+            widgets: [],
+          },
+        },
+      },
     },
     { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },

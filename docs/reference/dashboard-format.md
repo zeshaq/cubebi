@@ -26,6 +26,26 @@ A version records the dashboard layout, title, description, date range and refer
 query results, sharing, link names and folders stay current. Restoring a dashboard cannot recover a deleted report
 or grant someone access to it. Migration 0013 starts existing dashboards at version 1.
 
+## Portable files
+
+Open a published dashboard and choose **Export dashboard**, then **Download JSON**. The file contains
+the published layout and current definitions of all reports it references. Unsaved viewer settings,
+draft changes, results, permissions, folder placement, version history and personal presets stay behind.
+Titles, links, queries, parameter defaults and text can contain sensitive information. Review the file
+before sharing. You need access to every report and permission to read any SQL.
+
+To copy a dashboard, open **Dashboards**, choose **Import dashboard**, select a trusted file, review
+the title and report count, then choose **Create private copies**. An Explorer or higher can import
+JSON reports. SQL reports require Developer or higher. Every import creates an unpublished dashboard
+and new private reports owned by you. Repeating the action creates another set. Check that the target
+model supports the reports before publishing and granting access to the dashboard and its reports.
+
+The outer JSON object uses `format` of `cubebi-dashboard`, `formatVersion` of 1, a `dashboard` with
+`uid` and `document`, and a `reports` array. Include each referenced report once. Each report has
+`uid`, `name`, `description`, `queryKind`, `query` and `viz`. UUIDs link definitions inside the file.
+Import assigns fresh identities. See `content/README.md` in the repository for the demo file and
+offline validation and formatting commands.
+
 ## Dashboard time zone
 
 In **Edit**, select **Time zone** to give the dashboard one clock for grouping and relative ranges.

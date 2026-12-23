@@ -429,7 +429,12 @@ describe('the class of every entry of the permission table', () => {
       'GET /api/dashboards/:id/versions edit dashboard',
       'HEAD /api/dashboards/:id/versions edit dashboard',
       'POST /api/dashboards/:id/publish edit dashboard',
+      'POST /api/reports/:id/download view report',
+      'POST /api/dashboards/:id/download view dashboard',
       'POST /api/dashboards/:id/restore edit dashboard',
+      'GET /api/dashboards/:id/export view dashboard',
+      'HEAD /api/dashboards/:id/export view dashboard',
+      'POST /api/content/apply create',
       'GET /api/dashboard-links/:slug view dashboard',
       'HEAD /api/dashboard-links/:slug view dashboard',
       'PUT /api/dashboards/:id/slug edit dashboard',
@@ -515,6 +520,8 @@ describe('through the app', () => {
       },
     },
     'POST /api/dashboards/:id/publish': { revision: 1 },
+    'POST /api/reports/:id/download': { format: 'pdf' },
+    'POST /api/dashboards/:id/download': { format: 'png' },
     'POST /api/dashboards/:id/restore': { revision: 1, number: 1 },
     'PUT /api/dashboards/:id/slug': { slug: 'target' },
     'PUT /api/dashboards/:id/order': { itemIds: [ID] },
@@ -537,7 +544,7 @@ describe('through the app', () => {
       const levels: (Level | null)[] = [null, 'view', 'edit', 'full'];
       for (const have of levels) {
         app.reset();
-        if (/\/(draft|restore|publish|versions)$/.test(e.name))
+        if (/\/(draft|restore|publish|versions|export)$/.test(e.name))
           Object.assign(app.world.dashboards[0]!, {
             revision: 1,
             published_version: 1,
@@ -555,7 +562,9 @@ describe('through the app', () => {
         if (have) app.world.grant(e.on, ID, 'user:made-up-sub-explorer', have);
         const a = await app.send(s, method, path, body);
         if (levels.indexOf(have) >= levels.indexOf(e.needs)) {
-          expect(a.status, `with ${String(have)}`).toBeLessThan(300);
+          if (e.name.endsWith('/download'))
+            expect(a.status).toBe(503); // Passed access checks, renderer absent.
+          else expect(a.status, `with ${String(have)}`).toBeLessThan(300);
           expect(app.audit.records, `with ${String(have)}`).toEqual([]);
           continue;
         }

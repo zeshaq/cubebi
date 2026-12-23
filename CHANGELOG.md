@@ -6,6 +6,10 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Export a dashboard and its reports as JSON and import private copies. Validate portable files offline.
+- Enable the optional renderer for role-controlled dashboard, tile and report downloads in PNG and PDF. Migration 0014 records download audits.
+- Install a standalone bundle offline, measure dashboard traffic and check the demo dashboard in CI with keyboard, accessibility and visual tests.
+
 - Explore now supports calculated fields, Semantic SQL and typed parameters. Dashboards can specify a time zone.
 - Optional offline documentation service, browser asset checks and lazy page loading.
 

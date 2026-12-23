@@ -24,7 +24,7 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # of tests/cube/, and the client's web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0
 # package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4; the rules of "view as", plan 1.4
 # package 9; the audit page's actions and the security page's references, plan 1.7 package 2), which fail when fewer test files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package
-# 9: the browser checks themselves run in the rehearsal, on a copy).
+# 9), plus a network-isolated demo browser run. Full-stack checks run in the rehearsal, on a copy.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # these exceptions. docs/runbooks/backup-restore.md: its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
@@ -80,7 +80,7 @@ permissions:
 
 jobs:
   # The platform service's four static commands, on the Node version of the platform image (platform/Dockerfile).
-  # No Docker, no .env, no repository secrets; npm ci installs exactly what platform/package-lock.json pins.
+  # The demo browser uses Docker. No step needs .env or repository secrets.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -109,6 +109,9 @@ jobs:
 
       - name: Lint (npm run lint)
         run: npm run lint
+
+      - name: Validate portable dashboard files
+        run: npm run build && node dist/contentTool.js check ../content/*.json
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck
@@ -146,7 +149,7 @@ jobs:
             exit 1
           fi
 
-      # The browser checks themselves run in the rehearsal, on a copy (plan 1.1 package 9, ADR 0037). Here only the syntax of
+      # Full-stack browser checks run in the rehearsal, on a copy (plan 1.1 package 9, ADR 0037). Here only the syntax of
       # every module of tests/ui/, one file at a time; the step fails when there is none to check.
       - name: Syntax of the interface checks (node --check tests/ui)
         working-directory: .
@@ -155,6 +158,13 @@ jobs:
           while IFS= read -r f; do node --check "$f"; n=$((n + 1)); done < <(find tests/ui -type f -name '*.mjs' | sort)
           echo "tests/ui modules checked: $n"
           [ "$n" -gt 0 ]
+
+      - name: Dashboard interaction, accessibility and visual regression (isolated Chromium)
+        working-directory: .
+        run: |
+          npm --prefix web ci --no-audit --no-fund
+          npm --prefix web run build
+          ./scripts/test-demo-ui.sh
 
   stack:
     runs-on: ubuntu-latest

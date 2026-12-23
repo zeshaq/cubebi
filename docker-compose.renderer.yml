@@ -1,0 +1,41 @@
+# Optional, single-host PNG and PDF service. Each side can create only its own socket.
+services:
+  platform:
+    environment:
+      CUBEBI_RENDERER: "1"
+    volumes:
+      - render:/run/cubebi-renderer:ro
+      - tickets:/run/cubebi-tickets
+    depends_on:
+      renderer: { condition: service_healthy }
+  renderer:
+    image: cubebi-renderer:local
+    build:
+      context: .
+      dockerfile: renderer/Dockerfile
+      provenance: disabled=true
+    container_name: cubebi-renderer
+    network_mode: none
+    init: true
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1536m
+    pids_limit: 512
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0700,size=512m
+    volumes:
+      - render:/run/cubebi-renderer
+      - tickets:/run/cubebi-tickets:ro
+    healthcheck:
+      test: ["CMD-SHELL","test -S /run/cubebi-renderer/renderer.sock"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+volumes:
+  render:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "uid=1000,gid=1000,mode=0700,size=1m"}
+  tickets:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "uid=1000,gid=1000,mode=0700,size=1m"}

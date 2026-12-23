@@ -1,5 +1,6 @@
 // One dashboard: the demo one in view mode (as a Viewer and an Explorer), and the edit mode on a dashboard this file makes
 // and deletes again, so nothing saved before is touched.
+import { demoJourney } from '../demo/journey.mjs';
 import { escapeFromAccountMenu, fits, showsTheme, tabOrder, touchMenuItem } from '../shell.mjs';
 
 const DEMO = 'Sales overview';
@@ -19,13 +20,19 @@ async function openDemo(page) {
 }
 
 export default async function dashboard(t) {
+  await t.check('the demo by keyboard: choose dates, filter other tiles and drill to orders', async () => {
+    const page = await t.page('demo-viewer');
+    await openDemo(page);
+    await demoJourney(page);
+  });
+
   await t.check('a Viewer: every tile has its data, the Tab order, the theme and the width', async () => {
     const page = await t.page('demo-viewer');
     await openDemo(page);
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Date range', 'Present', 'Saved views', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
+    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', 'Highlight matches', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');

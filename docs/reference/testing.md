@@ -634,3 +634,36 @@ folder that holds it is deleted; both fail the run. `requests.txt` holds each re
 
 Exit 0 passed; 1 a check failed, the content changed, objects were there or left, a context was left, or a secret was
 found; 2 refused (a context that is active already included), unusable, or stopped (Keycloak refused a password).
+
+### Demo dashboard in CI (`test-demo-ui.sh`)
+
+Run these commands from the repository root with Node 22 and Docker.
+
+```sh
+npm --prefix web ci --no-audit --no-fund
+npm --prefix web run build
+./scripts/test-demo-ui.sh
+```
+
+The static job runs the built client in Chromium. The container has only loopback access. It uses the seven report
+definitions from `scripts/seed-demo.sh` with fixed local API and Cube responses, including fixed dates. A new demo seed
+enables cross-filtering. Existing dashboards keep their settings. The browser chooses Last 90 days, filters by product,
+opens the underlying orders and returns to the selected measure. CI checks the queries for another tile and the detail
+rows. The full-stack dashboard check on a fresh copy uses the same keyboard sequence.
+
+The desktop light and narrow dark runs check names and roles in Chromium’s accessibility tree and sample visible
+text contrast on Home, Dashboards, Sales overview, Saved reports, Top products and Explore. The contrast probe
+requires 4.5:1 for normal text and 3:1 for large text. It skips drawings, image backgrounds, translucent text and
+other cases where it cannot resolve the colors. For a manual screen-reader check, listen for Date range,
+the selected value, the Value and Drill dialogs and the order column headings. Verify that Escape announces
+the original measure again. Browser automation cannot verify spoken output.
+
+The desktop run compares a full-page screenshot at one eighth scale with `tests/ui/demo/sales-overview.json`.
+A change in dimensions fails. More than 1% of pixels differing by over 18 in any channel also fails.
+For an intentional design change, keep the original reference in Git and run `./scripts/test-demo-ui.sh --record`
+locally. Inspect the PNG before committing the updated reference, then run the check again without flags.
+To decode the current reference, run
+
+```sh
+node -e "process.stdout.write(Buffer.from(require('./tests/ui/demo/sales-overview.json').png, 'base64'))" > sales-overview.png
+```

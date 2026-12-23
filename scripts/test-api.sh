@@ -824,7 +824,8 @@ answer() {
   case "$op" in
     setback | expire | unseal | idle | aftercutoff | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
     count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff | readcutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
-    direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
+    # Keep the same bounds without compiling 20,000 regex repetitions for every route.
+    direct) [[ ${#a} -ge 20 && ${#a} -le 20000 && "$a" =~ ^[A-Za-z0-9+/=]+$ ]] || { echo "error bad direct request"; return; } ;;
     cube) [[ "$a" =~ ^[A-Za-z0-9+/=]+$ ]] && [ "${#a}" -ge 20 ] && [ "${#a}" -le 120000 ] || { echo "error bad cube requests"; return; } ;;
     truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
     role) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^(viewer|explorer|developer|admin|none)$ ]] ||
