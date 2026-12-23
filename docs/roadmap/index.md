@@ -3,7 +3,7 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-23 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done. The engineering baseline includes the nine-slot infrastructure, API fault handling and the lightweight Codex workflow. Built-in roles, reports, folders, architecture and model guides, and the developer guide are complete. Content permissions (1.6.3) are complete, followed by sharing (1.6.4), administration and the remaining Phase 1 documentation. Phase 2's interface foundations (2.0) are complete; several early dashboard, AI and alert packages await integration after their dependencies.
+**Last updated:** 2026-12-23 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done. The engineering baseline includes the nine-slot infrastructure, API fault handling and the lightweight Codex workflow. Built-in roles, reports, folders, architecture and model guides, and the developer guide are complete. Sharing, access proofs and the read-only admin directory complete epics 1.5 and 1.6. Engineering and documentation work remains in Phase 1. Phase 2's interface foundations (2.0) are complete; several early dashboard, AI and alert packages await integration after their dependencies.
 
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
@@ -129,7 +129,7 @@ orchestrator reserves a number here, by a pull request, before the package is bu
 |---|---|---|---|
 | Migration | 0008 | Plan 1.6, package 2 (folders) | On `main` |
 | Migration | 0009 | Plan 1.6, package 3 (content permissions) | In work |
-| Realm script | 0007 | Plan 1.5, task 1.5.2 (the directory client) | Reserved |
+| Realm script | 0007 | Plan 1.5, task 1.5.2 (the directory client) | Implemented |
 
 ## Keeping this roadmap honest
 
