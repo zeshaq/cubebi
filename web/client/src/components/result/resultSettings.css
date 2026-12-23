@@ -12,3 +12,7 @@
 .result-settings__check { display: inline-flex; align-items: center; gap: 6px; padding-block-end: 2px; }
 .result-settings__check input { margin: 0; }
 .result-settings__reason { flex-basis: 100%; margin: 0; }
+.result-settings .calculated-field label { display: grid; width: 100%; gap: 4px; }
+.calculated-field textarea { resize: vertical; font: inherit; }
+.calculated-field :is(input, select, textarea) { width: 100%; min-width: 0; }
+.result-settings code { overflow-wrap: anywhere; }

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { calculateRows } from '../result/calculated.js';
+import { membersOf } from '../result/additive.js';
 import { requests, indexTotals } from './aggregate.js';
 
 export default function useTotals(model, query, resultSet) {
@@ -32,16 +34,20 @@ export default function useTotals(model, query, resultSet) {
       const analysis = resultSet.analysis;
       const answers = await Promise.all(plans.map(async plan => {
         const result = await cubeApi.load(plan.query, { signal, baseRequestId: newRequestId() });
-        if (!analysis?.earlier) return indexTotals(plan, result.rawData());
+        const fields = analysis?.fields || [];
+        const keys = [...plan.query.measures, ...fields.map(f => f.key)];
+        const current = calculateRows(result.rawData(), fields, result);
+        if (!analysis?.earlier) return indexTotals({ ...plan, query: { ...plan.query, measures: keys } }, current);
         const [{ earlierQuery }, { compareRows }, { changeOf }] = await Promise.all([
           import('../result/plan.js'), import('../result/compareRows.js'), import('../result/analyze.js'),
         ]);
         signal.throwIfAborted();
         const past = await cubeApi.load(earlierQuery(plan.query, analysis.earlier), { signal, baseRequestId: newRequestId() });
-        const rows = compareRows({ rows: result.rawData(), earlier: past.rawData(), query: plan.query, pairs: analysis.pairs });
-        const measures = plan.query.measures.flatMap(m => [m, m + '~previous', m + '~change']);
-        for (const row of rows) for (const m of plan.query.measures) {
-          row[m + '~change'] = changeOf(row[m], row[m + '~previous'], result.annotation().measures[m]);
+        const rows = compareRows({ rows: current, earlier: calculateRows(past.rawData(), fields, past),
+          query: { ...plan.query, measures: keys }, pairs: analysis.pairs, members: membersOf(meta) });
+        const measures = keys.flatMap(m => [m, m + '~previous', m + '~change']);
+        for (const row of rows) for (const m of keys) {
+          row[m + '~change'] = changeOf(row[m], row[m + '~previous'], resultSet.annotation().measures[m]);
         }
         return indexTotals({ ...plan, query: { ...plan.query, measures } }, rows);
       }));

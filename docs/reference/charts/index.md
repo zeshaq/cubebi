@@ -202,3 +202,16 @@ repository's `web/` and `tests/` folders, inside the pinned Node image:
 ```sh
 (cd web && npm ci) && node tests/web/render.check.mjs          # every case file; or name some: render.check.mjs chart
 ```
+
+## Calculated fields
+
+In Explore select measures, then open **Style → Calculated fields → Add calculated field**.
+Name the field, enter an expression such as `round(sales.revenue / sales.units, 2)` and choose **Apply field**.
+Save the report to reuse it. For Percent, give the percentage in points, such as `100 * sales.gross_profit / sales.revenue`.
+
+A formula can use numbers, selected measure names, parentheses, `+ - * /`, `abs(x)`, `round(x, digits)` and
+`coalesce(x, fallback)`. Missing or masked inputs leave the result blank, even in a fallback. Division by zero
+also returns blank unless you supply a fallback. Each report can have ten formulas of up to 500 characters and
+20 nesting levels. The browser evaluates the formula on each group's own measures, including Other, earlier
+periods and requested totals. It cannot filter or rank in Cube and sorting uses the loaded rows only.
+Use expressions in the statement itself for Semantic SQL reports. KPI tiles use their saved measure.

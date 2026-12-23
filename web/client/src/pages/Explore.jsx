@@ -1,6 +1,7 @@
 import { draftRequest } from '../components/dashboard/draftRequests.js';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
+import CalculatedFields from '../components/result/CalculatedFields.jsx';
 import ResultSettings from '../components/result/ResultSettings.jsx';
 import { resultOptions } from '../components/result/options.js';
 import ResultTools from '../components/result/ResultTools.jsx';
@@ -993,6 +994,13 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               {designTab === 'style' ? (
                 <div className="design-fields">
                   <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={next => { setType(next); if (next === 'kpi') setResult({}); }} />
+                  {ready && type !== 'kpi' && <CalculatedFields fields={Array.isArray(result.calculated) ? result.calculated : []}
+                    measures={runQuery.measures || []} members={allMembers} onChange={fields => {
+                      const next = { ...result };
+                      if (fields.length) next.calculated = fields;
+                      else delete next.calculated;
+                      setResult(next);
+                    }} />}
                   {ready && type !== 'kpi' && <ResultSettings query={runQuery} members={allMembers} value={result} onChange={setResult} />}
                   {currentResult && <Recommendation query={loadedQuery} resultSet={resultSet} type={type} onChange={next => { setType(next); if (next === 'kpi') setResult({}); }} />}
                   {currentResult && <ChartStyle type={type} resultSet={resultSet} query={loadedQuery}

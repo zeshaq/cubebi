@@ -5,6 +5,7 @@ import { addsUp, canFill, membersOf } from './additive.js';
 import { rankingQuery, rankedQuery, earlierQuery } from './plan.js';
 import { todayIn, earlierRange } from './periods.js';
 import { places } from './places.js';
+import { calculations, calculateRows, calculatedMetadata } from './calculated.js';
 import { compareRows } from './compareRows.js';
 
 const grouped = query => query.timeDimensions?.find(t => t.granularity);
@@ -65,8 +66,11 @@ function annotation(main, past, members, query, unsafe) {
 export async function analyze(query, viz, load, loadMeta, now = new Date()) {
   const options = resultOptions(viz);
   const { topN, compare } = options;
+  const fields = calculations(options.calculated ?? [], query.measures || []);
+  const expanded = fields.length ? { ...query, measures: [...(query.measures || []), ...fields.map(f => f.key)] } : query;
+  const calculated = calculatedMetadata(fields, compare);
   const time = grouped(query);
-  if (!topN && !compare && (!time || query.timeDimensions.some(t => t.compareDateRange))) return load(query);
+  if (!fields.length && !topN && !compare && (!time || query.timeDimensions.some(t => t.compareDateRange))) return load(query);
   const members = membersOf(await loadMeta().catch(error => {
     if (topN || compare) throw error;
     return [];
@@ -96,7 +100,7 @@ export async function analyze(query, viz, load, loadMeta, now = new Date()) {
   const restQuery = topN?.other ? rankedQuery(query, topN, ranked, true) : null;
   const main = await run(mainQuery);
   const rest = restQuery ? await run(restQuery) : null;
-  let data = sortedRows(main, rest, topN, ranked, other, query);
+  let data = calculateRows(sortedRows(main, rest, topN, ranked, other, query), fields, main, rest);
   const today = todayIn(main.query().timezone, now);
   let past = null, earlier = null, pairs = [];
   if (compare) {
@@ -115,16 +119,17 @@ export async function analyze(query, viz, load, loadMeta, now = new Date()) {
     if (time && !positions?.pairs) throw new Error('Use a shorter range or coarser grouping to compare.');
     past = await run(earlierQuery(mainQuery, earlier));
     const pastRest = restQuery ? await run(earlierQuery(restQuery, earlier)) : null;
-    const pastRows = sortedRows(past, pastRest, topN, ranked, other, query);
+    const pastRows = calculateRows(sortedRows(past, pastRest, topN, ranked, other, query), fields, past, pastRest);
     pairs = positions.pairs || [];
-    data = compareRows({ rows: data, earlier: pastRows, query, pairs, members });
-    for (const row of data) for (const m of query.measures) {
-      row[m + '~change'] = changeOf(row[m], row[m + '~previous'], main.annotation().measures[m]);
+    data = compareRows({ rows: data, earlier: pastRows, query: expanded, pairs, members });
+    for (const row of data) for (const m of expanded.measures) {
+      row[m + '~change'] = changeOf(row[m], row[m + '~previous'], calculated[m] || main.annotation().measures[m]);
     }
     notes.push('Compared with ' + earlier.from + ' – ' + earlier.to);
     if (positions?.left) notes.push(positions.left + ' unmatched earlier intervals');
   }
   const truncated = answers.slice(topN ? 1 : 0).some(cut);
+  if (fields.length && truncated) notes.push('Calculated fields sort only the loaded rows.');
   if ((topN || compare) && truncated) notes.push('Row limit reached. Some groups may be missing.');
   const timeDimensions = (main.query().timeDimensions || []).map(td => {
     if (!td.granularity || !Array.isArray(td.dateRange) || !today || !data.length || truncated) return td;
@@ -132,19 +137,21 @@ export async function analyze(query, viz, load, loadMeta, now = new Date()) {
     const end = data.reduce((latest, row) => row[key]?.slice(0,10) > latest ? row[key].slice(0,10) : latest, today);
     return td.dateRange[1].slice(0,10) > end ? { ...td, dateRange: [td.dateRange[0], end + 'T23:59:59.999'] } : td;
   });
-  const measures = compare ? query.measures.flatMap(m => [m, m + '~previous']) : query.measures;
+  const measures = compare ? expanded.measures.flatMap(m => [m, m + '~previous']) : expanded.measures;
   const response = answer(main);
   const times = answers.map(r => answer(r).lastRefreshTime);
+  const annotations = annotation(main, past, members, query, truncated || answers.some(r =>
+    r !== main && (query.measures || []).some(m => r !== answers[0] && mask(r, m))));
+  Object.assign(annotations.measures, calculated);
   const result = new main.constructor({
     ...response, data, query: { ...main.query(), measures, timeDimensions },
-    annotation: annotation(main, past, members, query, truncated || answers.some(r =>
-      r !== main && (query.measures || []).some(m => r !== answers[0] && mask(r, m)))),
+    annotation: annotations,
     lastRefreshTime: times.every(Boolean) ? times.sort()[0] : null,
   });
   result.analysis = {
-    label: notes.join(' · '), earlier, pairs, other: topN?.other ? { key: topN.by, value: other } : null,
+    fields, label: notes.join(' · '), earlier, pairs, other: topN?.other ? { key: topN.by, value: other } : null,
     query: { ...query, measures }, tableQuery: compare
-      ? { ...query, measures: query.measures.flatMap(m => [m, m + '~previous', m + '~change']) } : query,
+      ? { ...query, measures: expanded.measures.flatMap(m => [m, m + '~previous', m + '~change']) } : expanded,
   };
   return result;
 }
