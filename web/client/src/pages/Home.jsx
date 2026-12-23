@@ -50,7 +50,7 @@ const strings = {
   emptyHome: 'There are no folders, dashboards or reports yet.',
   emptyFolder: 'This folder is empty.',
   emptyFolderWrites: 'This folder is empty. Use Move on a report, a dashboard or another folder to put it here.',
-  missing: 'This folder does not exist. It may have been deleted.',
+  missing: 'This folder does not exist any more, or it has not been shared with you.',
   back: 'Go to Home',
   updated: (time) => `updated ${new Date(time).toLocaleString()}`,
   tiles: (n) => `${n} tile${n === 1 ? '' : 's'}`,
@@ -237,7 +237,7 @@ export default function Home({ id, navigate }) {
     if (!alive.current) return;
     if (act === 'delete' && kind === 'folder' && thing.id === here) {
       openFolderDeleted = true;
-      navigate(thing.parent_id === null ? '#/home' : `#/home/${thing.parent_id}`); // the open folder is gone: to the one it was in
+      navigate(path.length > 1 ? `#/home/${path.at(-2).id}` : '#/home'); // the open folder is gone: to the one it was in, as the tree shows it
       return;
     }
     close();
@@ -341,8 +341,8 @@ export default function Home({ id, navigate }) {
   );
   const rows = {
     folders: tree && (folder ? folder.children : tree),
-    dashboards: lists.dashboards.rows && inFolder(lists.dashboards.rows, here),
-    reports: lists.reports.rows && inFolder(lists.reports.rows, here),
+    dashboards: lists.dashboards.rows && inFolder(lists.dashboards.rows, here, tree),
+    reports: lists.reports.rows && inFolder(lists.reports.rows, here, tree),
   };
   const draw = {
     folders: (f) => (

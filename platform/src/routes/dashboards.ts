@@ -2,16 +2,46 @@
 // (src/permissions.ts).
 // A dashboard is in at most one folder, as a report is (folder_id; src/routes/reports.ts, ADR 0040); where its tiles' reports
 // are filed is their own.
+// What the person may do with a dashboard is src/contentAccess.ts's to decide (ADR 0041): every handler asks it, a change after its
+// locks and in its transaction. A body that names folder_id locks folders before the dashboard's row, as every move does.
+// Changing its tiles is changing the dashboard. A dashboard does not share its reports: the tile of one the person may not
+// view stays, without the report.
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
 // (an update or delete of something that does not exist) writes no record. A tile's records carry its dashboard's id.
 import type { Express } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
-import { inTransaction } from '../db.js';
-import { HttpError, wrap } from '../errors.js';
-import { PATHS } from '../permissions.js';
-import { isPlacementOnly, need, parseId, referenceField, requireString, type Body } from '../validate.js';
+import {
+  contentRoute,
+  ContentState,
+  dashboardObject,
+  loadContent,
+  openToEveryone,
+  recordMove,
+  reportObject,
+  requireMove,
+  shownDashboard,
+  shownReport,
+  type ContentIdentity,
+  type DashboardRow,
+  type Level,
+  type ReportRow,
+} from '../contentAccess.js';
+import { inSnapshot, inTransaction } from '../db.js';
+import { HttpError } from '../errors.js';
+import { PATHS, type RefusalHook } from '../permissions.js';
+import {
+  everyoneField,
+  isPlacementOnly,
+  need,
+  parseId,
+  referenceField,
+  requireString,
+  type Body,
+} from '../validate.js';
+import { FOLDER_SQL } from './folders.js';
+import { REPORT_SQL } from './reports.js';
 
 /** At most this many ids in one reorder. */
 export const MAX_ORDER_IDS = 1000;
@@ -27,72 +57,110 @@ export function orderIds(raw: unknown): number[] {
 /** A tile's width: 2 when the body says exactly 2, else 1. */
 export const tileWidth = (v: unknown): 1 | 2 => (v === 2 ? 2 : 1);
 
-/** The statements of the changes (the unit tests answer them in a stand-in client). */
+/** The statements (the unit tests answer them in a stand-in client). */
 export const DASHBOARD_SQL = {
-  insert: 'INSERT INTO dashboards (name, description) VALUES ($1,$2) RETURNING *',
+  list: `SELECT d.*, count(i.id)::int AS item_count FROM dashboards d
+         LEFT JOIN dashboard_items i ON i.dashboard_id = d.id
+         GROUP BY d.id ORDER BY d.updated_at DESC`,
+  one: 'SELECT * FROM dashboards WHERE id = $1',
+  items: `SELECT i.id, i.position, i.width, row_to_json(r) AS report
+         FROM dashboard_items i JOIN reports r ON r.id = i.report_id
+         WHERE i.dashboard_id = $1 ORDER BY i.position, i.id`,
+  insert: 'INSERT INTO dashboards (name, description, owner_sub) VALUES ($1,$2,$3) RETURNING *',
   // The folder is kept in the statement itself unless the body named one ($5), so that a move made meanwhile stays.
   update:
     'UPDATE dashboards SET name=$2, description=$3, date_range=$4, ' +
     'folder_id=CASE WHEN $5::boolean THEN $6::int ELSE folder_id END, updated_at=now() WHERE id=$1 RETURNING *',
   place: 'UPDATE dashboards SET folder_id=$2, updated_at=now() WHERE id=$1 RETURNING *',
-  // As for a report: the dashboard locked, its tiles deleted and counted by this transaction, then the dashboard.
-  lock: 'SELECT id FROM dashboards WHERE id = $1 FOR UPDATE',
+  // As for a report: every change locks the dashboard's row and is checked against it; a delete deletes and counts the
+  // tiles itself, then the dashboard.
+  lock: 'SELECT * FROM dashboards WHERE id = $1 FOR UPDATE',
   deleteItems: 'DELETE FROM dashboard_items WHERE dashboard_id = $1',
   delete: 'DELETE FROM dashboards WHERE id = $1',
   addItem: `INSERT INTO dashboard_items (dashboard_id, report_id, width, position)
          SELECT $1, $2, $3, coalesce(max(position) + 1, 0) FROM dashboard_items WHERE dashboard_id = $1
          RETURNING *`,
+  // The report of a tile: kept from being moved or deleted while a tile is added to it.
+  report: 'SELECT * FROM reports WHERE id = $1 FOR SHARE',
   touch: 'UPDATE dashboards SET updated_at = now() WHERE id = $1',
   updateItem: 'UPDATE dashboard_items SET width = $3 WHERE dashboard_id = $1 AND id = $2 RETURNING *',
   removeItem: 'DELETE FROM dashboard_items WHERE dashboard_id = $1 AND id = $2 RETURNING id',
-  // A dashboard that does not exist is 404, as adding a tile to one is. FOR SHARE keeps it from being deleted until the
-  // reorder commits.
-  lockShared: 'SELECT 1 FROM dashboards WHERE id = $1 FOR SHARE',
+  // For the changes of tiles that leave the dashboard's own row alone: it is not deleted or moved until they commit.
+  lockShared: 'SELECT * FROM dashboards WHERE id = $1 FOR SHARE',
   position: 'UPDATE dashboard_items SET position=$3 WHERE dashboard_id=$1 AND id=$2',
 } as const;
 
-export function registerDashboards(app: Express, pool: pg.Pool): void {
+/** A tile's row, as its POST and PUT answer it. */
+interface TileRow {
+  id: number;
+  report_id: number | null;
+}
+
+/**
+ * The dashboard of a change to its tiles, its row locked, after the check of the person's access to it; undefined when it
+ * does not exist.
+ */
+async function heldDashboard(
+  db: pg.PoolClient,
+  lock: string,
+  id: number,
+  who: ContentIdentity,
+  needs: Level,
+): Promise<DashboardRow | undefined> {
+  const row = (await db.query<DashboardRow>(lock, [id])).rows[0];
+  if (row) (await loadContent(db, [dashboardObject(row)])).require(who, dashboardObject(row), needs);
+  return row;
+}
+
+export function registerDashboards(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
   app.get(
     PATHS.dashboards,
-    wrap(async (_req, res) => {
-      const { rows } = await pool.query(
-        `SELECT d.*, count(i.id)::int AS item_count FROM dashboards d
-         LEFT JOIN dashboard_items i ON i.dashboard_id = d.id
-         GROUP BY d.id ORDER BY d.updated_at DESC`,
-      );
-      res.json(rows);
+    contentRoute('GET', PATHS.dashboards, onRefused, async (_req, res, who) => {
+      const dashboards = await inSnapshot(pool, async (db) => {
+        const { rows } = await db.query<DashboardRow>(DASHBOARD_SQL.list);
+        const state = await loadContent(db, rows.map(dashboardObject));
+        return rows.filter((d) => state.mayView(who, dashboardObject(d))).map((d) => shownDashboard(state, who, d));
+      });
+      res.json(dashboards);
     }),
   );
 
   app.get(
     PATHS.dashboard,
-    wrap(async (req, res) => {
+    contentRoute('GET', PATHS.dashboard, onRefused, async (req, res, who, needs) => {
       const did = parseId(req.params.id);
-      const { rows } = await pool.query('SELECT * FROM dashboards WHERE id = $1', [did]);
-      if (!rows[0]) {
-        res.status(404).json({ error: 'Not found' });
-        return;
-      }
-      const items = await pool.query(
-        `SELECT i.id, i.position, i.width, row_to_json(r) AS report
-         FROM dashboard_items i JOIN reports r ON r.id = i.report_id
-         WHERE i.dashboard_id = $1 ORDER BY i.position, i.id`,
-        [did],
-      );
-      res.json({ ...rows[0], items: items.rows });
+      const dashboard = await inSnapshot(pool, async (db) => {
+        const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [did])).rows[0];
+        if (!row) return undefined;
+        const { rows: items } = await db.query<{ id: number; report: ReportRow }>(DASHBOARD_SQL.items, [did]);
+        const state = await loadContent(db, [dashboardObject(row), ...items.map((i) => reportObject(i.report))]);
+        state.require(who, dashboardObject(row), needs);
+        const shown = items.map((item) => ({
+          ...item,
+          report: state.mayView(who, reportObject(item.report)) ? shownReport(state, who, item.report) : null,
+        }));
+        return { ...shownDashboard(state, who, row), items: shown };
+      });
+      if (dashboard) res.json(dashboard);
+      else res.status(404).json({ error: 'Not found' });
     }),
   );
 
   app.post(
     PATHS.dashboards,
-    wrap(async (req, res) => {
+    contentRoute('POST', PATHS.dashboards, onRefused, async (req, res, who) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
+      everyoneField(body);
       const actor = actorOf(res);
       const dashboard = await inTransaction(pool, async (db) => {
-        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.insert, [name, body.description ?? '']);
-        await writeRecord(db, { actor, action: 'dashboard.create', objectId: rows[0]?.id });
-        return rows[0];
+        const values = [name, body.description ?? '', actor.sub];
+        const row = (await db.query<DashboardRow>(DASHBOARD_SQL.insert, values)).rows[0];
+        if (!row) throw new Error('dashboards: the insert answered no row');
+        await writeRecord(db, { actor, action: 'dashboard.create', objectId: row.id });
+        const state = new ContentState([], []);
+        await openToEveryone(db, actor, state, dashboardObject(row));
+        return shownDashboard(state, who, row);
       });
       res.status(201).json(dashboard);
     }),
@@ -100,12 +168,13 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   app.put(
     PATHS.dashboard,
-    wrap(async (req, res) => {
+    contentRoute('PUT', PATHS.dashboard, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       const folderId = referenceField(body, 'folder_id');
       const did = parseId(req.params.id);
+      const placementOnly = isPlacementOnly(body);
       let change: { text: string; values: unknown[] };
-      if (isPlacementOnly(body)) {
+      if (placementOnly) {
         change = { text: DASHBOARD_SQL.place, values: [did, folderId] };
       } else {
         const name = requireString(body, 'name');
@@ -115,10 +184,19 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
       }
       const actor = actorOf(res);
       const dashboard = await inTransaction(pool, async (db) => {
-        // A folder that does not exist is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
-        const { rows } = await db.query<{ id: number }>(change.text, change.values);
-        if (rows[0]) await writeRecord(db, { actor, action: 'dashboard.update', objectId: rows[0].id });
-        return rows[0];
+        if (folderId !== undefined) await db.query(FOLDER_SQL.lock);
+        const stored = (await db.query<DashboardRow>(DASHBOARD_SQL.lock, [did])).rows[0];
+        if (!stored) return undefined;
+        const object = dashboardObject(stored);
+        const state = await loadContent(db, [object]);
+        state.require(who, object, needs);
+        const moved = folderId !== undefined && folderId !== stored.folder_id;
+        if (moved) requireMove(state, who, object, folderId);
+        const row = (await db.query<DashboardRow>(change.text, change.values)).rows[0];
+        if (!row) throw new Error('dashboards: the update of a locked row answered none');
+        if (!placementOnly || !moved) await writeRecord(db, { actor, action: 'dashboard.update', objectId: did });
+        if (moved) await recordMove(db, actor, state, object, folderId);
+        return shownDashboard(state, who, row);
       });
       if (dashboard) res.json(dashboard);
       else res.status(404).json({ error: 'Not found' });
@@ -126,15 +204,14 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   // A dashboard that does not exist is also answered 204: the result, no such dashboard, is the same (and nothing is
-  // recorded).
+  // recorded). Its grants go with it, by the foreign key.
   app.delete(
     PATHS.dashboard,
-    wrap(async (req, res) => {
+    contentRoute('DELETE', PATHS.dashboard, onRefused, async (req, res, who, needs) => {
       const did = parseId(req.params.id);
       const actor = actorOf(res);
       await inTransaction(pool, async (db) => {
-        const found = await db.query(DASHBOARD_SQL.lock, [did]);
-        if ((found.rowCount ?? 0) === 0) return;
+        if (!(await heldDashboard(db, DASHBOARD_SQL.lock, did, who, needs))) return;
         const items = await db.query(DASHBOARD_SQL.deleteItems, [did]);
         await db.query(DASHBOARD_SQL.delete, [did]);
         await writeRecord(db, {
@@ -150,15 +227,20 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   app.post(
     PATHS.dashboardItems,
-    wrap(async (req, res) => {
+    contentRoute('POST', PATHS.dashboardItems, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       need(body, 'report_id');
       const did = parseId(req.params.id);
       const reportId = parseId(body.report_id);
       const actor = actorOf(res);
-      // A missing dashboard or report is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
       const item = await inTransaction(pool, async (db) => {
-        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.addItem, [did, reportId, tileWidth(body.width)]);
+        const missing = (): HttpError => new HttpError(404, 'Referenced item not found');
+        if (!(await heldDashboard(db, DASHBOARD_SQL.lock, did, who, needs))) throw missing();
+        const report = (await db.query<ReportRow>(DASHBOARD_SQL.report, [reportId])).rows[0];
+        if (!report) throw missing();
+        // A tile shows its report to nobody who may not view it, the person who adds it included.
+        (await loadContent(db, [reportObject(report)])).require(who, reportObject(report), 'view');
+        const { rows } = await db.query<TileRow>(DASHBOARD_SQL.addItem, [did, reportId, tileWidth(body.width)]);
         await db.query(DASHBOARD_SQL.touch, [did]);
         await writeRecord(db, {
           actor,
@@ -174,22 +256,25 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   app.put(
     PATHS.dashboardItem,
-    wrap(async (req, res) => {
+    contentRoute('PUT', PATHS.dashboardItem, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       const did = parseId(req.params.id);
       const itemId = parseId(req.params.itemId);
       const actor = actorOf(res);
       const item = await inTransaction(pool, async (db) => {
-        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.updateItem, [did, itemId, tileWidth(body.width)]);
-        if (rows[0]) {
-          await writeRecord(db, {
-            actor,
-            action: 'dashboard.item.update',
-            objectId: rows[0].id,
-            detail: { dashboard_id: did },
-          });
-        }
-        return rows[0];
+        if (!(await heldDashboard(db, DASHBOARD_SQL.lockShared, did, who, needs))) return undefined;
+        const { rows } = await db.query<TileRow>(DASHBOARD_SQL.updateItem, [did, itemId, tileWidth(body.width)]);
+        const tile = rows[0];
+        if (!tile) return undefined;
+        const report = (await db.query<ReportRow>(REPORT_SQL.one, [tile.report_id])).rows[0];
+        const visible = report && (await loadContent(db, [reportObject(report)])).mayView(who, reportObject(report));
+        await writeRecord(db, {
+          actor,
+          action: 'dashboard.item.update',
+          objectId: tile.id,
+          detail: { dashboard_id: did },
+        });
+        return visible ? tile : { ...tile, report_id: null };
       });
       if (item) res.json(item);
       else res.status(404).json({ error: 'Not found' });
@@ -198,11 +283,12 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   app.delete(
     PATHS.dashboardItem,
-    wrap(async (req, res) => {
+    contentRoute('DELETE', PATHS.dashboardItem, onRefused, async (req, res, who, needs) => {
       const did = parseId(req.params.id);
       const itemId = parseId(req.params.itemId);
       const actor = actorOf(res);
       await inTransaction(pool, async (db) => {
+        if (!(await heldDashboard(db, DASHBOARD_SQL.lockShared, did, who, needs))) return;
         const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.removeItem, [did, itemId]);
         if (!rows[0]) return;
         await writeRecord(db, {
@@ -218,13 +304,13 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   app.put(
     PATHS.dashboardOrder,
-    wrap(async (req, res) => {
+    contentRoute('PUT', PATHS.dashboardOrder, onRefused, async (req, res, who, needs) => {
       const did = parseId(req.params.id);
       const ids = orderIds((req.body as Body).itemIds);
       const actor = actorOf(res);
       await inTransaction(pool, async (db) => {
-        const found = await db.query(DASHBOARD_SQL.lockShared, [did]);
-        if (found.rowCount === 0) throw new HttpError(404, 'Not found');
+        if (!(await heldDashboard(db, DASHBOARD_SQL.lockShared, did, who, needs)))
+          throw new HttpError(404, 'Not found');
         for (const [pos, itemId] of ids.entries()) {
           await db.query(DASHBOARD_SQL.position, [did, itemId, pos]);
         }

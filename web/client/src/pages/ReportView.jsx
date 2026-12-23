@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun } from '../components/reportQuery.js';
+import { NOT_SHARED, isContentRefusal } from '../components/sharing/contentAccess.js';
 import useCubeQuery from '../components/useCubeQuery.js';
 import Button from '../ui/Button.jsx';
+import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
@@ -30,6 +32,14 @@ export default function ReportView({ id }) {
     loading, error: queryError, reference, retry, resultSet, query,
   } = useCubeQuery(allowed ? report?.query : null, { kind: sql ? 'sql' : 'json' });
 
+  if (isContentRefusal(error)) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={CRUMBS} title="Report" />
+        <EmptyState message={NOT_SHARED} />
+      </div>
+    );
+  }
   if (error) {
     return (
       <div className="page">

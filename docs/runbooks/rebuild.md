@@ -220,6 +220,51 @@ row is changed otherwise) and the folder's actions to the audit log's checks, an
 recreated. **The way back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a
 database that holds 0008.
 
+**Upgrading an existing install to task 1.6.3, the first half** (content permissions, [ADR 0041](/decisions/0041-content-permissions)): no
+`.env` key is added. Take the usual backup first, then the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate`
+applies `0009_content_permissions.sql`, which adds the table `content_grants` and the empty column `owner_sub` to `dashboards`, gives
+everyone full access to each top-level folder and to each report and dashboard that is in no folder (so nobody loses anything), and
+adds the moves and grants to the audit log's actions. `cubebi-platform` and `cubebi-proxy` are rebuilt and recreated. **The way
+back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a database that
+holds 0009.
+
+After that deploy, count the content that nobody was given access to:
+
+```sh
+docker exec -i cubebi-db psql -X -U cubebi_ops -d bi_app -At -v ON_ERROR_STOP=1 <<'SQL'
+-- content without a grant: the count
+SELECT (SELECT count(*) FROM public.folders o
+    WHERE o.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.folder_id = o.id))
+  + (SELECT count(*) FROM public.reports o
+    WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.report_id = o.id))
+  + (SELECT count(*) FROM public.dashboards o
+    WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.dashboard_id = o.id));
+SQL
+```
+
+**Expect 0.** The earlier platform writes no grant, so something it saved while the migration ran would have none, and only
+Admins would see it. If the count is not 0, run the repair, which is the migration's own three inserts, and count again. An
+item that has a grant is passed over, so running it twice changes nothing. It writes no audit record: note it in the build log.
+
+```sh
+docker exec -i cubebi-db psql -X -1 -U bi_app -d bi_app -v ON_ERROR_STOP=1 <<'SQL'
+-- content without a grant: the repair
+INSERT INTO public.content_grants (folder_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.folders o
+  WHERE o.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.folder_id = o.id);
+INSERT INTO public.content_grants (report_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.reports o
+  WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.report_id = o.id);
+INSERT INTO public.content_grants (dashboard_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.dashboards o
+  WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.dashboard_id = o.id);
+SQL
+```
+
+**Only before package 4 is deployed** (the second half of task 1.6.3, which lets people give and take access). After that,
+content without a grant is private, and the repair would open it to everyone. `./scripts/test-migrations.sh` runs these two
+statements as they stand here.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier

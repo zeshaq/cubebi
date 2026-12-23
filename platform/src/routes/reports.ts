@@ -1,23 +1,39 @@
 // /api/reports: saved reports (plan 1.6 package 1, task 1.6.1, ADR 0039; until migration 0007 they were charts). The
 // patterns are the permission table's (src/permissions.ts).
 // A report's query is of one of two kinds: `json`, a Cube query stored as given, and `sql`, Semantic SQL stored as
-// { "sql": "…" }. Saving an `sql` report needs cube.semantic-sql beside the gate's content.write. The gate decides before the
-// body is read, so this one permission is decided here, with the effective role (roleOf: a view-as context's), before
-// anything is written; the refusal is the gate's own (403, ROLE_REFUSAL) and its record names the same table entry.
+// { "sql": "…" }. Saving an `sql` report, or saving over one, needs cube.semantic-sql beside the gate's content.write. The gate decides
+// before the body is read, so this one permission is decided here, with the effective role (a view-as context's), before
+// anything is written; the refusal is the gate's own (403, ROLE_REFUSAL) and its record names the same table entry. A role
+// without it reads the report with a null query.
+// What the person may do with a report is src/contentAccess.ts's to decide (ADR 0041): every handler asks it, a change after its
+// locks and in its transaction. A body that names folder_id locks folders before the report's row, as every move does.
 // A report is in at most one folder (folder_id, null at Home; plan 1.6 package 2, ADR 0040). A new one starts at Home. A full
 // update changes the folder only when the body names it; a body with the one key folder_id files the report and changes
 // nothing else of it, so it needs content.write alone, also for an `sql` report.
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
 // (an update or delete of a report that does not exist) writes no record.
-import type { Express, Response } from 'express';
+import type { Express } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
-import { inTransaction } from '../db.js';
-import { HttpError, wrap } from '../errors.js';
-import { PATHS, refuseByRole, roleHolds, roleOf, tableEntryName, type RefusalHook } from '../permissions.js';
-import { sessionOf } from '../session.js';
 import {
+  contentRoute,
+  ContentState,
+  loadContent,
+  maySeeSql,
+  openToEveryone,
+  recordMove,
+  reportObject,
+  requireMove,
+  RoleRefused,
+  shownReport,
+  type ReportRow,
+} from '../contentAccess.js';
+import { inSnapshot, inTransaction } from '../db.js';
+import { HttpError } from '../errors.js';
+import { PATHS, type RefusalHook } from '../permissions.js';
+import {
+  everyoneField,
   isPlacementOnly,
   optionalJson,
   optionalText,
@@ -27,6 +43,7 @@ import {
   requireString,
   type Body,
 } from '../validate.js';
+import { FOLDER_SQL } from './folders.js';
 
 const DEFAULT_VIZ = { type: 'table' };
 
@@ -80,8 +97,10 @@ export function reportFields(body: Body, { kindRequired }: { kindRequired: boole
   return { name, description: optionalText(body, 'description'), query, queryKind, viz };
 }
 
-/** The statements of the changes (the unit tests answer them in a stand-in client). */
+/** The statements (the unit tests answer them in a stand-in client). */
 export const REPORT_SQL = {
+  list: 'SELECT * FROM reports ORDER BY updated_at DESC',
+  one: 'SELECT * FROM reports WHERE id = $1',
   insert:
     'INSERT INTO reports (name, description, query, query_kind, viz, owner_sub, version) ' +
     'VALUES ($1,$2,$3,$4,$5,$6,1) RETURNING *',
@@ -92,56 +111,59 @@ export const REPORT_SQL = {
     'folder_id=CASE WHEN $7::boolean THEN $8::int ELSE folder_id END, version=version+1, updated_at=now() ' +
     'WHERE id=$1 RETURNING *',
   place: 'UPDATE reports SET folder_id=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *',
-  // The report is locked first, so that no tile can be added to it before the delete; its tiles are then deleted by this
-  // transaction itself, which counts them exactly (the foreign key's cascade then finds none left).
-  lock: 'SELECT id FROM reports WHERE id = $1 FOR UPDATE',
+  // Every change locks the report's row and is checked against it. On a delete the lock also keeps a tile from being added
+  // meanwhile; the tiles are then deleted by this transaction itself, which counts them exactly (the foreign key's cascade
+  // then finds none left).
+  lock: 'SELECT * FROM reports WHERE id = $1 FOR UPDATE',
   deleteItems: 'DELETE FROM dashboard_items WHERE report_id = $1',
   delete: 'DELETE FROM reports WHERE id = $1',
 } as const;
 
-/**
- * Whether the request may save a report of this kind; if not, it has been answered as the gate answers a refusal by role,
- * and the refusal recorded under the name of the request's table entry. Fails closed without a session.
- */
-function maySave(res: Response, kind: QueryKind, entry: string, onRefused: RefusalHook): boolean {
-  if (kind === 'json') return true;
-  const session = sessionOf(res);
-  const role = roleOf(res);
-  if (session && role && roleHolds(role, 'cube.semantic-sql')) return true;
-  refuseByRole(res);
-  if (session && role) onRefused(session, role, entry);
-  return false;
-}
-
 export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
   app.get(
     PATHS.reports,
-    wrap(async (_req, res) => {
-      const { rows } = await pool.query('SELECT * FROM reports ORDER BY updated_at DESC');
-      res.json(rows);
+    contentRoute('GET', PATHS.reports, onRefused, async (_req, res, who) => {
+      const reports = await inSnapshot(pool, async (db) => {
+        const { rows } = await db.query<ReportRow>(REPORT_SQL.list);
+        const state = await loadContent(db, rows.map(reportObject));
+        return rows.filter((r) => state.mayView(who, reportObject(r))).map((r) => shownReport(state, who, r));
+      });
+      res.json(reports);
     }),
   );
 
   app.get(
     PATHS.report,
-    wrap(async (req, res) => {
-      const { rows } = await pool.query('SELECT * FROM reports WHERE id = $1', [parseId(req.params.id)]);
-      if (rows[0]) res.json(rows[0]);
+    contentRoute('GET', PATHS.report, onRefused, async (req, res, who, needs) => {
+      const id = parseId(req.params.id);
+      const report = await inSnapshot(pool, async (db) => {
+        const row = (await db.query<ReportRow>(REPORT_SQL.one, [id])).rows[0];
+        if (!row) return undefined;
+        const state = await loadContent(db, [reportObject(row)]);
+        state.require(who, reportObject(row), needs);
+        return shownReport(state, who, row);
+      });
+      if (report) res.json(report);
       else res.status(404).json({ error: 'Not found' });
     }),
   );
 
   app.post(
     PATHS.reports,
-    wrap(async (req, res) => {
-      const { name, description, query, queryKind, viz } = reportFields(req.body as Body, { kindRequired: false });
-      if (!maySave(res, queryKind, tableEntryName({ method: 'POST', path: PATHS.reports }), onRefused)) return;
+    contentRoute('POST', PATHS.reports, onRefused, async (req, res, who) => {
+      const body = req.body as Body;
+      const { name, description, query, queryKind, viz } = reportFields(body, { kindRequired: false });
+      everyoneField(body);
+      if (queryKind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
       const actor = actorOf(res);
       const report = await inTransaction(pool, async (db) => {
         const values = [name, description, query, queryKind, viz, actor.sub];
-        const { rows } = await db.query<{ id: number }>(REPORT_SQL.insert, values);
-        await writeRecord(db, { actor, action: 'report.create', objectId: rows[0]?.id });
-        return rows[0];
+        const row = (await db.query<ReportRow>(REPORT_SQL.insert, values)).rows[0];
+        if (!row) throw new Error('reports: the insert answered no row');
+        await writeRecord(db, { actor, action: 'report.create', objectId: row.id });
+        const state = new ContentState([], []);
+        await openToEveryone(db, actor, state, reportObject(row));
+        return shownReport(state, who, row);
       });
       res.status(201).json(report);
     }),
@@ -149,25 +171,36 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
 
   app.put(
     PATHS.report,
-    wrap(async (req, res) => {
+    contentRoute('PUT', PATHS.report, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       const folderId = referenceField(body, 'folder_id');
       const id = parseId(req.params.id);
+      const placementOnly = isPlacementOnly(body);
       let change: { text: string; values: unknown[] };
-      if (isPlacementOnly(body)) {
+      if (placementOnly) {
         change = { text: REPORT_SQL.place, values: [id, folderId] };
       } else {
         const { name, description, query, queryKind, viz } = reportFields(body, { kindRequired: true });
-        if (!maySave(res, queryKind, tableEntryName({ method: 'PUT', path: PATHS.report }), onRefused)) return;
+        if (queryKind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
         const values = [id, name, description, query, queryKind, viz, folderId !== undefined, folderId ?? null];
         change = { text: REPORT_SQL.update, values };
       }
       const actor = actorOf(res);
       const report = await inTransaction(pool, async (db) => {
-        // A folder that does not exist is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
-        const { rows } = await db.query<{ id: number }>(change.text, change.values);
-        if (rows[0]) await writeRecord(db, { actor, action: 'report.update', objectId: rows[0].id });
-        return rows[0];
+        if (folderId !== undefined) await db.query(FOLDER_SQL.lock);
+        const stored = (await db.query<ReportRow>(REPORT_SQL.lock, [id])).rows[0];
+        if (!stored) return undefined;
+        const object = reportObject(stored);
+        const state = await loadContent(db, [object]);
+        state.require(who, object, needs);
+        const moved = folderId !== undefined && folderId !== stored.folder_id;
+        if (moved) requireMove(state, who, object, folderId);
+        if (!placementOnly && stored.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
+        const row = (await db.query<ReportRow>(change.text, change.values)).rows[0];
+        if (!row) throw new Error('reports: the update of a locked row answered none');
+        if (!placementOnly || !moved) await writeRecord(db, { actor, action: 'report.update', objectId: id });
+        if (moved) await recordMove(db, actor, state, object, folderId);
+        return shownReport(state, who, row);
       });
       if (report) res.json(report);
       else res.status(404).json({ error: 'Not found' });
@@ -175,14 +208,17 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
   );
 
   // A report that does not exist is also answered 204: the result, no such report, is the same (and nothing is recorded).
+  // Its grants go with it, by the foreign key.
   app.delete(
     PATHS.report,
-    wrap(async (req, res) => {
+    contentRoute('DELETE', PATHS.report, onRefused, async (req, res, who, needs) => {
       const id = parseId(req.params.id);
       const actor = actorOf(res);
       await inTransaction(pool, async (db) => {
-        const found = await db.query(REPORT_SQL.lock, [id]);
-        if ((found.rowCount ?? 0) === 0) return;
+        const stored = (await db.query<ReportRow>(REPORT_SQL.lock, [id])).rows[0];
+        if (!stored) return;
+        const state = await loadContent(db, [reportObject(stored)]);
+        state.require(who, reportObject(stored), needs);
         const items = await db.query(REPORT_SQL.deleteItems, [id]);
         await db.query(REPORT_SQL.delete, [id]);
         await writeRecord(db, {

@@ -3,8 +3,11 @@
 // themselves run on Postgres in scripts/test-migrations.sh and tests/api/folders.test.mjs. Every value is made up.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUDIT_SQL } from '../src/audit.js';
+import { ACCESS_SQL } from '../src/contentAccess.js';
+import { SNAPSHOT } from '../src/db.js';
 import {
   FOLDER_SQL,
+  folderForest,
   folderTree,
   isNotEmpty,
   MAX_FOLDER_NAME,
@@ -60,6 +63,14 @@ describe('the tree', () => {
   });
 });
 
+describe('the forest of the folders a person may view', () => {
+  it('brings a folder whose parent is left out to the top level, with its own children, in the order of the rows', () => {
+    const rows = [row(5, 9, 'a'), row(3, 5, 'b'), row(7, 9, 'c'), row(4, null, 'd')];
+    expect(ids(folderForest(rows))).toEqual([5, [3], 7, 4]);
+    expect(folderForest(rows)[0]?.parent_id).toBe(9);
+  });
+});
+
 describe('isNotEmpty', () => {
   it('is only a foreign-key violation of one of the three references to a folder', () => {
     for (const c of ['folders_parent_id_fkey', 'reports_folder_id_fkey', 'dashboards_folder_id_fkey']) {
@@ -82,48 +93,74 @@ describe('through the app', () => {
     app.reset();
     place = { own_branch: false, levels: 1 };
     found = true;
+    // Folder 7 to file things in, beside 41; 41 is in 9 when a test moves it to Home. All open to everyone.
+    app.world.folder(7).folder(9).grant('folder', 7, 'everyone', 'full').grant('folder', 9, 'everyone', 'full');
     app.answer = (text, values) => {
-      if (text === FOLDER_SQL.lock) return {};
       if (text === FOLDER_SQL.check) return { rows: [place] };
-      if (text === FOLDER_SQL.insert) return { rows: [row(41, values?.[1] as number | null, values?.[0] as string)] };
-      return { rows: found ? [row(41, null)] : [] };
+      if (text === FOLDER_SQL.one && !found) return { rows: [] };
+      return app.world.answer(text, values) ?? { rows: [] };
     };
   });
-  const record = () => app.values(AUDIT_SQL.insert);
-  const RECORDED = [AUDIT_SQL.insert, 'COMMIT'];
+  const LOAD = [ACCESS_SQL.folders, ACCESS_SQL.grants];
+  const HELD = [FOLDER_SQL.lock, FOLDER_SQL.one, ...LOAD];
+  const OPEN = '{"principal_type":"everyone","principal":null,"level":"full","previous_level":null}';
 
   it('GET answers the tree to a viewer, HEAD the same without a body', async () => {
-    app.answer = () => ({ rows: [row(2, 1), row(1, null)] });
+    app.world.folders = [row(2, 1), row(1, null)];
+    app.world.grants = [];
+    app.world.grant('folder', 1, 'everyone', 'full');
     const s = await app.session('viewer');
     const a = await app.send(s, 'GET', '/api/folders');
-    expect([a.status, a.body]).toEqual([200, [{ ...row(1, null), children: [{ ...row(2, 1), children: [] }] }]]);
+    const open = { access: 'view', everyone_access: 'full' };
+    expect([a.status, a.body]).toEqual([
+      200,
+      [{ ...row(1, null), ...open, children: [{ ...row(2, 1), ...open, children: [] }] }],
+    ]);
     const head = await app.send(s, 'HEAD', '/api/folders');
     expect([head.status, head.body]).toEqual([200, undefined]);
-    expect(app.texts()).toEqual([FOLDER_SQL.list, FOLDER_SQL.list]);
+    const read = [SNAPSHOT, FOLDER_SQL.list, ACCESS_SQL.grants, 'COMMIT'];
+    expect(app.texts()).toEqual([...read, ...read]);
     expect(FOLDER_SQL.list).toMatch(/ORDER BY lower\(name\), name, id$/);
   });
 
   it('GET answers 500, not a part of the tree, when a folder cannot be reached', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    app.answer = () => ({ rows: [row(1, null), row(2, 3), row(3, 2)] });
+    app.world.folders = [row(1, null), row(2, 3), row(3, 2)];
     const a = await app.send(await app.session('viewer'), 'GET', '/api/folders');
     expect([a.status, a.body]).toEqual([500, { error: 'Internal error' }]);
     logged.mockRestore();
   });
 
-  it('a create at the root: the lock first, then the insert with the person as creator, and its record', async () => {
+  it('a create at the root: the lock first, then the insert with the person as creator, and full for everyone', async () => {
     const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', { name: '  Team  ' });
     expect([a.status, (a.body as FolderRow).name]).toEqual([201, 'Team']);
-    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, FOLDER_SQL.insert, ...RECORDED]);
+    expect(a.body).toMatchObject({ access: 'full', everyone_access: 'full' });
+    expect(app.texts()).toEqual([
+      'BEGIN',
+      FOLDER_SQL.lock,
+      FOLDER_SQL.insert,
+      AUDIT_SQL.insert,
+      ACCESS_SQL.setGrant,
+      AUDIT_SQL.insert,
+      'COMMIT',
+    ]);
     expect(app.values(FOLDER_SQL.insert)).toEqual(['Team', null, 'made-up-sub-explorer']);
-    expect(record()).toEqual(['made-up-sub-explorer', 'made-up-explorer', 'folder.create', 'ok', 'folder', '41', '{}']);
+    expect(app.values(ACCESS_SQL.setGrant)).toEqual([41, null, null, 'everyone', '', 'full', 'made-up-sub-explorer']);
+    expect(app.values(AUDIT_SQL.insert)?.slice(0, 2)).toEqual(['made-up-sub-explorer', 'made-up-explorer']);
+    expect(app.records()).toEqual([
+      ['folder.create', 'ok', 'folder', '41', '{}'],
+      ['folder.grant', 'ok', 'folder', '41', OPEN],
+    ]);
   });
 
-  it('a create in a folder is checked after the lock, before the insert', async () => {
+  it('a create in a folder is checked after the lock, before the insert, and gets no grant: it inherits', async () => {
     const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', { name: 'x', parent_id: 7 });
     expect(a.status).toBe(201);
-    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, FOLDER_SQL.check, FOLDER_SQL.insert, ...RECORDED]);
+    expect(a.body).toMatchObject({ access: 'full', everyone_access: 'full' });
+    const rest = [FOLDER_SQL.check, FOLDER_SQL.insert, AUDIT_SQL.insert, 'COMMIT'];
+    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, ...LOAD, ...rest]);
     expect(app.values(FOLDER_SQL.check)).toEqual([null, 7]);
+    expect(app.records()).toEqual([['folder.create', 'ok', 'folder', '41', '{}']]);
   });
 
   it('under "view as" the real admin is the creator and the person of the record', async () => {
@@ -131,27 +168,42 @@ describe('through the app', () => {
     const a = await app.send(await app.session('admin', context), 'POST', '/api/folders', { name: 'x' });
     expect(a.status).toBe(201);
     expect(app.values(FOLDER_SQL.insert)?.[2]).toBe('made-up-sub-admin');
-    expect(record()?.slice(0, 2)).toEqual(['made-up-sub-admin', 'made-up-admin']);
+    expect(app.values(AUDIT_SQL.insert)?.slice(0, 2)).toEqual(['made-up-sub-admin', 'made-up-admin']);
   });
 
-  // The body, then what the update is given: name, whether a place is named, the place.
+  // The body, then what the update is given (name, whether a place is named, the place), whether the place is checked, and
+  // the records. Folder 41 is at Home, so parent_id null is no move.
+  const updated = ['folder.update', 'ok', 'folder', '41', '{}'];
+  const moved = ['folder.move', 'ok', 'folder', '41', '{"from_folder_id":null,"to_folder_id":7}'];
   it.each([
-    [{ name: ' New ' }, ['New', false, null], false],
-    [{ parent_id: 7 }, [null, true, 7], true],
-    [{ parent_id: null }, [null, true, null], false],
-    [{ name: 'New', parent_id: 7 }, ['New', true, 7], true],
+    [{ name: ' New ' }, ['New', false, null], false, [updated]],
+    [{ parent_id: 7 }, [null, true, 7], true, [moved]],
+    [{ parent_id: null }, [null, true, null], false, [updated]],
+    [{ name: 'New', parent_id: 7 }, ['New', true, 7], true, [updated, moved]],
   ])(
-    'a change by %j: the lock, the check only for a new parent, one update, one record',
-    async (body, values, checked) => {
+    'a change by %j: the lock, the row, the access, the check only for a move, one update, its records',
+    async (body, values, checked, records) => {
       const a = await app.send(await app.session('explorer'), 'PUT', '/api/folders/41', body);
       expect(a.status).toBe(200);
       const middle = checked ? [FOLDER_SQL.check, FOLDER_SQL.update] : [FOLDER_SQL.update];
-      expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, ...middle, ...RECORDED]);
+      expect(app.texts()).toEqual(['BEGIN', ...HELD, ...middle, ...records.map(() => AUDIT_SQL.insert), 'COMMIT']);
       if (checked) expect(app.values(FOLDER_SQL.check)).toEqual([41, 7]);
       expect(app.values(FOLDER_SQL.update)).toEqual([41, ...values]);
-      expect(record()?.slice(2)).toEqual(['folder.update', 'ok', 'folder', '41', '{}']);
+      expect(app.records()).toEqual(records);
     },
   );
+
+  it('a move to Home gives the folder the grant it inherited, with its record', async () => {
+    app.world.grants = app.world.grants.filter((g) => g.folder_id !== 41);
+    const folder = app.world.folders.find((f) => f.id === 41);
+    if (folder) folder.parent_id = 9;
+    const a = await app.send(await app.session('explorer'), 'PUT', '/api/folders/41', { parent_id: null });
+    expect([a.status, a.body]).toMatchObject([200, { parent_id: null, access: 'full', everyone_access: 'full' }]);
+    expect(app.records()).toEqual([
+      ['folder.move', 'ok', 'folder', '41', '{"from_folder_id":9,"to_folder_id":null}'],
+      ['folder.grant', 'ok', 'folder', '41', OPEN],
+    ]);
+  });
 
   it('the update keeps the creator and what the body leaves out, and moves updated_at', () => {
     expect(FOLDER_SQL.update).not.toContain('owner_sub');
@@ -168,7 +220,7 @@ describe('through the app', () => {
     place = answer;
     const a = await app.send(await app.session('explorer'), 'PUT', '/api/folders/41', { name: 'x', parent_id: 7 });
     expect([a.status, a.body]).toEqual([409, { error }]);
-    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, FOLDER_SQL.check, 'ROLLBACK']);
+    expect(app.texts()).toEqual(['BEGIN', ...HELD, FOLDER_SQL.check, 'ROLLBACK']);
   });
 
   it('level 10 is accepted, on a create and a move; a create on level 11 is 409', async () => {
@@ -176,11 +228,12 @@ describe('through the app', () => {
     place = { own_branch: false, levels: 10 };
     expect((await app.send(s, 'POST', '/api/folders', { name: 'x', parent_id: 7 })).status).toBe(201);
     expect((await app.send(s, 'PUT', '/api/folders/41', { parent_id: 7 })).status).toBe(200);
+    expect(app.texts().filter((t) => t === FOLDER_SQL.check)).toHaveLength(2);
     app.seen = [];
     place = { own_branch: false, levels: 11 };
     const a = await app.send(s, 'POST', '/api/folders', { name: 'x', parent_id: 7 });
     expect([a.status, a.body]).toEqual([409, { error: 'Folders can be at most 10 levels deep' }]);
-    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, FOLDER_SQL.check, 'ROLLBACK']);
+    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.lock, ...LOAD, FOLDER_SQL.check, 'ROLLBACK']);
   });
 
   it('a missing folder: PUT 404, DELETE 204, no record; a missing parent: 404, rolled back', async () => {
@@ -189,42 +242,43 @@ describe('through the app', () => {
     expect((await app.send(s, 'PUT', '/api/folders/41', { name: 'x' })).status).toBe(404);
     expect((await app.send(s, 'DELETE', '/api/folders/41')).status).toBe(204);
     expect(app.texts()).not.toContain(AUDIT_SQL.insert);
-    app.answer = (text) =>
-      [FOLDER_SQL.insert, FOLDER_SQL.update].some((t) => t === text)
-        ? foreignKey('folders_parent_id_fkey')
-        : { rows: [place] };
+    found = true;
     for (const [method, path] of [
       ['POST', '/api/folders'],
       ['PUT', '/api/folders/41'],
     ] as const) {
-      const a = await app.send(s, method, path, { name: 'x', parent_id: 7 });
+      const a = await app.send(s, method, path, { name: 'x', parent_id: 77 });
       expect([a.status, a.body, app.texts().at(-1)]).toEqual([404, { error: 'Referenced item not found' }, 'ROLLBACK']);
     }
     expect(app.texts()).not.toContain(AUDIT_SQL.insert);
   });
 
-  it('a delete is one statement and its record', async () => {
+  it('a delete: the lock, the row, the access, one statement and its record', async () => {
     expect((await app.send(await app.session('explorer'), 'DELETE', '/api/folders/41')).status).toBe(204);
-    expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.delete, ...RECORDED]);
-    expect(record()?.slice(2)).toEqual(['folder.delete', 'ok', 'folder', '41', '{}']);
+    expect(app.texts()).toEqual(['BEGIN', ...HELD, FOLDER_SQL.delete, AUDIT_SQL.insert, 'COMMIT']);
+    expect(app.records()).toEqual([['folder.delete', 'ok', 'folder', '41', '{}']]);
   });
 
+  const failDelete = (error: Error): void => {
+    app.answer = (text, values) => (text === FOLDER_SQL.delete ? error : (app.world.answer(text, values) ?? {}));
+  };
   it.each(['folders_parent_id_fkey', 'reports_folder_id_fkey', 'dashboards_folder_id_fkey'])(
     'a delete refused by %s is 409 and writes no record',
     async (constraint) => {
-      app.answer = () => foreignKey(constraint);
+      failDelete(foreignKey(constraint));
       const a = await app.send(await app.session('explorer'), 'DELETE', '/api/folders/41');
       expect([a.status, a.body]).toEqual([409, { error: NOT_EMPTY }]);
-      expect(app.texts()).toEqual(['BEGIN', FOLDER_SQL.delete, 'ROLLBACK']);
+      expect(NOT_EMPTY).toBe('Folder is not empty (it may hold items you cannot see)');
+      expect(app.texts()).toEqual(['BEGIN', ...HELD, FOLDER_SQL.delete, 'ROLLBACK']);
     },
   );
 
   it('a delete refused by another reference stays 404 (errorAnswer), and another error 500', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const s = await app.session('explorer');
-    app.answer = () => foreignKey('made_up_fkey');
+    failDelete(foreignKey('made_up_fkey'));
     expect((await app.send(s, 'DELETE', '/api/folders/41')).status).toBe(404);
-    app.answer = () => Object.assign(new Error('made-up'), { code: '55P03' });
+    failDelete(Object.assign(new Error('made-up'), { code: '55P03' }));
     expect((await app.send(s, 'DELETE', '/api/folders/41')).status).toBe(500);
     logged.mockRestore();
   });
@@ -248,8 +302,11 @@ describe('through the app', () => {
     [{ name: 'x', parent_id: 0 }, 'parent_id must be null or a positive integer'],
     [{ name: 'x', parent_id: 1.5 }, 'parent_id must be null or a positive integer'],
     [{ name: 'x', parent_id: 2147483648 }, 'parent_id must be null or a positive integer'],
-    [{ name: 'x', owner_sub: 'made-up' }, 'only name and parent_id can be given'],
-    [{ name: 'x', id: 5 }, 'only name and parent_id can be given'],
+    [{ name: 'x', owner_sub: 'made-up' }, 'only name, parent_id and everyone can be given'],
+    [{ name: 'x', id: 5 }, 'only name, parent_id and everyone can be given'],
+    [{ name: 'x', everyone: 'view' }, 'everyone must be full'],
+    [{ name: 'x', everyone: null }, 'everyone must be full'],
+    [{ name: 'x', parent_id: 7, everyone: 'full' }, 'everyone cannot be given for a folder inside another'],
   ])('a create with %j is 400 and asks the database nothing', async (body, error) => {
     const a = await app.send(await app.session('explorer'), 'POST', '/api/folders', body);
     expect([a.status, a.body]).toEqual([400, { error }]);
@@ -268,7 +325,8 @@ describe('through the app', () => {
       expect((await app.send(s, 'DELETE', `/api/folders/${id}`)).status, id).toBe(400);
     }
     expect(app.seen).toEqual([]);
-    expect((await app.send(s, 'PUT', '/api/folders/2147483647', { name: 'x' })).status).toBe(200);
+    expect((await app.send(s, 'PUT', '/api/folders/2147483647', { name: 'x' })).status).toBe(404);
+    expect(await bad('41', { name: 'x', everyone: 'full' })).toEqual({ error: 'only name and parent_id can be given' });
   });
 
   it('a name of 200 characters is accepted, counted in code points', async () => {
@@ -282,7 +340,6 @@ describe('through the app', () => {
     const context: ViewAsContext = { role: 'viewer', groups: [], country: null };
     for (const s of [await app.session('viewer'), await app.session('admin', context)]) {
       app.reset();
-      app.answer = () => ({ rows: [] });
       expect((await app.send(s, 'GET', '/api/folders')).status).toBe(200);
       app.seen = [];
       for (const [method, path] of [

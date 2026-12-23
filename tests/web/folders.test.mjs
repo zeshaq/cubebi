@@ -37,6 +37,14 @@ test('Home lists what is in no folder, a folder what is in it and not what is de
   assert.deepEqual(inFolder(rows, 3), []);
 });
 
+test('Home also lists what is in a folder that the tree leaves out, once there is a tree; no folder lists it', () => {
+  const rows = [{ id: 10, folder_id: null }, { id: 11, folder_id: 1 }, { id: 12, folder_id: 3 }, { id: 13, folder_id: 99 }];
+  assert.deepEqual(inFolder(rows, null, tree).map((r) => r.id), [10, 13]);
+  assert.deepEqual(inFolder(rows, null, []).map((r) => r.id), [10, 11, 12, 13]);
+  assert.deepEqual(inFolder(rows, null, null).map((r) => r.id), [10], 'no tree: only what is in no folder');
+  assert.deepEqual([inFolder(rows, 1, tree), inFolder(rows, 3, tree)].map((l) => l.map((r) => r.id)), [[11], [12]]);
+});
+
 test('the places of a report: Home and every folder; paths that read the same carry their id', () => {
   const list = destinations(tree, 'Home');
   assert.deepEqual(values(list), [HOME, '1', '2', '3', '4', '5', '6']);
@@ -70,8 +78,8 @@ test('a move sends the place and nothing else, and nothing at all when the thing
 });
 
 test('a create, a rename and a delete', () => {
-  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: null, name: ' New ' }), { method: 'POST', path: '/api/folders', body: { name: 'New', parent_id: null } });
-  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: 2, name: 'New' }).body, { name: 'New', parent_id: 2 });
+  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: null, name: ' New ' }), { method: 'POST', path: '/api/folders', body: { name: 'New', parent_id: null, everyone: 'full' } }, 'a folder at the top asks for open access');
+  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: 2, name: 'New' }).body, { name: 'New', parent_id: 2 }, 'one inside a folder does not');
   assert.deepEqual(requestFor({ act: 'rename', kind: 'folder', thing: tree[0], name: 'Other' }), { method: 'PUT', path: '/api/folders/1', body: { name: 'Other' } });
   assert.equal(requestFor({ act: 'rename', kind: 'folder', thing: tree[0], name: ' Sales ' }), null);
   assert.deepEqual(requestFor({ act: 'delete', kind: 'folder', thing: tree[0] }), { method: 'DELETE', path: '/api/folders/1' });
@@ -81,8 +89,9 @@ test('a create, a rename and a delete', () => {
 test("a failure: the server's own sentence for a conflict, with what to do for a folder that is not empty", () => {
   const texts = { emptyFirst: 'Empty it.', gone: 'Gone.', folderGone: 'No folder.', placeGone: 'No place.' };
   const source = readFileSync(new URL('../../platform/src/routes/folders.ts', import.meta.url), 'utf8');
-  assert.ok(source.includes("'Folder is not empty'"), "the platform's sentence");
-  assert.equal(failure('delete', { status: 409, message: 'Folder is not empty' }, texts), 'Folder is not empty. Empty it.');
+  const occupied = 'Folder is not empty (it may hold items you cannot see)';
+  assert.ok(source.includes(`'${occupied}'`), "the platform's sentence");
+  assert.equal(failure('delete', { status: 409, message: occupied }, texts), `${occupied}. Empty it.`);
   for (const act of ['create', 'move']) assert.equal(failure(act, { status: 409, message: 'Too deep' }, texts), 'Too deep');
   const missing = { status: 404, message: 'Referenced item not found' };
   assert.deepEqual([failure('move', missing, texts), failure('create', missing, texts)], ['No place.', 'No folder.']);

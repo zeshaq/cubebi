@@ -11,6 +11,17 @@ export class HttpError extends Error {
   }
 }
 
+/** The answer to a request the person's access to the object does not allow (ADR 0041): it names nothing. */
+export const CONTENT_REFUSAL = 'Not allowed for this content';
+
+/** Refused by the content permissions; src/contentAccess.ts answers it and calls the refusal hook. */
+export class ContentRefused extends HttpError {
+  constructor() {
+    super(403, CONTENT_REFUSAL);
+    this.name = 'ContentRefused';
+  }
+}
+
 export interface ErrorAnswer {
   status: number;
   body: { error: string };

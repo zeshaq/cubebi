@@ -30,6 +30,7 @@ import { VIEW_AS_HELD } from '../src/routes/viewAs.js';
 import { PUBLIC_ROUTES } from '../src/session.js';
 import { SESSION_SQL } from '../src/sessionStore.js';
 import { RecordingAudit } from './helpers/audit.js';
+import { World } from './helpers/content.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
 import { walkRouter } from './helpers/router.js';
 
@@ -262,6 +263,8 @@ describe('the gate, for each role', () => {
   let store: MemoryStore;
   let queries = 0;
   const reply = { rows: [{ id: 1 }], rowCount: 1 };
+  // Content 1 of every kind, open to everyone; the test's own requests are answered from it.
+  let world: World;
   // A test may answer some statements of a transaction otherwise (the view-as start of a session that holds a context).
   let answer: (text: string) => { rows: unknown[]; rowCount: number } | undefined = () => undefined;
   const pool = {
@@ -272,7 +275,8 @@ describe('the gate, for each role', () => {
     connect: () => {
       queries++;
       return Promise.resolve({
-        query: (text: string) => Promise.resolve(answer(text) ?? reply),
+        query: (text: string, values?: unknown[]) =>
+          Promise.resolve(answer(text) ?? world.answer(text, values) ?? reply),
         release: () => {},
         on: () => {},
         off: () => {},
@@ -329,6 +333,9 @@ describe('the gate, for each role', () => {
     queries = 0;
     audit.records = [];
     answer = () => undefined;
+    world = new World().folder(1).report(1).dashboard(1);
+    world.tiles = [{ id: 1, dashboard_id: 1, report_id: 1, position: 0, width: 1 }];
+    for (const kind of ['folder', 'report', 'dashboard'] as const) world.grant(kind, 1, 'everyone', 'full');
   });
 
   let made = 0;

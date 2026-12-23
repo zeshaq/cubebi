@@ -108,6 +108,7 @@ describe('readMigrations', () => {
     '0006_view_as.sql': 'f18b791432d0c6992b4a321d4df38b1c82f648e0e246b4e35ab1360498545d48',
     '0007_reports.sql': 'c8a4f811197dc1acc8262b035514e96b818c11551b45d2987a1ac439c8ead0fd',
     '0008_folders.sql': '28b543d63c0659cdfe10c53ade3cf38e31f3818f52abae620e4d5d087c9b84c9',
+    '0009_content_permissions.sql': '9ab16fabbc98c2115139b790b5a1cb733aa39d65e7d41ba70931743a619509c1',
   };
 
   it.each(Object.entries(APPLIED))('keeps the bytes of the applied file %s (SHA-256 pinned)', (name, sum) => {
@@ -116,7 +117,7 @@ describe('readMigrations', () => {
     expect(f?.checksum).toBe(sum);
   });
 
-  it('reads the real migrations folder: baseline, sessions, sign_out_everywhere, audit_log, session_issuer, view_as, reports and folders, in that order', () => {
+  it('reads the real migrations folder: baseline, sessions, sign_out_everywhere, audit_log, session_issuer, view_as, reports, folders and content_permissions, in that order', () => {
     expect(readMigrations(MIGRATIONS_DIR).map((m) => `${m.version}_${m.name}.sql`)).toEqual([
       '0001_baseline.sql',
       '0002_sessions.sql',
@@ -126,6 +127,7 @@ describe('readMigrations', () => {
       '0006_view_as.sql',
       '0007_reports.sql',
       '0008_folders.sql',
+      '0009_content_permissions.sql',
     ]);
   });
 

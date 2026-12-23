@@ -206,6 +206,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .tile { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 140px; }
 .tile.wide { grid-column: 1 / -1; }
 .tile-head { display: flex; align-items: center; gap: 8px; }
+.tile-head.end { justify-content: flex-end; } /* a tile whose report is not shared: no title */
 .tile-title { font-weight: 600; color: var(--ink); flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tile-title:hover { color: var(--accent); }
 /* The tile's action row (pattern 4; plan 2.0 package 3): on hover and on focus within the tile, always where the device has

@@ -1,23 +1,35 @@
 // /api/folders: the folders reports and dashboards are filed in (plan 1.6 package 2, task 1.6.2, ADR 0040). The patterns
 // are the permission table's (src/permissions.ts).
 // - The tree: each folder points to its parent, null for one at the root (Home). GET answers the whole tree, by name; the lists of
-//   reports and dashboards carry folder_id. Everyone with content.read sees every folder, and everyone with content.write
-//   may change every one: folders organise, they protect nothing (until task 1.6.3).
-// - Creating, renaming and moving take a table lock first, so that they happen one after the other. The check of a move
+//   reports and dashboards carry folder_id.
+// - What a person may do with a folder, and with everything in it, is src/contentAccess.ts's to decide (ADR 0041). GET checks the
+//   whole tree and then leaves out what the person may not view; a visible folder under a hidden one comes to the top level.
+// - Every change takes a table lock first, so that they happen one after the other: moves of reports and dashboards too, before
+//   they read their row (src/contentAccess.ts, "Locks"). The check of a move
 //   (not into its own branch, at most MAX_FOLDER_LEVELS levels) is a statement after the lock: at READ COMMITTED it sees
 //   every move committed before it, also one it had to wait for. Reads do not wait.
-// - Deleting is one statement; the foreign keys (ON DELETE RESTRICT) refuse it while anything is in the folder, also when
-//   something is filed there at the same moment. That refusal, and only it, is answered 409 here; every other foreign-key
+// - The foreign keys (ON DELETE RESTRICT) refuse to delete a folder while anything is in it, also what the person cannot see
+//   and what is filed there at the same moment. That refusal, and only it, is answered 409 here; every other foreign-key
 //   violation is a missing destination, 404 (errorAnswer).
 // Every change is written in one transaction with its audit record (src/audit.ts): a failed audit insert rolls the change
 // back and is answered 500. A change that changes nothing (a missing folder, a conflict) writes no record.
 import type { Express } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
-import { inTransaction } from '../db.js';
-import { HttpError, wrap } from '../errors.js';
-import { PATHS } from '../permissions.js';
-import { onlyKeys, parseDbId, referenceField, requireLabel, type Body } from '../validate.js';
+import {
+  contentRoute,
+  ContentState,
+  folderObject,
+  loadContent,
+  openToEveryone,
+  recordMove,
+  requireMove,
+  shownFolder,
+} from '../contentAccess.js';
+import { inSnapshot, inTransaction } from '../db.js';
+import { HttpError } from '../errors.js';
+import { PATHS, type RefusalHook } from '../permissions.js';
+import { everyoneField, onlyKeys, parseDbId, referenceField, requireLabel, type Body } from '../validate.js';
 
 /** The deepest tree: a folder at the root is level 1. */
 export const MAX_FOLDER_LEVELS = 10;
@@ -26,7 +38,7 @@ export const MAX_FOLDER_NAME = 200;
 
 export const TOO_DEEP = `Folders can be at most ${MAX_FOLDER_LEVELS} levels deep`;
 export const OWN_BRANCH = 'A folder cannot be moved into itself or a folder inside it';
-export const NOT_EMPTY = 'Folder is not empty';
+export const NOT_EMPTY = 'Folder is not empty (it may hold items you cannot see)';
 
 export interface FolderRow {
   id: number;
@@ -36,12 +48,15 @@ export interface FolderRow {
   created_at: unknown;
   updated_at: unknown;
 }
-export type FolderNode = FolderRow & { children: FolderNode[] };
+export type FolderNode<T extends FolderRow = FolderRow> = T & { children: FolderNode<T>[] };
 
 /** The statements (the unit tests answer them in a stand-in client; scripts/test-migrations.sh runs a move's on Postgres). */
 export const FOLDER_SQL = {
   list: 'SELECT * FROM folders ORDER BY lower(name), name, id',
-  /** First in every transaction that creates or changes a folder. It conflicts with itself and with a delete, not with reads. */
+  /**
+   * First in every transaction that changes a folder, or whose body names the folder of a report or dashboard. It conflicts with
+   * itself, not with reads.
+   */
   lock: 'LOCK TABLE public.folders IN SHARE ROW EXCLUSIVE MODE',
   /**
    * Whether folder $1 (null for a new one) may go into folder $2: own_branch when $2 is $1 or inside it, and levels, the depth
@@ -64,6 +79,7 @@ export const FOLDER_SQL = {
   update:
     'UPDATE folders SET name = coalesce($2::text, name), ' +
     'parent_id = CASE WHEN $3::boolean THEN $4::int ELSE parent_id END, updated_at = now() WHERE id = $1 RETURNING *',
+  one: 'SELECT * FROM folders WHERE id = $1 FOR UPDATE',
   delete: 'DELETE FROM folders WHERE id = $1 RETURNING id',
 } as const;
 
@@ -82,16 +98,26 @@ export function isNotEmpty(e: unknown): boolean {
 }
 
 /**
- * The tree of the rows, each folder with its children in the order of the rows. Throws when a row cannot be reached from the
- * root or an id comes twice: a tree with a part missing must not be shown as the whole one.
+ * The rows as nested nodes, each with its children in the order of the rows. A row whose parent is not among them is a root:
+ * after the folders a person may not view were left out, what they may view below one comes to the top level.
+ */
+export function folderForest<T extends FolderRow>(rows: readonly T[]): FolderNode<T>[] {
+  const nodes = new Map<number, FolderNode<T>>(rows.map((r) => [r.id, { ...r, children: [] }]));
+  const roots: FolderNode<T>[] = [];
+  for (const node of nodes.values()) {
+    const parent = node.parent_id === null ? undefined : nodes.get(node.parent_id);
+    (parent?.children ?? roots).push(node);
+  }
+  return roots;
+}
+
+/**
+ * The tree of all the rows. Throws when a row cannot be reached from the root, its parent is missing, or an id comes twice: a tree
+ * with a part missing must not be shown as the whole one.
  */
 export function folderTree(rows: readonly FolderRow[]): FolderNode[] {
-  const nodes = new Map<number, FolderNode>(rows.map((r) => [r.id, { ...r, children: [] }]));
-  const roots: FolderNode[] = [];
-  for (const node of nodes.values()) {
-    if (node.parent_id === null) roots.push(node);
-    else nodes.get(node.parent_id)?.children.push(node);
-  }
+  const ids = new Set(rows.map((r) => r.id));
+  const roots = folderForest(rows.filter((r) => r.parent_id === null || ids.has(r.parent_id)));
   const size = (list: FolderNode[]): number => list.reduce((n, node) => n + 1 + size(node.children), 0);
   if (size(roots) !== rows.length) throw new Error('folders: the rows are not one whole tree');
   return roots;
@@ -108,30 +134,46 @@ async function checkPlace(db: pg.PoolClient, id: number | null, parentId: number
 }
 
 const FIELDS = ['name', 'parent_id'] as const;
+const CREATE_FIELDS = [...FIELDS, 'everyone'] as const;
 
-export function registerFolders(app: Express, pool: pg.Pool): void {
+export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
   app.get(
     PATHS.folders,
-    wrap(async (_req, res) => {
-      const { rows } = await pool.query<FolderRow>(FOLDER_SQL.list);
-      res.json(folderTree(rows));
+    contentRoute('GET', PATHS.folders, onRefused, async (_req, res, who) => {
+      const tree = await inSnapshot(pool, async (db) => {
+        const { rows } = await db.query<FolderRow>(FOLDER_SQL.list);
+        folderTree(rows);
+        const state = await loadContent(db, [], rows);
+        const visible = rows.filter((f) => state.mayView(who, folderObject(f)));
+        return folderForest(visible.map((f) => shownFolder(state, who, f)));
+      });
+      res.json(tree);
     }),
   );
 
+  // A folder at the top level is open to everyone; one inside another inherits, and "everyone" beside a parent_id is refused, so
+  // that a folder made inside a private one is never opened by accident.
   app.post(
     PATHS.folders,
-    wrap(async (req, res) => {
+    contentRoute('POST', PATHS.folders, onRefused, async (req, res, who) => {
       const body = req.body as Body;
-      onlyKeys(body, FIELDS);
+      onlyKeys(body, CREATE_FIELDS);
       const name = requireLabel(body, 'name', MAX_FOLDER_NAME);
       const parentId = referenceField(body, 'parent_id') ?? null;
+      const everyone = everyoneField(body);
+      if (everyone !== undefined && parentId !== null)
+        throw new HttpError(400, 'everyone cannot be given for a folder inside another');
       const actor = actorOf(res);
       const folder = await inTransaction(pool, async (db) => {
         await db.query(FOLDER_SQL.lock);
+        const state = parentId === null ? new ContentState([], []) : await loadContent(db, []);
+        state.requireDestination(who, parentId);
         await checkPlace(db, null, parentId);
-        const { rows } = await db.query<FolderRow>(FOLDER_SQL.insert, [name, parentId, actor.sub]);
-        await writeRecord(db, { actor, action: 'folder.create', objectId: rows[0]?.id });
-        return rows[0];
+        const row = (await db.query<FolderRow>(FOLDER_SQL.insert, [name, parentId, actor.sub])).rows[0];
+        if (!row) throw new Error('folders: the insert answered no row');
+        await writeRecord(db, { actor, action: 'folder.create', objectId: row.id });
+        if (parentId === null) await openToEveryone(db, actor, state, folderObject(row));
+        return shownFolder(state, who, row);
       });
       res.status(201).json(folder);
     }),
@@ -139,7 +181,7 @@ export function registerFolders(app: Express, pool: pg.Pool): void {
 
   app.put(
     PATHS.folder,
-    wrap(async (req, res) => {
+    contentRoute('PUT', PATHS.folder, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       onlyKeys(body, FIELDS);
       const name = body.name === undefined ? null : requireLabel(body, 'name', MAX_FOLDER_NAME);
@@ -149,11 +191,22 @@ export function registerFolders(app: Express, pool: pg.Pool): void {
       const actor = actorOf(res);
       const folder = await inTransaction(pool, async (db) => {
         await db.query(FOLDER_SQL.lock);
-        if (parentId !== undefined) await checkPlace(db, id, parentId);
+        const stored = (await db.query<FolderRow>(FOLDER_SQL.one, [id])).rows[0];
+        if (!stored) return undefined;
+        const object = folderObject(stored);
+        const state = await loadContent(db, []);
+        state.require(who, object, needs);
+        const moved = parentId !== undefined && parentId !== stored.parent_id;
+        if (moved) {
+          requireMove(state, who, object, parentId);
+          await checkPlace(db, id, parentId);
+        }
         const values = [id, name, parentId !== undefined, parentId ?? null];
-        const { rows } = await db.query<FolderRow>(FOLDER_SQL.update, values);
-        if (rows[0]) await writeRecord(db, { actor, action: 'folder.update', objectId: rows[0].id });
-        return rows[0];
+        const row = (await db.query<FolderRow>(FOLDER_SQL.update, values)).rows[0];
+        if (!row) throw new Error('folders: the update of a locked row answered none');
+        if (name !== null || !moved) await writeRecord(db, { actor, action: 'folder.update', objectId: id });
+        if (moved) await recordMove(db, actor, state, object, parentId);
+        return shownFolder(state, who, row);
       });
       if (folder) res.json(folder);
       else res.status(404).json({ error: 'Not found' });
@@ -163,18 +216,21 @@ export function registerFolders(app: Express, pool: pg.Pool): void {
   // A folder that does not exist is also answered 204, as for the content: the result, no such folder, is the same.
   app.delete(
     PATHS.folder,
-    wrap(async (req, res) => {
+    contentRoute('DELETE', PATHS.folder, onRefused, async (req, res, who, needs) => {
       const id = parseDbId(req.params.id);
       const actor = actorOf(res);
       await inTransaction(pool, async (db) => {
-        let deleted: FolderRow | undefined;
+        await db.query(FOLDER_SQL.lock);
+        const stored = (await db.query<FolderRow>(FOLDER_SQL.one, [id])).rows[0];
+        if (!stored) return;
+        (await loadContent(db, [])).require(who, folderObject(stored), needs);
         try {
-          deleted = (await db.query<FolderRow>(FOLDER_SQL.delete, [id])).rows[0];
+          await db.query(FOLDER_SQL.delete, [id]);
         } catch (e) {
           if (isNotEmpty(e)) throw new HttpError(409, NOT_EMPTY);
           throw e;
         }
-        if (deleted) await writeRecord(db, { actor, action: 'folder.delete', objectId: deleted.id });
+        await writeRecord(db, { actor, action: 'folder.delete', objectId: id });
       });
       res.status(204).end();
     }),

@@ -59,6 +59,55 @@ export default async function dashboard(t) {
     t.equal([drawn.overlaps, drawn.legend.filter(([, fill]) => fill !== drawn.ink)], [[], []], `the labels that overlap, and the names of the legend in another colour than ${drawn.ink}`);
   });
 
+  // Both answers are planted in the page: while all content is open to everyone, the server sends neither.
+  await t.check('a report that is not shared: its place says so, and names and asks nothing; a dashboard that is not shared', async () => {
+    for (const [user, edits] of [['demo-viewer', false], ['demo-explorer', true]]) {
+      const page = await t.page(user);
+      await page.goto('#/dashboards');
+      await page.eval((name) => {
+        const real = window.fetch;
+        window.fetch = async (url, init) => {
+          const answer = await real(url, init);
+          if (!/^\/api\/dashboards\/\d+$/.test(url) || (init?.method || 'GET') !== 'GET') return answer;
+          const body = JSON.parse(await answer.text());
+          for (const item of body.items) if (item.report.name === name) item.report = null;
+          return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+      }, 'Revenue by channel');
+      await page.click('.link-card', `${DEMO} Demo dashboard on the seeded retail data. 7 tiles`);
+      await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the dashboard', { args: [DEMO] });
+      await page.settled();
+      t.equal([await page.count('.tile'), await page.texts('[data-unshared]'), await page.count('[data-unshared] a, [data-unshared] button')], [7, ['This report has not been shared with you.'], 0], 'the tiles, and what stands in the place of the report');
+      t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name).filter((n) => n !== 'Revenue by channel'), 'the reports that are named');
+      await fits(t, page);
+      await t.shot(page, `unshared-${user}`);
+      if (!edits) continue;
+      await page.click('.page-actions button', 'Edit');
+      await page.settled();
+      await page.click('[data-unshared] button', 'Settings: a report not shared with you');
+      await page.waitFor(() => document.querySelector('.side-panel'), 'the panel');
+      t.equal([await page.text('.side-panel h2'), await page.active()], ['Settings: a report not shared with you', 'Close panel'], 'the panel of that tile');
+      await fits(t, page);
+      await t.shot(page, 'unshared-edit');
+    }
+    const page = await t.page('demo-viewer');
+    for (const [from, card, path, crumb] of [['#/dashboards', '.link-card', 'dashboards', 'Dashboards'], ['#/reports', '.list-main', 'reports', 'Reports']]) {
+      await page.goto(from);
+      await page.eval((p) => {
+        const real = window.fetch;
+        window.fetch = (url, init) => (new RegExp(`^/api/${p}/\\d+$`).test(url)
+          ? Promise.resolve(new Response(JSON.stringify({ error: 'Not allowed for this content' }), { status: 403, headers: { 'Content-Type': 'application/json' } }))
+          : real(url, init));
+      }, path);
+      await page.click(card);
+      await page.waitFor(() => document.querySelector('.empty-state'), 'the refusal');
+      await page.settled();
+      t.equal([await page.text('.empty-state'), await page.count('.error-state'), await page.count('.no-access'), await page.texts('.breadcrumb a')], ['This has not been shared with you.', 0, 0, [crumb]], `what a page of ${path} says without access`);
+      await fits(t, page);
+      await t.shot(page, `refused-${path}`);
+    }
+  });
+
   await t.check('a Viewer: another date range marks the view, and "Reset to saved" takes the mark away', async () => {
     const page = await t.page('demo-viewer');
     await openDemo(page);

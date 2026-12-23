@@ -3,6 +3,17 @@ import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs'
 
 const DEMO = 'Sales overview Demo dashboard on the seeded retail data. 7 tiles';
 
+/** Keeps the path and the body of each create that the page itself sends from now on, until the page is loaded again. */
+const watchCreates = (page) => page.eval(() => {
+  const real = window.fetch;
+  window.cubebiUiCreates = [];
+  window.fetch = (url, init) => {
+    if (init?.method === 'POST' && String(url).startsWith('/api/')) window.cubebiUiCreates.push([url, JSON.parse(init.body)]);
+    return real(url, init);
+  };
+});
+const creates = (page) => page.eval(() => window.cubebiUiCreates);
+
 export default async function dashboards(t) {
   await t.check('an Explorer: the Tab order, the theme and the width', async () => {
     const page = await t.page('demo-explorer');
@@ -28,6 +39,23 @@ export default async function dashboards(t) {
     await page.settled();
     t.equal([await page.hash(), await page.count('.link-card')], ['#/dashboards', before], 'the address and the number of dashboards');
     t.equal(page.requests.filter((r) => r.method === 'POST').length, 0, 'the number of requests that create');
+  });
+
+  await t.check('a new dashboard is asked to be open to everyone', async () => {
+    const page = await t.page('demo-explorer');
+    const name = t.name('open');
+    await page.goto('#/dashboards');
+    await watchCreates(page);
+    await page.fill('form input', name);
+    await page.click('form button', 'Create');
+    await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
+    await page.settled();
+    const sent = await creates(page);
+    const gone = await page.eval(async () => {
+      const me = JSON.parse(await (await fetch('/api/me')).text());
+      return (await fetch(`/api/dashboards/${window.location.hash.split('/')[2]}`, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrfToken } })).status;
+    });
+    t.equal([sent, gone], [[['/api/dashboards', { name, everyone: 'full' }]], 204], 'the create sent, and the answer to the removal');
   });
 
   await t.check('a Viewer: the list without the form', async () => {

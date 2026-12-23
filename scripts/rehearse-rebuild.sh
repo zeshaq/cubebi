@@ -576,6 +576,7 @@ refuse web/client/src/components/viewAs.js
 refuse web/client/src/components/reportQuery.js
 refuse web/client/src/ui/ViewAsPanel.jsx
 refuse web/client/src/ui/ViewAsBanner.jsx
+refuse web/client/src/components/sharing/*
 refuse docs/runbooks/*
 refuse docs/guide/workflow.md
 refuse docs/design/operating-model.md
@@ -995,7 +996,10 @@ PY
 }
 
 # content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of reports, dashboards,
-# dashboard_items and folders, every column. Before migration 0008 (plan 1.6 package 2) nothing was in a folder: reports
+# dashboard_items and folders, every column, and the grants of content_grants as object, principal and level (no ids of
+# their own and no times: ADR 0041). Before migration 0009 (plan 1.6 package 3) there were no grants and no dashboard had an
+# owner: dashboards are then read with owner_sub null, and the grants as 0009 writes them, everyone full on each
+# top-level folder and on each report and dashboard in no folder. Before 0008 (plan 1.6 package 2) nothing was in a folder: reports
 # and dashboards are then read with folder_id null, as 0008 leaves them, and the list of folders as empty. Before 0007 (plan 1.6 package 1) the reports were the table
 # charts: its rows are then read as 0007 leaves them (query_kind 'json', owner_sub null, version 1, and a tile's chart_id
 # named report_id), so the hashes from before and after an upgrade across them are equal only when it kept every row and
@@ -1003,22 +1007,32 @@ PY
 # ADR 0038). Only the hash is printed; exit 2 if the content is empty.
 content_hash() {
   local out n reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
+  local rows roots="select 'folder' as kind, id from folders where parent_id is null union all"
+  local kind="case when folder_id is not null then 'folder' when report_id is not null then 'report' else 'dashboard' end as kind, coalesce(folder_id, report_id, dashboard_id) as id"
+  rows="select $kind, principal_type, principal, level from content_grants"
   out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
-    -c "select (to_regclass('public.reports') is null) || ' ' || (to_regclass('public.folders') is null)" 2>/dev/null)" || return 1
-  if [ "$out" = "true true" ]; then
+    -c "select (to_regclass('public.reports') is null) || ' ' || (to_regclass('public.folders') is null) || ' ' || (to_regclass('public.content_grants') is null)" 2>/dev/null)" || return 1
+  if [ "$out" = "true true true" ]; then
     reports="(select c.*, 'json'::text as query_kind, null::text as owner_sub, 1 as version from charts c)"
     items="(select id, dashboard_id, chart_id as report_id, position, width from dashboard_items)"
   fi
   case "$out" in
-    *" true")
+    *" true true")
       reports="(select r.*, null::int as folder_id from $reports r)"
-      dashboards="(select d.*, null::int as folder_id from dashboards d)"; folders="select '[]'" ;;
+      dashboards="(select d.*, null::int as folder_id from dashboards d)"; folders="select '[]'"; roots="" ;;
+  esac
+  case "$out" in
+    *" true")
+      dashboards="(select d.*, null::text as owner_sub from $dashboards d)"
+      rows="select o.*, 'everyone' as principal_type, '' as principal, 'full' as level from ($roots
+        select 'report' as kind, id from $reports r where folder_id is null union all select 'dashboard' as kind, id from $dashboards d where folder_id is null) o" ;;
   esac
   out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
     -c "select (select count(*) from $reports t) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" 2>/dev/null)" || return 1
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" \
+    -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from ($rows) g" 2>/dev/null)" || return 1
   n="${out%%$'\n'*}"
   { [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; } || return 2
   printf '%s' "${out#*$'\n'}" | sha256sum | cut -c1-64
@@ -1380,7 +1394,7 @@ FORMS
   # Every path here is one the table refuses (one for each row with no wildcard, at least one for each with), or one of no row.
   local refused=(.gitattributes .gitignore web/client/src/api.js web/client/src/AuthViews.jsx web/client/src/App.jsx
     web/client/src/main.jsx web/client/src/ui/Shell.jsx web/client/src/ui/NoAccess.jsx web/client/src/components/viewAs.js
-    web/client/src/components/reportQuery.js web/client/src/ui/ViewAsPanel.jsx web/client/src/ui/ViewAsBanner.jsx docs/runbooks/r.md
+    web/client/src/components/reportQuery.js web/client/src/ui/ViewAsPanel.jsx web/client/src/ui/ViewAsBanner.jsx web/client/src/components/sharing/contentAccess.js docs/runbooks/r.md
     docs/guide/workflow.md docs/design/operating-model.md docs/reference/versions.md docs/.vitepress/config.mts
     docs/.vitepress/theme/note.md docs/package.json docs/package-lock.json docs/roadmap/Tree.vue web/package.json
     web/package-lock.json web/client/index.html web/client/vite.config.js tests/ui/driver.mjs tests/api/a.test.mjs

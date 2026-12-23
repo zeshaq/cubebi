@@ -35,16 +35,23 @@ import { newToken, sessionIdHash } from '../src/cookies.js';
 import type { Oidc } from '../src/oidc.js';
 import { CUBE_PERMISSIONS, DECIDED_IN_PROXY, ROUTE_TABLE } from '../src/permissions.js';
 import { DASHBOARD_SQL } from '../src/routes/dashboards.js';
+import { FOLDER_SQL } from '../src/routes/folders.js';
 import { REPORT_SQL } from '../src/routes/reports.js';
 import { Sealer } from '../src/seal.js';
 import type { SessionRow } from '../src/sessionStore.js';
 import { failingPool, RecordingAudit } from './helpers/audit.js';
+import { World } from './helpers/content.js';
 import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const ACTOR = { sub: 'made-up-sub', name: 'made-up-user' };
 const MIGRATION = new URL('../migrations/0004_audit_log.sql', import.meta.url);
-/** The migration whose two checks are the table's today (plan 1.6 package 2 replaced 0007's). */
-const ACTIONS_MIGRATION = new URL('../migrations/0008_folders.sql', import.meta.url);
+/** The migration whose action check is the table's today (plan 1.6 package 3 replaced 0008's). */
+const ACTIONS_MIGRATION = new URL('../migrations/0009_content_permissions.sql', import.meta.url);
+/** The one whose object type check is. */
+const TYPES_MIGRATION = new URL('../migrations/0008_folders.sql', import.meta.url);
+/** A valid detail of a move, and of a grant. */
+const MOVED = { from_folder_id: null, to_folder_id: 4 };
+const GRANTED = { principal_type: 'group', principal: 'made-up group', level: 'full', previous_level: null };
 
 /** A valid input for each action. */
 const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
@@ -59,12 +66,18 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'report.create': { actor: ACTOR, action: 'report.create', objectId: 7 },
   'report.update': { actor: ACTOR, action: 'report.update', objectId: 7 },
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
+  'report.move': { actor: ACTOR, action: 'report.move', objectId: 7, detail: MOVED },
+  'report.grant': { actor: ACTOR, action: 'report.grant', objectId: 7, detail: GRANTED },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
   'folder.update': { actor: ACTOR, action: 'folder.update', objectId: 5 },
   'folder.delete': { actor: ACTOR, action: 'folder.delete', objectId: 5 },
+  'folder.move': { actor: ACTOR, action: 'folder.move', objectId: 5, detail: MOVED },
+  'folder.grant': { actor: ACTOR, action: 'folder.grant', objectId: 5, detail: GRANTED },
   'dashboard.create': { actor: ACTOR, action: 'dashboard.create', objectId: 3 },
   'dashboard.update': { actor: ACTOR, action: 'dashboard.update', objectId: 3 },
   'dashboard.delete': { actor: ACTOR, action: 'dashboard.delete', objectId: 3, detail: { cascaded_items: 2 } },
+  'dashboard.move': { actor: ACTOR, action: 'dashboard.move', objectId: 3, detail: MOVED },
+  'dashboard.grant': { actor: ACTOR, action: 'dashboard.grant', objectId: 3, detail: GRANTED },
   'dashboard.item.add': { actor: ACTOR, action: 'dashboard.item.add', objectId: 9, detail: { dashboard_id: 3 } },
   'dashboard.item.update': {
     actor: ACTOR,
@@ -99,26 +112,30 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it("the actions are exactly the CHECK of migration 0008 (which replaced 0007's), in the same order", async () => {
+  it("the actions are exactly the CHECK of migration 0009 (which replaced 0008's), in the same order", async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
-    // 0007's list is the same without the folder actions, and 0004's also without the report actions (0007) and the two
-    // view-as actions (0006): nothing went.
+    // 0008's list is the same without the moves and grants, 0007's also without the folder actions, and 0004's also
+    // without the report actions (0007) and the two view-as actions (0006): nothing went.
+    const types8 = await readFile(TYPES_MIGRATION, 'utf8');
+    const eighth = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
+    const old = AUDIT_ACTIONS.filter((a) => !/\.(move|grant)$/.test(a));
+    expect([...eighth.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(old);
     const before = await readFile(new URL('../migrations/0007_reports.sql', import.meta.url), 'utf8');
     const seventh = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(before)?.[1] ?? '';
-    expect([...seventh.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !a.startsWith('folder.')),
-    );
+    expect([...seventh.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(old.filter((a) => !a.startsWith('folder.')));
     const first = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(sql)?.[1] ?? '';
     expect([...first.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !/^(view-as|report|folder)\./.test(a)),
+      old.filter((a) => !/^(view-as|report|folder)\./.test(a)),
     );
     expect(Object.keys(ACTION_SPEC)).toEqual([...AUDIT_ACTIONS]);
     expect(sql).toContain("CHECK (outcome IN ('ok', 'refused', 'failed'))");
-    const types = /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
+    const types =
+      /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
+    expect(now).not.toContain('CONSTRAINT audit_log_object_type_check');
     expect([...types.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_OBJECT_TYPES]);
   });
 
@@ -170,12 +187,18 @@ describe('auditRecord: every action and its detail keys', () => {
       'report.create': 'ok report ',
       'report.update': 'ok report ',
       'report.delete': 'ok report cascaded_items',
+      'report.move': 'ok report from_folder_id,to_folder_id',
+      'report.grant': 'ok report principal_type,principal,level,previous_level',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',
       'folder.delete': 'ok folder ',
+      'folder.move': 'ok folder from_folder_id,to_folder_id',
+      'folder.grant': 'ok folder principal_type,principal,level,previous_level',
       'dashboard.create': 'ok dashboard ',
       'dashboard.update': 'ok dashboard ',
       'dashboard.delete': 'ok dashboard cascaded_items',
+      'dashboard.move': 'ok dashboard from_folder_id,to_folder_id',
+      'dashboard.grant': 'ok dashboard principal_type,principal,level,previous_level',
       'dashboard.item.add': 'ok dashboard_item dashboard_id',
       'dashboard.item.update': 'ok dashboard_item dashboard_id',
       'dashboard.item.remove': 'ok dashboard_item dashboard_id',
@@ -349,6 +372,42 @@ describe('auditRecord: every field against hostile input', () => {
     expect(auditRecord({ ...VALID['report.delete'], detail: { cascaded_items: 0 } }).detail).toEqual({
       cascaded_items: 0,
     });
+  });
+
+  it("a move: each folder is an id or null, never an id's text or another number", () => {
+    for (const key of ['from_folder_id', 'to_folder_id']) {
+      const move = (v: unknown): AuditInput => ({ ...VALID['report.move'], detail: { ...MOVED, [key]: v } });
+      for (const v of [null, 1, 2147483647]) expect(auditRecord(move(v)).detail[key]).toBe(v);
+      for (const v of ['4', 0, -1, 1.5, true, [4], {}, undefined])
+        expect(refusedFor(move(v))).toBe(`audit record refused: detail.${key}`);
+    }
+  });
+
+  it('a grant: the levels, the kind of principal, and a principal that fits its kind', () => {
+    const grant = (over: Record<string, unknown>): AuditInput => ({
+      ...VALID['report.grant'],
+      detail: { ...GRANTED, ...over },
+    });
+    for (const key of ['level', 'previous_level']) {
+      for (const v of ['view', 'edit', 'full', null]) expect(auditRecord(grant({ [key]: v })).detail[key]).toBe(v);
+      for (const v of ['FULL', 'none', '', 3, true, ['full'], undefined])
+        expect(refusedFor(grant({ [key]: v }))).toBe(`audit record refused: detail.${key}`);
+    }
+    for (const v of ['users', 'Everyone', '', null, 1])
+      expect(refusedFor(grant({ principal_type: v }))).toBe('audit record refused: detail.principal_type');
+    const fits = (type: string, principal: unknown): string =>
+      refusedFor(grant({ principal_type: type, principal: principal }));
+    const refused = 'audit record refused: detail.principal';
+    expect(fits('everyone', null)).toBe('accepted');
+    for (const v of ['', 'everyone', 'x']) expect(fits('everyone', v)).toBe(refused);
+    for (const v of ['sales', 'made-up group', 'a'.repeat(64)]) expect(fits('group', v)).toBe('accepted');
+    for (const v of [null, '', ' sales', 'a'.repeat(65), 'a/b', '<b>x</b>', 'caf\u00e9', 'eyJa.eyJb.c'])
+      expect(fits('group', v), String(v)).toBe(refused);
+    for (const v of ['made-up-sub', 'x', 'auth0|made up', '\u00e9', 'a'.repeat(255)])
+      expect(fits('user', v)).toBe('accepted');
+    for (const v of [null, '', 'a'.repeat(256), 'a\nb', 'a\0', '\u0085'])
+      expect(fits('user', v), JSON.stringify(v)).toBe(refused);
+    for (const v of [5, {}, ['x'], undefined]) expect(fits('user', v)).toBe(refused);
   });
 
   it('detail itself: a plain object only (no array, no null prototype, no __proto__ key)', () => {
@@ -551,8 +610,9 @@ describe('the content routes: each change and its record in one transaction (rul
   /** The rows the stand-in answers: found decides whether a lock or an update finds its row. */
   let found = true;
   let released: unknown[] = [];
+  let world: World;
 
-  const answer = (text: string): Promise<unknown> => {
+  const answer = (text: string, values?: unknown[]): Promise<unknown> => {
     if (text === AUDIT_SQL.insert && failAudit) {
       return Promise.reject(
         Object.assign(
@@ -563,19 +623,15 @@ describe('the content routes: each change and its record in one transaction (rul
         ),
       );
     }
-    if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
-    if (text === REPORT_SQL.deleteItems || text === DASHBOARD_SQL.deleteItems)
-      return Promise.resolve({ rows: [], rowCount: 2 });
     if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
-    if (text === REPORT_SQL.delete || text === DASHBOARD_SQL.delete) {
-      return Promise.resolve({ rows: [], rowCount: 1 });
-    }
-    return Promise.resolve(found ? { rows: [{ id: 41 }], rowCount: 1 } : { rows: [], rowCount: 0 });
+    const row = [REPORT_SQL.lock, FOLDER_SQL.one, DASHBOARD_SQL.lock, DASHBOARD_SQL.lockShared];
+    if (!found && row.some((t) => t === text)) return Promise.resolve({ rows: [], rowCount: 0 });
+    return Promise.resolve(world.answer(text, values) ?? { rows: [], rowCount: 0 });
   };
   const db = {
     query: (text: string, values?: unknown[]) => {
       seen.push({ text, values });
-      return answer(text);
+      return answer(text, values);
     },
     on: () => {},
     off: () => {},
@@ -584,7 +640,7 @@ describe('the content routes: each change and its record in one transaction (rul
   const pool = {
     query: (text: string, values?: unknown[]) => {
       seen.push({ text: `pool: ${text}`, values });
-      return answer(text);
+      return answer(text, values);
     },
     connect: () => Promise.resolve(db),
   } as unknown as pg.Pool;
@@ -625,6 +681,10 @@ describe('the content routes: each change and its record in one transaction (rul
     failAudit = false;
     auditRows = 1;
     found = true;
+    // Folder 6, dashboard 5 with tile 41, and one object of each kind with id 41: all open to everyone.
+    world = World.open().folder(6).dashboard(5).grant('folder', 6, 'everyone', 'full');
+    world.grant('dashboard', 5, 'everyone', 'full');
+    world.tiles = [{ id: 41, dashboard_id: 5, report_id: 41, position: 0, width: 1 }];
   });
 
   async function explorer(): Promise<{ value: string; csrf: string }> {
@@ -680,18 +740,23 @@ describe('the content routes: each change and its record in one transaction (rul
   }
 
   const REPORT = { name: 'apitest-unit-report', query_kind: 'json', query: { measures: ['sales.revenue'] } };
-  // method, path, body, the answer when it succeeds, and the record's values after the actor: action, outcome,
-  // object type, object id, detail.
+  const OPENED = '{"principal_type":"everyone","principal":null,"level":"full","previous_level":null}';
+  const MOVE = '{"from_folder_id":null,"to_folder_id":6}';
+  // method, path, body, the answer when it succeeds, and the values after the actor of its last record: action, outcome,
+  // object type, object id, detail. A create at the top level writes its create record, then the grant's.
   const CASES: Array<[string, string, unknown, number, unknown[]]> = [
-    ['POST', '/api/reports', REPORT, 201, ['report.create', 'ok', 'report', '41', '{}']],
+    ['POST', '/api/reports', REPORT, 201, ['report.grant', 'ok', 'report', '41', OPENED]],
     ['PUT', '/api/reports/41', REPORT, 200, ['report.update', 'ok', 'report', '41', '{}']],
     ['DELETE', '/api/reports/41', undefined, 204, ['report.delete', 'ok', 'report', '41', '{"cascaded_items":2}']],
-    ['PUT', '/api/reports/41', { folder_id: 6 }, 200, ['report.update', 'ok', 'report', '41', '{}']],
-    ['POST', '/api/folders', { name: 'apitest-unit-f' }, 201, ['folder.create', 'ok', 'folder', '41', '{}']],
+    ['PUT', '/api/reports/41', { folder_id: 6 }, 200, ['report.move', 'ok', 'report', '41', MOVE]],
+    ['POST', '/api/folders', { name: 'apitest-unit-f' }, 201, ['folder.grant', 'ok', 'folder', '41', OPENED]],
+    ['POST', '/api/folders', { name: 'x', parent_id: 6 }, 201, ['folder.create', 'ok', 'folder', '41', '{}']],
+    ['PUT', '/api/folders/41', { parent_id: 6 }, 200, ['folder.move', 'ok', 'folder', '41', MOVE]],
     ['PUT', '/api/folders/41', { name: 'apitest-unit-f' }, 200, ['folder.update', 'ok', 'folder', '41', '{}']],
     ['DELETE', '/api/folders/41', undefined, 204, ['folder.delete', 'ok', 'folder', '41', '{}']],
     ['PUT', '/api/dashboards/41', { folder_id: null }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
-    ['POST', '/api/dashboards', { name: 'apitest-unit-d' }, 201, ['dashboard.create', 'ok', 'dashboard', '41', '{}']],
+    ['POST', '/api/dashboards', { name: 'apitest-unit-d' }, 201, ['dashboard.grant', 'ok', 'dashboard', '41', OPENED]],
+    ['PUT', '/api/dashboards/41', { folder_id: 6 }, 200, ['dashboard.move', 'ok', 'dashboard', '41', MOVE]],
     ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
     [
       'DELETE',
@@ -731,7 +796,7 @@ describe('the content routes: each change and its record in one transaction (rul
   ];
 
   it.each(CASES)(
-    '%s %s: the change, then its record, then COMMIT, on one client; nothing on the pool',
+    '%s %s: the change, then its record (a create at the top level: two), then COMMIT, on one client; nothing on the pool',
     async (method, path, body, status, values) => {
       const s = await explorer();
       const a = await send(s, method, path, body);
@@ -740,7 +805,9 @@ describe('the content routes: each change and its record in one transaction (rul
       expect(texts[0]).toBe('BEGIN');
       expect(texts.at(-2)).toBe(AUDIT_SQL.insert);
       expect(texts.at(-1)).toBe('COMMIT');
-      expect(texts.filter((t) => t === AUDIT_SQL.insert)).toHaveLength(1);
+      const create = String(values[0]).endsWith('.grant');
+      const written = seen.filter((q) => q.text === AUDIT_SQL.insert).map((q) => q.values?.[2]);
+      expect(written).toEqual(create ? [String(values[0]).replace('grant', 'create'), values[0]] : [values[0]]);
       expect(texts.some((t) => t.startsWith('pool: '))).toBe(false);
       expect(seen.at(-2)?.values).toEqual(['made-up-sub-explorer', 'made-up-explorer', ...values]);
       expect(released).toEqual([false]);
