@@ -390,7 +390,7 @@ builder.
 Since task 1.1.7 ([ADR 0026](/decisions/0026-kimi-second-builder)) a plan may name Kimi Code (Kimi K3.1 Pro) as the
 builder of a light- or standard-tier package: `**Builder:** Kimi` in its section, with `**Step two:**` saying what
 `opus-builder` adds afterwards (the template is in `docs/plans/README.md`). Kimi builds only through
-`scripts/run-kimi.sh` ([reference](/reference/configuration#kimi-launcher-run-kimi-sh)), never reviews, never pushes,
+`scripts/run-kimi.sh` ([reference](/reference/testing#kimi-launcher-run-kimi-sh)), never reviews, never pushes,
 opens a pull request or watches CI, and never builds a package that touches the security tier. Security-tier packages
 stay with `opus-builder` until Kimi has passed a first-pass G1 by Fable without a blocker on at least two
 standard-tier packages built through the launcher; opening that tier is then again the owner's word (D-1.1-k2). A
@@ -498,7 +498,7 @@ folder), a throwaway copy on its own ports and subnet (`cubebi-rbN` on `18550+10
 `18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), in
 slots 1 to 3 its own Kimi run, network
 and volumes, and its own fingerprint; `./scripts/slots.sh --table` prints the closed table, and the
-[configuration reference](/reference/configuration#slots) lists it. **Slot 0** is the main checkout and today's names
+[test and tooling reference](/reference/testing#slots) lists it. **Slot 0** is the main checkout and today's names
 (`cubebi-rb` on `1855x`, …): the orchestrator's folder, CI's, and the place for the evidence of trees from before task
 1.1.8; never a builder's once task 1.1.8 has merged, and never a real Kimi run (D-1.1-p10). Every slot-aware script
 takes its slot from `CUBEBI_SLOT` and refuses one that is not the slot of the tree it lies in; while any slot worktree
@@ -901,7 +901,7 @@ The host is shared ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
 - Ports are published on `127.0.0.1` only, from the `1845x` range. Check a port is free before using it, and add
   it to the [configuration reference](/reference/configuration).
 - The throwaway copies and test networks of the slots (hard rule 1 in `CLAUDE.md`; the closed table of
-  `scripts/slots.sh` and the [configuration reference](/reference/configuration#slots)) use `1855x` to `1864x` and
+  `scripts/slots.sh` and the [test and tooling reference](/reference/testing#slots)) use `1855x` to `1864x` and
   `10.246.11` to `.198`, and Kimi's networks `10.246.36`, `.56` and `.76`; every script that creates them checks its
   ports are free, and its cleanups touch only its own slot's names.
 - Never read from, restart or reconfigure another project's containers, networks or volumes.

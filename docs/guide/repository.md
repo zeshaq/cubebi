@@ -2,7 +2,8 @@
 
 CubeBI is a monorepo. Each top-level folder is one deployable part or one area of work. Which file inside the platform
 service and the web client holds what is in the [developer guide](/guide/developer), and the requests the service answers are
-in the [HTTP API](/reference/http-api).
+in the [HTTP API](/reference/http-api). See [configuration](/reference/configuration) for the running stack and the
+[test and tooling reference](/reference/testing) for test slots and scripts.
 
 ```
 cube/            Cube Core config (cube.js) and semantic model (model/cubes, model/views)
@@ -37,6 +38,7 @@ CLAUDE.md        Rules for AI coding agents working in this repository
 AGENTS.md        The note for other coding agents
 .claude/agents/  Sub-agent definitions: opus-builder (builds) and fable-reviewer (reviews)
 README.md        What CubeBI is and how to start it
+CONTRIBUTING.md  How to propose a change and run local checks
 SECURITY.md      How to report a vulnerability
 LICENSE          The Apache License 2.0
 docker-compose.yml  The whole stack
