@@ -72,7 +72,7 @@ export default defineConfig({
   description: 'Self-hosted BI platform on Cube Core',
   lang: 'en-US',
   cleanUrls: true,
-  lastUpdated: true,
+  lastUpdated: process.env.CUBEBI_OFFLINE_DOCS !== '1',
   // Local copy of Cube's docs: reference only, never published. Plans and filed review reports stay in git but
   // are not published: they can describe weaknesses before they are fixed (docs/design/operating-model.md).
   srcExclude: ['cloud-vs-core/source/**', 'README.md', 'plans/**', 'history/reviews/**'],
@@ -127,6 +127,8 @@ export default defineConfig({
           { text: 'View as', link: '/guide/view-as' },
           { text: 'Audit log', link: '/guide/audit-log' },
           { text: 'Developer guide', link: '/guide/developer' },
+          { text: 'Parallel development', link: '/guide/parallel-development' },
+          { text: 'Image upgrades', link: '/guide/image-upgrades' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],

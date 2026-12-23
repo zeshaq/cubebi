@@ -289,7 +289,7 @@ All published on `127.0.0.1` only.
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
 | 18454 | nothing (reserved) | Cube's SQL API until task 1.4.10; reserved for CubeBI and unused since ([ADR 0029](/decisions/0029-sql-protocol-closed)). The guard scripts keep it in their port tables; `verify.sh` fails while anything listens there (on a copy, at the copy's `18554+10N`) |
-| 18455 | docs dev server (`npm run dev` in `docs/`) | HTTP |
+| 18455 | optional [offline docs](/guide/getting-started#offline-documentation) or docs dev server | HTTP |
 | 18456 | `cubebi-proxy` (its second listener, port 8081) | HTTP: Keycloak's admin console only, `Host: 127.0.0.1:18456` only ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Keycloak itself publishes no port |
 | 1855x | Temporary copy made by `scripts/rehearse-rebuild.sh` in slot 0 | |
 | 1856x to 1864x | Temporary copies of the slots 1 to 9, ten ports each: `18550+10N` to `18556+10N` in slot N ([Slots](/reference/testing#slots)) | |

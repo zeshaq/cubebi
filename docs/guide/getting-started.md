@@ -131,6 +131,24 @@ needed again only by an install that still runs `cubebi-web`.
 `docker compose down -v` deletes the data volumes: the sample warehouse, saved reports and dashboards.
 :::
 
+## Offline documentation
+
+The optional documentation service uses the same port as the docs development server. From the repository root, start it on its own with
+
+```sh
+docker compose -f docker-compose.docs.yml up -d --build --wait docs
+```
+
+Open [the local guide](http://127.0.0.1:18455/). To run it with the full stack, use
+`docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d --build --wait` instead.
+Use the same file arguments for later Compose operations.
+
+Building downloads the pinned base images and locked npm packages. For an offline host, save the built
+`cubebi-docs:local` image with `docker image save`, transfer it alongside the Compose file, and load it with
+`docker image load`. Start with `--no-build --pull never` in place of `--build`. The read-only server binds to
+loopback, has its own network and serves the public pages without authentication. The site works without internet
+access. Links to external sites still need connectivity. The offline build omits Git timestamps.
+
 ## Developing
 
 ```sh

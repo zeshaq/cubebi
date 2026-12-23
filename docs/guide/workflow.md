@@ -10,6 +10,7 @@ On 2026-12-23 the owner approved replacing the heavy development loop with a lig
 Formal review gates, mandatory fingerprints, complete per-package rebuild rehearsals, model launch attestation and detailed review records are deferred until the production readiness checkpoint (task [5.10.6](/roadmap/phase-5-ops-modeling-lakes)). The detailed workflow below is retained as the comprehensive procedure for that checkpoint and for Claude Code if the owner restores it. During Codex development, the lightweight instructions govern the work loop and merge requirements; the technical product, slot, migration, realm and secret invariants still apply. No prior review result is relabelled as an approval under the new process.
 
 ### Source builders and test workers
+See [parallel development](/guide/parallel-development) for dependencies, concurrent documentation changes and handoff.
 
 The Codex coordinator can launch up to **32 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
 
