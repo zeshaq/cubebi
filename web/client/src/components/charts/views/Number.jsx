@@ -41,7 +41,7 @@ export default function NumberView({ resultSet, shape: d, query, options, pal })
           {t.note && <div className="muted small">{t.note}</div>}
           {t.delta !== undefined && (
             <div className="kpi-delta" style={{ color: direction * t.delta > 0 ? pal.up : direction * t.delta < 0 ? pal.down : pal.ink2 }}>
-              {t.delta === 0 ? 'No change' : <><span role="img" aria-label={t.delta > 0 ? 'Up' : 'Down'}>{t.delta > 0 ? '▲' : '▼'}</span> {Math.abs(t.delta).toFixed(1)}{t.points ? ' pts' : '%'}</>} <span className="muted">vs {t.prevPeriod}</span>
+              {t.delta === 0 ? 'No change' : <><span className="visually-hidden">{t.delta > 0 ? 'Up ' : 'Down '}</span><span aria-hidden="true">{t.delta > 0 ? '▲' : '▼'}</span> {Math.abs(t.delta).toFixed(1)}{t.points ? ' pts' : '%'}</>} <span className="muted">vs {t.prevPeriod}</span>
             </div>
           )}
           {t.series && <Sparkline values={t.series} pal={pal} />}

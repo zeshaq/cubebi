@@ -111,14 +111,17 @@ export default async function explore(t) {
     await page.waitFor(() => document.querySelector('[data-result-tools] time'), 'freshness for this result');
     const csv = await page.eval(async () => {
       const original = HTMLAnchorElement.prototype.click;
+      const create = URL.createObjectURL;
       let file;
       try {
-        HTMLAnchorElement.prototype.click = function () { file = fetch(this.href).then(response => response.text()); };
+        URL.createObjectURL = blob => { file = blob.text(); return create(blob); };
+        HTMLAnchorElement.prototype.click = () => {};
         document.querySelector('[data-result-tools] button').click();
         const text = await file;
         return text?.includes('Revenue') && text.includes('Category') && text.split('\r\n').length > 2;
       } finally {
         HTMLAnchorElement.prototype.click = original;
+        URL.createObjectURL = create;
       }
     });
     t.equal(csv, true, 'the CSV contains the returned fields and rows');

@@ -169,8 +169,8 @@ export default async function reports(t) {
 
       await page.goto(`#/dashboards/${dashboard.id}`);
       await page.settled();
-      t.equal(await page.count('.tile:nth-child(1) table.data-table tbody tr'), 4, 'the rows of the tile');
-      t.equal(await page.text('.tile:nth-child(2) .empty-state'), 'No data', 'the tile without rows');
+      t.equal(await page.count(`.tile:has(.tile-title[href="#/reports/${report.id}"]) table.data-table tbody tr`), 4, 'the rows of the tile');
+      t.equal(await page.text(`.tile:has(.tile-title[href="#/reports/${empty.id}"]) .empty-state`), 'No data', 'the tile without rows');
 
       await page.goto(`#/explore/${report.id}`);
       await page.settled();
