@@ -10542,3 +10542,10 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+
+## 2026-12-23 · Lightweight Codex development (task 1.1.15)
+
+On the owner's instruction, switched development to the lightweight Codex loop: roadmap task, build, relevant tests, secret check, PR and merge. The previous comprehensive development workflow and all Claude agent settings are retained for future use. Added project defaults and optional Codex builder, security builder and reviewer definitions; protected their instruction paths from Kimi patches. Product security and existing slot conventions remain active. Formal review gates, mandatory fingerprints, per-package full rehearsals and detailed launch attestations are deferred. Task 5.10.6 blocks the production switch until comprehensive verification and review of the DataMesh release candidate.
+
+Verified: parsed all four Codex TOML files; all 48 Kimi path patterns and 96 match/nonmatch examples passed using the existing matcher; shell syntax, unique roadmap IDs and Claude configuration comparison passed; VitePress docs build passed (existing large bundle notice). The local Codex workspace is the active client; the standalone CLI shell sandbox initialization remains unverified on this host. No live product or database change.

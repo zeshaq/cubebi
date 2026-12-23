@@ -1455,9 +1455,11 @@ print(0 if ok else 1)' "$root/kimi/builder.md" "$prec")"
 **/.kimi-code/**	web/.kimi-code/local.toml	web/kimi-code/local.toml
 **/.kimi/**	.kimi/config	web/.kimi.md
 **/AGENTS.md	platform/AGENTS.md	platform/AGENTS.txt
+**/AGENTS.override.md	platform/AGENTS.override.md	platform/AGENTS.overrides.md
 **/CLAUDE.md	platform/CLAUDE.md	platform/CLAUDE.txt
 **/CLAUDE.local.md	web/client/CLAUDE.local.md	web/client/CLAUDE.local.txt
 **/.claude/**	.claude/agents/x.md	web/claude/x.md
+**/.codex/**	platform/.codex/agents/reviewer.toml	web/codex/reviewer.toml
 **/.mcp.json	web/.mcp.json	web/mcp.json
 **/.gitignore	web/.gitignore	web/gitignore
 .gitmodules	.gitmodules	web/.gitmodules
@@ -1514,8 +1516,8 @@ docs/history/**	docs/history/build-log.md	docs/guide/history.md
     fi
   done <<<"$table"
   expect "nested samples: **/ names are matched at any depth" \
-    "a/b/c/AGENTS.md a/b/.claude/x x/y/.mcp.json a/b/.kimi-code/z" \
-    "$(match a/b/c/AGENTS.md a/b/.claude/x x/y/.mcp.json a/b/.kimi-code/z | paste -sd' ' -)"
+    "a/b/c/AGENTS.md a/b/.claude/x x/y/.mcp.json a/b/.kimi-code/z a/b/AGENTS.override.md a/b/.codex/x" \
+    "$(match a/b/c/AGENTS.md a/b/.claude/x x/y/.mcp.json a/b/.kimi-code/z a/b/AGENTS.override.md a/b/.codex/x | paste -sd' ' -)"
   printf 'docs/a**b\n' >"$tmp/bad-patterns"
   rc=0; printf 'x\0' | python3 -I -c "$MATCH_PY" "$tmp/bad-patterns" >/dev/null 2>&1 || rc=$?
   expect "a pattern the matcher cannot read fails the whole check (exit 2)" 2 "$rc"
