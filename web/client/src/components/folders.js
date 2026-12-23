@@ -36,10 +36,11 @@ export const pathText = (path) => path.map((f) => f.name).join(' / ');
 
 /**
  * The places a thing may be moved to, Home first: [{ value, label }]. For a folder (`moving`, its id) without itself and
- * everything inside it, which the server refuses too. Folders whose whole path reads the same get their id added.
+ * everything inside it, which the server refuses too. The caller's predicate selects eligible folders. Folders whose whole path
+ * reads the same get their id added.
  */
-export function destinations(tree, home, moving = null) {
-  const open = allFolders(tree).filter(({ path }) => !path.some((f) => f.id === moving));
+export function destinations(tree, home, moving = null, allowed = () => true) {
+  const open = allFolders(tree).filter(({ folder, path }) => allowed(folder) && !path.some((f) => f.id === moving));
   const texts = open.map(({ path }) => pathText(path));
   const twice = (text) => text === home || texts.filter((other) => other === text).length > 1;
   return [

@@ -6,8 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  CONTENT_REFUSAL, createBody, hasReport, isContentRefusal,
+  CONTENT_REFUSAL, createBody, hasReport, isContentRefusal, mayEdit, mayManage,
 } from '../../web/client/src/components/sharing/contentAccess.js';
+
+import { destinations } from '../../web/client/src/components/folders.js';
 
 const SRC = new URL('../../web/client/src/', import.meta.url);
 const SHARING = 'components/sharing/';
@@ -61,4 +63,33 @@ test('every create of the app takes its body from createBody()', () => {
     .flatMap((f) => [...read(f).matchAll(/api\.post\(\s*['"`]\/api\/(reports|dashboards|folders)['"`]\s*,\s*([^\n]*)/g)].map((m) => [f, m[1], m[2].startsWith('createBody(')]));
   assert.deepEqual(creates.sort(), [['pages/Dashboards.jsx', 'dashboards', true], ['pages/Explore.jsx', 'reports', true]]);
   assert.match(read('components/folders.js'), /path: PATHS\.folder, body: createBody\(/);
+});
+
+test('edit and full access allow editing, but only full allows moving or deleting', () => {
+  for (const [access, edit, manage] of [
+    ['view', false, false],
+    ['edit', true, false],
+    ['full', true, true],
+    [null, false, false],
+    [undefined, false, false],
+    ['unknown', false, false],
+  ]) {
+    assert.equal(mayEdit({ access }), edit, String(access));
+    assert.equal(mayManage({ access }), manage, String(access));
+  }
+  for (const missing of [null, undefined, {}]) {
+    assert.equal(mayEdit(missing), false);
+    assert.equal(mayManage(missing), false);
+  }
+});
+
+test('the move picker offers only folders with edit or full access, including children of view-only folders', () => {
+  const tree = [
+    { id: 1, name: 'Parent', access: 'view', children: [
+      { id: 2, name: 'Editable', access: 'edit', children: [] },
+    ] },
+    { id: 3, name: 'Full', access: 'full', children: [] },
+  ];
+  assert.deepEqual(destinations(tree, 'Home', null, mayEdit).map(({ value }) => value), ['home', '2', '3']);
+  assert.deepEqual(destinations(tree, 'Home', 1, mayEdit).map(({ value }) => value), ['home', '3']);
 });

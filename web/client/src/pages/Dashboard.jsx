@@ -3,7 +3,7 @@ import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
 import {
-  NOT_SHARED, REPORT_NOT_SHARED, hasReport, isContentRefusal,
+  NOT_SHARED, REPORT_NOT_SHARED, hasReport, isContentRefusal, mayEdit, mayManage,
 } from '../components/sharing/contentAccess.js';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
@@ -282,9 +282,10 @@ function MetaInput({ value, onLeave, ...rest }) {
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
 export default function Dashboard({ id, navigate, tellUnsaved }) {
-  const writes = can('content.write');
+  const roleWrites = can('content.write');
   const path = `/api/dashboards/${id}`;
   const [d, setD] = useState(null);
+  const writes = roleWrites && mayEdit(d);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [viewRange, setViewRange] = useState(undefined);
   const [reports, setReports] = useState([]);
@@ -331,7 +332,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   useEffect(() => {
     alive.current = true;
     load();
-    if (writes) api.get('/api/reports').then(setReports).catch(() => {});
+    if (roleWrites) api.get('/api/reports').then(setReports).catch(() => {});
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
@@ -752,7 +753,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           </>
         )}
         primary={writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
-        more={isEditing ? [{
+        more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
           danger: true,
@@ -793,7 +794,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
         {d.items.map((item) => {
           const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
           return hasReport(item)
-            ? <Tile key={item.id} {...shared} dateRange={shownRange} writes={writes} />
+            ? <Tile key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} />
             : <UnsharedTile key={item.id} {...shared} />;
         })}
       </div>
