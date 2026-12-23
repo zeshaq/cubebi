@@ -66,6 +66,24 @@ Cube may reject a field outside the outermost SELECT, a UNION or a limited subqu
 and withholds the unfiltered result. Exclude that tile from the control or clear the filter. The dashboard's
 general date range still applies only to JSON reports.
 
+### Change time grain or field across tiles
+
+In **Edit**, choose **Add switcher**. Give the control a label, select its choices and set a default.
+Use its settings to revise the choices or exclude individual tiles. **As saved** uses each report's own
+grouping and fields. Resetting a switcher restores the dashboard author's default.
+
+- **Time grain** changes all already-grouped time dimensions of participating reports. A chart grouped
+  by month can show weekly results over the same period. The date range remains unchanged.
+- **Field switcher** offers 2 to 20 measures or 2 to 20 non-time dimensions from one view. A report must
+  use exactly one of the offered fields. For example, switching Revenue to Units also changes a sort by
+  Revenue to a sort by Units. The saved report stays unchanged.
+
+The tile indicates what it now shows. SQL tiles, reports without a suitable grouping and reports with
+unavailable or ambiguous fields keep their original query and show a notice for unapplied choices.
+Changing a switcher clears chart selections so a mark from the old grouping cannot filter other tiles.
+Dashboard links and saved views keep explicit choices as `g.<id>` for grain and `s.<id>` for field.
+An empty value selects **As saved** when the dashboard has a different default.
+
 ## The document
 
 | Key | Value |
@@ -133,20 +151,16 @@ is unique in the whole document; the ids of tabs count too.
   `afterOrOnDate`, `measureFilter`. `values` is a list of texts.
 - **`defaultFrom`** can only be `"country"`, and only with `equals` and empty `values`.
 - **`grains`** has 1 to 8 different entries out of `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` and `year`.
-- **`members`** has 2 to 20 different members, all of one view.
+- **`members`** has 2 to 20 different members of one view. When saving, CubeBI checks that these are all visible measures or all visible non-time dimensions.
 - **`default`** is `null`, which means "as saved per report", or one of the `grains` or `members`.
 - **`exclude`** lists the ids of widgets the control does not reach. Each must be in the document. A tab is not a widget.
 - **`direction`** is `row` or `column`.
 - **`tabs`** has at least one tab, each with an `id`, a `title` that is not empty, and `widgets`.
 
-## Not stored yet
+## Supported settings
 
-The format knows more than CubeBI can draw. A valid document that uses one of these is refused when it is to be saved. Their shape
-may still change without a new format version.
-
-| Type or setting | State |
+| Setting | State |
 |---|---|
-| `time-grain`, `field-switcher` | Not stored yet; may change |
 | Setting `refresh` | All intervals in the schema |
 | Setting `timeZone` | `null`, or a zone from the install's list, spelled as there |
 

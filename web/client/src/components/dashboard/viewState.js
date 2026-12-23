@@ -5,10 +5,11 @@ import { isSqlReport } from '../reportQuery.js';
 import { partProblem } from '../interaction/filters.js';
 import { isKnownGrain } from '../interaction/timeBuckets.js';
 import { MAX_SEARCH } from '../returnRoute.js';
+import { applySwitchers, switchFields } from './switchQuery.js';
 import { walk } from './layoutChanges.js';
 
 const MEMBER = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
-const KEY = /^([fx])\.([A-Za-z0-9_-]{1,64})$/;
+const KEY = /^([fxgs])\.([A-Za-z0-9_-]{1,64})$/;
 const UNARY = new Set(['set', 'notSet']);
 const DATE_PAIR = new Set(['inDateRange', 'notInDateRange']);
 const DATE_ONE = new Set(['beforeDate', 'afterDate', 'beforeOrOnDate', 'afterOrOnDate']);
@@ -16,13 +17,15 @@ const TEXT = new Set(['contains', 'notContains', 'startsWith', 'notStartsWith', 
 const NUMBER = new Set(['gt', 'gte', 'lt', 'lte']);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export const defaults = () => ({ values: new Map(), cross: new Map(), passed: new Map(), range: undefined });
+export const defaults = () => ({ choices: new Map(), values: new Map(), cross: new Map(), passed: new Map(), range: undefined });
 
 export function viewModel(dashboard, cubes, country = null) {
   const widgets = [...walk(dashboard?.layout?.widgets || [])].map(({ widget }) => widget);
   // Resolve a profile default on a copy. The stored layout and explicit URL values stay separate.
   const controls = widgets.filter(w => w.type === 'filter').map(w =>
     w.defaultFrom === 'country' ? { ...w, values: country ? [country] : [] } : w);
+  const switchers = widgets.filter(w => w.type === 'time-grain' || w.type === 'field-switcher');
+  const visible = switchers.length ? switchFields(cubes || []) : new Map();
   const aggregates = new Map();
   const sources = new Map();
   if (dashboard?.layout?.crossFilter) {
@@ -40,7 +43,7 @@ export function viewModel(dashboard, cubes, country = null) {
       if (!field.synthetic && field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
     }
   }
-  return { controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
+  return { switchers, cubes: cubes || [], visible, controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
 }
 
 function validText(value) {
@@ -123,7 +126,11 @@ export function parseView(search, model) {
     } catch { reject(); }
   }
   const tooMany = [...entries.keys()].filter(k => k.startsWith('m.')).length > 10;
-  for (const [key, raw] of entries) {
+  // A cross-filter must refer to the grouping the tile displays after switches.
+  // Parse the switchers first even when they follow a mark in the incoming URL.
+  const ordered = [...entries].sort(([a], [b]) => Number(a.startsWith('x.')) - Number(b.startsWith('x.')));
+  const switched = new Map();
+  for (const [key, raw] of ordered) {
     const [, kind, id] = KEY.exec(key) || [];
     if (key === 'v') {
       try { if (raw.length !== 1 || decodeURIComponent(raw[0]) !== '1') return refused(); }
@@ -152,8 +159,18 @@ export function parseView(search, model) {
             continue;
           }
           if (UNARY.has(control.operator) ? !value : control.defaultFrom || !same(values, control.values)) state.values.set(id, values);
+        } else if (kind === 's' || kind === 'g') {
+          const widget = model.switchers.find(w => w.id === id);
+          const allowed = kind === 'g'
+            ? widget?.type === 'time-grain' && (!value || widget.grains.includes(value))
+            : widget?.type === 'field-switcher' && (!value || (widget.members.includes(value) && model.visible.has(value)));
+          if (!allowed) { reject(); continue; }
+          if ((value || null) !== widget.default) state.choices.set(id, value || null);
         } else if (kind === 'x') {
-          const pick = readPick(unpack(value), model.sources.get(id), model.fields);
+          const source = model.sources.get(id);
+          if (!source) { reject(); continue; }
+          if (!switched.has(id)) switched.set(id, applySwitchers(source.query, id, model.switchers, state.choices, model.cubes, model.visible));
+          const pick = readPick(unpack(value), switched.get(id), model.fields);
           if (!pick) { reject(); continue; }
           if (!state.cross.has(id)) state.cross.set(id, []);
           state.cross.get(id).push(pick);
@@ -174,7 +191,7 @@ export function parseView(search, model) {
   return { ...state, reasons: [...reasons] };
 }
 
-export function formatView({ range, values, cross, passed = new Map() }, model) {
+export function formatView({ range, values, cross, passed = new Map(), choices = new Map() }, model) {
   const pairs = [];
   const add = (key, value) => pairs.push(key + '=' + encodeURIComponent(value));
   try {
@@ -185,6 +202,16 @@ export function formatView({ range, values, cross, passed = new Map() }, model) 
       const chosen = values.get(id);
       if (UNARY.has(control.operator) ? chosen.length > 0 : !control.defaultFrom && same(chosen, control.values)) continue;
       add('f.' + id, chosen.length ? pack([control.operator, ...chosen]) : '');
+    }
+    for (const id of [...choices.keys()].sort()) {
+      const widget = model.switchers.find(w => w.id === id);
+      if (!widget) return null;
+      const selected = choices.get(id);
+      if (selected === widget.default) continue;
+      const grain = widget.type === 'time-grain';
+      if (selected !== null && !(grain ? widget.grains.includes(selected)
+        : widget.members.includes(selected) && model.visible.has(selected))) return null;
+      add((grain ? 'g.' : 's.') + id, selected ?? '');
     }
     if (passed.size > 10) return null;
     for (const member of [...passed.keys()].sort()) {

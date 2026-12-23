@@ -17,10 +17,10 @@ export default function FilterReach({ warnings }) {
         onClick={() => setExpanded(current => !current)}
         style={{ padding: '0.125rem 0.25rem', cursor: 'pointer' }}
       >
-        {expanded ? '▾' : '▸'} {count} filter{count === 1 ? '' : 's'} not applied to this tile
+        {expanded ? '▾' : '▸'} {count} control{count === 1 ? '' : 's'} not applied to this tile
       </button>
       {expanded && (
-        <ul id={listId} aria-label="Filters not applied to this tile" style={{ margin: '0.25rem 0 0.25rem 1rem', padding: 0 }}>
+        <ul id={listId} aria-label="Controls not applied to this tile" style={{ margin: '0.25rem 0 0.25rem 1rem', padding: 0 }}>
           {items.map((warning, index) => (
             <li key={`${warning.label}:${warning.reason ?? ''}:${index}`}>
               <strong>{warning.label}</strong>

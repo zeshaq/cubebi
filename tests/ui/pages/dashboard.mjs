@@ -69,7 +69,7 @@ export default async function dashboard(t) {
         const real = window.fetch;
         window.fetch = async (url, init) => {
           const answer = await real(url, init);
-          if (!/^\/api\/dashboards\/\d+$/.test(url) || (init?.method || 'GET') !== 'GET') return answer;
+          if (!/^\/api\/dashboards\/\d+(?:\/draft)?$/.test(url) || (init?.method || 'GET') !== 'GET') return answer;
           const body = JSON.parse(await answer.text());
           for (const item of body.items) if (item.report.name === name) item.report = null;
           return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -248,7 +248,7 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
       'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
-      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout', 'Link name',
+      'Add text', 'Add layout', 'Add filter', 'Add switcher', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout', 'Publish', 'History', 'Link name',
       ...(t.narrow ? [] : ['Move: Top products']),
       'Top products', 'Settings: Top products',
       ...(t.narrow ? [] : ['Resize: Top products', 'Move: Revenue by channel']),
@@ -352,6 +352,7 @@ export default async function dashboard(t) {
     await page.eval(() => history.forward());
     await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'Forward removes the filter again');
     await page.click('.page-actions button', 'Edit');
+    await page.waitFor(() => document.querySelector('.draft-bar'), 'dashboard edit mode');
     t.equal(await page.eval(() => document.querySelector('select[aria-label="Auto-refresh"]').value), '60', 'refresh interval in edit mode');
     await page.choose('select[aria-label="Auto-refresh"]', 'Off');
     await page.waitFor(() => document.querySelector('select[aria-label="Auto-refresh"]').value === '', 'refresh turned off');

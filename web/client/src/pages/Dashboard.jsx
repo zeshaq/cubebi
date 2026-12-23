@@ -13,6 +13,10 @@ import { tileControls } from '../components/dashboard/tileControls.js';
 import useFilteredSql from '../components/dashboard/useFilteredSql.js';
 import FilterReach from '../components/dashboard/FilterReach.jsx';
 import SlugEditor from '../components/interaction/SlugEditor.jsx';
+import { applySwitchers } from '../components/dashboard/switchQuery.js';
+import { switchOptions } from '../components/dashboard/switchOptions.js';
+import SwitcherControl from '../components/dashboard/SwitcherControl.jsx';
+import SwitcherForm from '../components/dashboard/SwitcherForm.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
 import { refreshOptions, scheduleRefresh } from '../components/dashboard/refresh.js';
 import usePresentation from '../components/dashboard/usePresentation.js';
@@ -222,12 +226,15 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   const allowed = mayRun(item.report, can);
   const type = sql ? 'table' : item.report.viz?.type || 'table';
   const tileId = widget?.id || 'tile-' + item.id;
-  const mapping = allowed ? tileControls(view, tileId, item.report.query, sql) : { controls: [], filters: [], warnings: [] };
+  const switched = useMemo(() => applySwitchers(item.report.query, tileId, allowed ? view.switchers : [], view.choices, view.cubes, view.visible),
+    [item.report.query, tileId, allowed, view.switchers, view.choices, view.cubes, view.visible]);
+  const options = useMemo(() => switchOptions(item.report.viz?.options, switched.renamed), [item.report.viz?.options, switched.renamed]);
+  const mapping = allowed ? tileControls(view, tileId, switched.query, sql) : { controls: [], filters: [], warnings: [] };
   const rewritten = useFilteredSql({ sql: allowed && sql ? item.report.query.sql : null, filters: mapping.filters });
   const makeQuery = (cross) => {
     if (sql) return rewritten.sql ? { sql: rewritten.sql } : null;
     const q = !widget && !view.passed?.size ? item.report.query
-      : filterQuery(item.report.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed);
+      : filterQuery(switched.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
@@ -281,10 +288,10 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
     if (!paired && resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
     else if (showTable) body = <>
       {paired && <strong>Selected</strong>}
-      <DataTable options={item.report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} />
-      {paired && <><strong>All</strong><DataTable options={item.report.viz?.options} resultSet={full.resultSet} query={full.query} /></>}
+      <DataTable options={options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} />
+      {paired && <><strong>All</strong><DataTable options={options} resultSet={full.resultSet} query={full.query} /></>}
     </>;
-    else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
+    else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
     body = <Skeleton lines={3} />;
   }
@@ -296,6 +303,7 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
         </a>
         {editing && <SettingsButton item={item} onSettings={onSettings} settingsOpen={settingsOpen} />}
       </div>
+      {!!switched.labels.length && <div className="muted small">{switched.labels.join(' · ')}</div>}
       {/* The action row (pattern 4): shown on hover and on focus within the tile, always where there is no hover. It is
           hidden by opacity only, so it keeps its place and its controls stay in the Tab order. */}
       <div className="tile-row">
@@ -319,8 +327,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
       )}
       {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
       {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
-      <FilterReach warnings={mapping.warnings} />
       {resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
+      <FilterReach warnings={[...mapping.warnings, ...switched.warnings]} />
       {body}
     </section>
   );
@@ -379,6 +387,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const [history, setHistory] = useState(null);
   const historyRead = useRef(0);
   const closeHistory = () => { historyRead.current++; setHistory(null); };
+  const [addingSwitch, setAddingSwitch] = useState('');
   const [addingFilter, setAddingFilter] = useState(false);
   const isEditing = writes && editing;
   const address = useDashboardView(id, d, isEditing, paper);
@@ -868,6 +877,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         closeHistory();
         closeSettings();
         setAddingFilter(false);
+        setAddingSwitch('');
         setShareOpen(false);
         setAccessLost(false);
         show(next);
@@ -1023,7 +1033,15 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           <Button href="#/explore">{strings.newReport}</Button>
           {layout && <>
             <WidgetTools save={save} />
-            <Button onClick={() => setAddingFilter(!addingFilter)}>Add filter</Button>
+            <Button onClick={() => { setAddingSwitch(''); setAddingFilter(!addingFilter); }}>Add filter</Button>
+            <select aria-label="Add switcher" value="" onChange={event => {
+              setAddingFilter(false);
+              setAddingSwitch(event.target.value);
+            }}>
+              <option disabled value="">Add switcher…</option>
+              <option value="time-grain">Time grain</option>
+              <option value="field-switcher">Field switcher</option>
+            </select>
             <label><input type="checkbox" checked={layout.crossFilter}
               onChange={e => { save({ kind: 'layout', op: 'crossFilter', value: e.target.checked }); }} />
               Cross-filter charts</label>
@@ -1047,6 +1065,13 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         error={history.error} retry={openHistory} busy={unsaved || accessLost} onClose={closeHistory}
         onRestore={number => changeVersion('restore', number)} />}
       {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => show({ ...current.current, slug })} />}
+      {isEditing && addingSwitch && <SwitcherForm key={addingSwitch} type={addingSwitch} cubes={view.cubes}
+        onCancel={() => setAddingSwitch('')} onSave={config => {
+          save({ kind: 'layout', op: 'insert', widget: {
+            ...config, id: crypto.randomUUID(), position: { x: 0, y: 0, w: 6, h: 3 },
+          } });
+          setAddingSwitch('');
+        }} />}
       {isEditing && addingFilter && <AddDashboardFilter items={d.items} onCancel={() => setAddingFilter(false)}
         onAdd={filter => {
           save({ kind: 'layout', op: 'insert', widget: {
@@ -1088,7 +1113,18 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           editing={isEditing}
           save={save}
           onSettings={openWidget}
-          renderControl={widget => (
+          renderControl={widget => widget.type !== 'filter' ? (
+            <fieldset disabled={paper || isEditing} className="switch-control">
+              <SwitcherControl widget={widget} visible={view.visible}
+                value={view.choices.has(widget.id) ? view.choices.get(widget.id) : widget.default}
+                onChange={value => {
+                  const choices = new Map(view.choices);
+                  if (value === undefined) choices.delete(widget.id);
+                  else choices.set(widget.id, value);
+                  change({ choices, cross: new Map() });
+                }} />
+            </fieldset>
+          ) : (
             <fieldset disabled={paper || isEditing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               {widget.defaultFrom && !values.has(widget.id) &&
                 <small>{currentMe()?.country ? 'From your profile' : 'Your profile has no country'}</small>}
