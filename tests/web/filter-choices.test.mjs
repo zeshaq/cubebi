@@ -23,3 +23,10 @@ test('only offer operators for the dimension type', () => {
   assert.ok(!operatorsFor('boolean').includes('gt'));
   assert.deepEqual(operatorsFor('constructor'), []);
 });
+
+test('relative periods follow the dashboard calendar on either side of midnight', () => {
+  const instant = new Date('2026-03-31T20:00:00Z');
+  assert.deepEqual(relativeDates('last month', instant, 'Asia/Dhaka'), ['2026-03-01', '2026-03-31']);
+  assert.deepEqual(relativeDates('last month', instant, 'America/New_York'), ['2026-02-01', '2026-02-28']);
+  assert.deepEqual(relativeDates('this quarter', instant, 'Asia/Dhaka'), ['2026-04-01', '2026-06-30']);
+});

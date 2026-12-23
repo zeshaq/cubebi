@@ -18,6 +18,7 @@ export function shownLayout(document: DashboardDocument) {
   return {
     widgets: copy.widgets,
     crossFilter: copy.settings.crossFilter,
+    ...(copy.settings.timeZone == null ? {} : { timeZone: copy.settings.timeZone }),
     ...(copy.settings.refresh === undefined ? {} : { refresh: copy.settings.refresh }),
   };
 }
@@ -26,8 +27,22 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function applyLayout(document: DashboardDocument, layout: unknown): DashboardDocument {
-  if (!record(layout) || Object.keys(layout).some((k) => k !== 'widgets' && k !== 'crossFilter' && k !== 'refresh'))
+// A previously saved zone may have left the refresh list. Keep unrelated edits
+// working without permitting a newly selected zone outside the current list.
+export function withStoredZone(document: DashboardDocument, allowed: readonly string[] = ['UTC']) {
+  const previous = document.settings.timeZone;
+  return { timeZones: previous ? [...allowed, previous] : allowed };
+}
+
+export function applyLayout(
+  document: DashboardDocument,
+  layout: unknown,
+  timeZones: readonly string[] = ['UTC'],
+): DashboardDocument {
+  if (
+    !record(layout) ||
+    Object.keys(layout).some((k) => k !== 'widgets' && k !== 'crossFilter' && k !== 'refresh' && k !== 'timeZone')
+  )
     throw new HttpError(400, 'Expected a dashboard layout');
   const tiles = new Map<string, string>();
   for (const { widget } of allWidgets(document)) {
@@ -57,15 +72,19 @@ export function applyLayout(document: DashboardDocument, layout: unknown): Dashb
       return w;
     });
   }
-  const updated = acceptDashboard({
-    ...document,
-    settings: {
-      ...document.settings,
-      crossFilter: layout.crossFilter,
-      ...(Object.hasOwn(layout, 'refresh') ? { refresh: layout.refresh } : {}),
+  const updated = acceptDashboard(
+    {
+      ...document,
+      settings: {
+        ...document.settings,
+        crossFilter: layout.crossFilter,
+        ...(Object.hasOwn(layout, 'timeZone') ? { timeZone: layout.timeZone } : {}),
+        ...(Object.hasOwn(layout, 'refresh') ? { refresh: layout.refresh } : {}),
+      },
+      widgets: restore(layout.widgets),
     },
-    widgets: restore(layout.widgets),
-  });
+    withStoredZone(document, timeZones),
+  );
   if (tiles.size) throw stale();
   return updated;
 }
@@ -127,5 +146,5 @@ export function repack(document: DashboardDocument, items: { id: number; width: 
     x += w;
     return widget;
   });
-  return acceptDashboard({ ...copy, widgets: [...others, ...ordered] });
+  return acceptDashboard({ ...copy, widgets: [...others, ...ordered] }, withStoredZone(document));
 }

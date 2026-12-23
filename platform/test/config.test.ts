@@ -42,6 +42,7 @@ describe('loadConfig', () => {
       cubeUrl: 'http://cube:4000',
       extraAllowedHosts: [],
       linkHosts: [],
+      timeZones: ['UTC'],
       publicUrl: PUBLIC_URL,
       keycloakPublicUrl: `${PUBLIC_URL}/auth`,
       keycloakUrl: 'http://keycloak:8080/auth',
@@ -344,4 +345,11 @@ describe('model link hosts', () => {
       'CUBEBI_LINK_HOSTS',
     );
   });
+});
+
+it('shares the operator zone list with dashboard editors and rejects unsupported names without echoing the input', () => {
+  expect(loadConfig({ ...base, CUBEBI_TIME_ZONES: 'UTC,Asia/Dhaka' }).timeZones).toEqual(['UTC', 'Asia/Dhaka']);
+  const load = () => loadConfig({ ...base, CUBEBI_TIME_ZONES: 'UTC,not-a-zone' });
+  expect(load).toThrow(ConfigError);
+  expect(load).toThrow(/^CUBEBI_TIME_ZONES requires UTC and at most 16 distinct time zone names$/);
 });

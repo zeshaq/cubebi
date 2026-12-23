@@ -26,6 +26,18 @@ A version records the dashboard layout, title, description, date range and refer
 query results, sharing, link names and folders stay current. Restoring a dashboard cannot recover a deleted report
 or grant someone access to it. Migration 0013 starts existing dashboards at version 1.
 
+## Dashboard time zone
+
+In **Edit**, select **Time zone** to give the dashboard one clock for grouping and relative ranges.
+The default **As saved per report** preserves each report's query. An explicit choice such as **UTC** applies
+to both JSON and Semantic SQL tiles. It does not rewrite the report or change the browser's freshness timestamps.
+Drafts, publications and exported layouts carry this setting. Importing a layout with a null zone clears the override.
+
+The operator can set `CUBEBI_TIME_ZONES=UTC,Asia/Dhaka` in the installation environment and recreate the platform,
+Cube API and refresh worker. Each zone can require additional summary tables. Removing a zone leaves existing
+dashboards editable. Change them to a supported zone before removing it to avoid queries without a matching summary.
+See [configuration](/reference/configuration).
+
 ## Editing and viewing
 
 Choose **Edit** to move or resize a widget. Drag its handle or focus the handle and use the arrow keys. Enter saves the move
@@ -37,7 +49,7 @@ links. HTML displays as text.
 **Add filter** lists dimensions from the models used by visible JSON reports. Choose an operator for the field type,
 a label and an optional default. For string equality, **From my country** resolves separately for each reader.
 A missing country leaves that control unset. In view mode, search text values in pages of 25, select values or type
-a comma-separated list. For date ranges, choose a relative period (UTC) or inclusive start and end dates.
+a comma-separated list. For date ranges, choose a relative period (using the dashboard zone, otherwise the report zone or UTC) or inclusive start and end dates.
 Choose **Apply** to update the dashboard. **Clear** removes a condition, including its default. **Reset** restores
 that control's default. **Reset filters** restores all controls.
 Enable **Cross-filter charts** to let viewers

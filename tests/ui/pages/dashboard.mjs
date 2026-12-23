@@ -248,7 +248,7 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
       'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
-      'Add text', 'Add layout', 'Add filter', 'Add switcher', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout', 'Publish', 'History', 'Link name',
+      'Add text', 'Add layout', 'Add filter', 'Add switcher', 'Cross-filter charts', 'Auto-refresh', 'Time zone', 'Export layout', 'Import layout', 'Publish', 'History', 'Link name',
       ...(t.narrow ? [] : ['Move: Top products']),
       'Top products', 'Settings: Top products',
       ...(t.narrow ? [] : ['Resize: Top products', 'Move: Revenue by channel']),
@@ -320,6 +320,8 @@ export default async function dashboard(t) {
     await page.waitFor(() => document.querySelector('.canvas-filter input'), 'saved dimension control');
     await page.click('.toolbar input[type=checkbox]');
     await page.waitFor(() => document.querySelector('.toolbar input[type=checkbox]').checked, 'saved cross-filter setting');
+    await page.choose('select[aria-label="Time zone"]', 'UTC');
+    await page.waitFor(() => document.querySelector('select[aria-label="Time zone"]').value === 'UTC', 'saved dashboard time zone');
     await page.choose('select[aria-label="Auto-refresh"]', '1 minute');
     await page.waitFor(() => document.querySelector('select[aria-label="Auto-refresh"]').value === '60', 'saved refresh interval');
     await page.click('.page-actions button', 'Done');

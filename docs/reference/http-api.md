@@ -238,6 +238,7 @@ A separate `PUT` with only `{"layout":{"widgets":[...],"crossFilter":false}}` sa
 [dashboard format](dashboard-format) with one difference. Each chart has the ID `tile-<item id>` and omits `report`.
 The server resolves that reference. Sending a report reference or invalid layout returns 400. Missing or stale tile IDs return
 409. Use the item routes to change which reports appear. Use the canvas to reorder or resize charts inside groups.
+In a layout, `timeZone` is a name from `GET /api/me`'s `timeZones`, or `null` to use the report settings. Omitting the field preserves the previous value. An unsupported new name returns 400.
 The raw stored document stays private. A viewer lacking report access sees the tile placement and a null report.
 
 **What to send:**

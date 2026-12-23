@@ -31,7 +31,15 @@ import {
   type ReportRow,
 } from '../contentAccess.js';
 import { acceptDashboard } from '../dashboardFormat.js';
-import { applyLayout, shownLayout, tileProjection, LAYOUT_SQL, repack, withoutTiles } from '../dashboardLayout.js';
+import {
+  withStoredZone,
+  applyLayout,
+  shownLayout,
+  tileProjection,
+  LAYOUT_SQL,
+  repack,
+  withoutTiles,
+} from '../dashboardLayout.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
@@ -129,8 +137,14 @@ async function repackTiles(db: pg.PoolClient, dashboard: DashboardRow) {
   await db.query(LAYOUT_SQL.save, [dashboard.id, repack(dashboard.document, rows)]);
 }
 
-export function registerDashboards(app: Express, pool: pg.Pool, onRefused: RefusalHook, validate?: LayoutCheck): void {
-  registerVersions(app, pool, onRefused, validate);
+export function registerDashboards(
+  app: Express,
+  pool: pg.Pool,
+  onRefused: RefusalHook,
+  validate?: LayoutCheck,
+  timeZones: readonly string[] = ['UTC'],
+): void {
+  registerVersions(app, pool, onRefused, validate, timeZones);
   app.get(
     PATHS.dashboards,
     contentRoute('GET', PATHS.dashboards, onRefused, async (_req, res, who) => {
@@ -199,7 +213,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
           await db.query<DashboardRow>(body.draft === true ? DASHBOARD_SQL.insertDraft : DASHBOARD_SQL.insert, values)
         ).rows[0];
         if (!row) throw new Error('dashboards: the insert answered no row');
-        if (row.document) acceptDashboard(row.document);
+        if (row.document) acceptDashboard(row.document, withStoredZone(row.document));
         await writeRecord(db, { actor, action: 'dashboard.create', objectId: row.id });
         const state = new ContentState([], []);
         await initialAccess(db, actor, state, dashboardObject(row), who, everyone);
@@ -242,7 +256,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         else if (adopt) state.require(who, object, 'full');
         if (!change) {
           if (!stored.document) throw new Error('Missing dashboard document');
-          const document = applyLayout(stored.document, body.layout);
+          const document = applyLayout(stored.document, body.layout, timeZones);
           await validate?.(document, res);
           const { ids, widths } = tileProjection(document);
           const projected = await db.query(LAYOUT_SQL.project, [did, ids, widths]);
@@ -254,7 +268,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         if (!placementOnly || !moved) await writeRecord(db, { actor, action: 'dashboard.update', objectId: did });
         if (folderId !== undefined && (moved || adopt))
           await recordMove(db, actor, state, object, folderId, who, adopt);
-        if (row.document) acceptDashboard(row.document);
+        if (row.document) acceptDashboard(row.document, withStoredZone(row.document));
         return shownDashboard(state, who, row);
       });
       if (dashboard) res.json(dashboard);
@@ -302,7 +316,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         (await loadContent(db, [reportObject(report)])).require(who, reportObject(report), 'view');
         const { rows } = await db.query<TileRow>(DASHBOARD_SQL.addItem, [did, reportId, tileWidth(body.width)]);
         const touched = (await db.query<DashboardRow>(DASHBOARD_SQL.touch, [did])).rows[0];
-        if (touched?.document) acceptDashboard(touched.document);
+        if (touched?.document) acceptDashboard(touched.document, withStoredZone(touched.document));
         await writeRecord(db, {
           actor,
           action: 'dashboard.item.add',
