@@ -234,3 +234,11 @@ test('no result depends on the time zone of the machine', () => {
   assert.deepEqual(newYork.out, utc.out);
   assert.deepEqual(dhaka.out, utc.out);
 });
+
+test('periodBefore: a start inside a period compares from that period start', () => {
+  assert.equal(periodBefore('2026-12-15', 'month', 'previous'), '2026-11-01');
+  assert.equal(periodBefore('2026-12-15', 'month', 'year'), '2025-12-01');
+  assert.equal(periodBefore('2026-12-15', 'quarter', 'previous'), '2026-07-01');
+  assert.equal(periodBefore('2026-12-15', 'week', 'previous'), '2026-12-07');
+  assert.equal(periodBefore('2026-12-15', 'year', 'previous'), '2025-01-01');
+});

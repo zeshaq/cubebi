@@ -544,3 +544,8 @@ test("today's dashboards: every sequence of up to six tiles, as in the table, an
   }
   assert.ok(Object.values(pairs).every((count) => count > 10), JSON.stringify(pairs));
 });
+
+test('addItem: full width fits a tall item, one column more is refused', () => {
+  assert.equal(show(addItem(layout(''), { id: 'N', w: 12, h: 100 })), 'N 0,0 12x100');
+  assert.throws(() => addItem(layout(''), { id: 'N', w: 13, h: 100 }), /^RangeError: Not a size for the grid/);
+});

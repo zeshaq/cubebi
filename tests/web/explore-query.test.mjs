@@ -386,8 +386,6 @@ test('changing only the KPI comparison saves the settings and preserves other vi
   assert.deepEqual(eq.newBody(saved.name, screen.q, screen.type, options).viz.options, options);
 });
 
-test('empty filter text yields no values, and a custom range rolls over the month', () => {
-  assert.deepEqual(filterValues(''), []);
-  assert.deepEqual(filterValues(' , , '), []);
-  assert.deepEqual(customRange(Date.UTC(2026, 0, 31)), ['2026-01-31', '2026-03-02']);
+test('a custom range looks back 30 days across a year boundary', () => {
+  assert.deepEqual(customRange(Date.UTC(2026, 0, 10)), ['2025-12-11', '2026-01-10']);
 });

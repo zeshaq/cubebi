@@ -220,3 +220,10 @@ test('neither function mutates its inputs', () => {
   dashboardFile('Sales', 'Monthly', layout(), items());
   assert.equal(JSON.stringify({ items: items(), layout: layout() }), before);
 });
+
+test('roundtrip preserves an auto-refresh interval', () => {
+  const original = { ...layout(), refresh: 300 };
+  const exported = dashboardFile('Sales', 'Monthly', original, items());
+  assert.equal(exported.settings.refresh, 300);
+  assert.deepEqual(readDashboardFile(JSON.stringify(exported), items()), original);
+});

@@ -38,3 +38,12 @@ test('heatmap preserves row order, limits grid size, and explains the cut', () =
   assert.equal(option.yAxis.data[2], '<img>2');
   assert.equal(notes.length, 1);
 });
+
+test('heatmap widens a single repeated value to a neutral fill', () => {
+  const { option } = heatmap.build(sample([[4, 4]]));
+  assert.equal(option.visualMap.min, 4);
+  assert.equal(option.visualMap.max, 5);
+  assert.deepEqual(option.visualMap.inRange.color, [CHART.light.ramp[6], CHART.light.ramp[6]]);
+  assert.equal(option.series.length, 1);
+  assert.deepEqual(option.series[0].data.map((d) => d.value), [[0, 0, 4], [0, 1, 4]]);
+});

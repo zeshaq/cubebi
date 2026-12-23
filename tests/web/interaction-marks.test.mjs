@@ -264,3 +264,8 @@ test('the modules import nothing but each other', () => {
     for (const path of from) assert.ok(names.some((n) => path === `./${n}.js`), `${name}.js imports ${path}`);
   }
 });
+
+test('a negative place is no such row or series, like one past the end', () => {
+  assert.equal(markOfPoint(CATEGORIES, -1, 0), null, 'no such row');
+  assert.equal(markOfPoint(CATEGORIES, 0, -1), null, 'no such series');
+});

@@ -58,3 +58,10 @@ test('grant bodies send only the principal, level and explicit confirmation', ()
   assert.deepEqual(grantBody({ ...existing, narrow: true }), { principal_type: 'everyone', principal: null, level: 'view', narrow: true });
   assert.ok(!grantBody(existing).narrow);
 });
+
+test('narrowing also applies below a full inherited level, not only below edit', () => {
+  const principal = { principal_type: 'group', principal: 'sales' };
+  assert.equal(needsNarrow([{ ...principal, level: 'full' }], principal, 'edit'), true);
+  assert.equal(needsNarrow([{ ...principal, level: 'full' }], principal, 'full'), false);
+  assert.equal(needsNarrow([{ ...principal, level: 'view' }], principal, 'edit'), false);
+});

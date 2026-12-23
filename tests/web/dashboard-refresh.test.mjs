@@ -97,3 +97,10 @@ test('a refresh setting survives unrelated changes and layout file round trips, 
     assert.deepEqual(readDashboardFile(JSON.stringify(file), []), layout);
   }
 });
+
+test('changing the refresh interval replaces the previous value without mutating the saved layout', () => {
+  const saved = layoutAfter({ widgets: [] }, { op: 'refresh', value: 900 });
+  const updated = layoutAfter(saved, { op: 'refresh', value: 300 });
+  assert.equal(saved.refresh, 900);
+  assert.equal(updated.refresh, 300);
+});

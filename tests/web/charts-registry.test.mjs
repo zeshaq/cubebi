@@ -313,3 +313,9 @@ test('esc writes the five characters of markup as text, and nothing as an empty 
   assert.equal(esc('<img src=x onerror="a(\'b\')"> & co'), '&lt;img src=x onerror=&quot;a(&#39;b&#39;)&quot;&gt; &amp; co');
   assert.deepEqual([esc(null), esc(undefined), esc(0), esc(false)], ['', '', '0', 'false']);
 });
+
+test('chart clicks ignore negative data and series indexes', () => {
+  const chart = draw(registry.typeOf('line'), recorded('nine-series'), palettes.light);
+  assert.equal(click(chart, -1), null);
+  assert.equal(click(chart, 0, -1), null);
+});
