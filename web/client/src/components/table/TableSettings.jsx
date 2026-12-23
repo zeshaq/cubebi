@@ -1,3 +1,5 @@
+import RuleSettings from './RuleSettings.jsx';
+import { unitOf } from '../charts/shape.js';
 import Field from '../../ui/Field.jsx';
 import { tableOptions } from './options.js';
 
@@ -19,12 +21,21 @@ export default function TableSettings({ resultSet, query, options, onChange }) {
     ...current.columns.filter(c => members.includes(c.member)),
     ...members.filter(m => !stored.has(m)).map(member => ({ member })),
   ];
-  const title = member => {
+  const metadata = member => {
     const time = times.find(t => t.dimension === member);
     const field = time ? annotation.timeDimensions?.[member + '.' + time.granularity]
       : annotation.dimensions?.[member] ?? annotation.measures?.[member];
-    return field?.shortTitle || field?.title || member;
+    return field || {};
   };
+  const title = member => metadata(member).shortTitle || metadata(member).title || member;
+  const numeric = member => metadata(member).type === 'number' || measures.includes(member);
+  const ruleColumns = columns.map(({ member }) => {
+    const type = numeric(member) ? 'number' : metadata(member).type ?? 'string';
+    const unit = unitOf(metadata(member));
+    const suffix = unit === 'percent' ? ' (%)' : unit === 'fraction' ? ' (1 = 100%)'
+      : unit.startsWith('currency:') ? ' (' + unit.slice(9) + ')' : '';
+    return { member, type, title: title(member) + suffix };
+  });
   const { totals, pageSize } = current;
   const pivot = current.pivot.filter(member => pivotCandidates.includes(member));
   const rowFields = columns.filter(c => pivotCandidates.includes(c.member) && !pivot.includes(c.member));
@@ -51,7 +62,7 @@ export default function TableSettings({ resultSet, query, options, onChange }) {
     const width = input.value === '' ? undefined
       : Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.trunc(input.valueAsNumber)));
     input.value = width ?? '';
-    if (width !== entry.width) setColumns(columns.map(c => c === entry ? { member: c.member, width } : c));
+    if (width !== entry.width) setColumns(columns.map(c => c === entry ? { ...c, width } : c));
   };
   const setFreeze = (value) => {
     const next = { ...current };
@@ -83,12 +94,18 @@ export default function TableSettings({ resultSet, query, options, onChange }) {
                       if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
                     }}
                     onBlur={event => setWidth(entry, event.currentTarget)} />
+                <select aria-label={`Show as for ${entry.member}`} value={entry.show ?? 'value'}
+                    onChange={event => setColumns(columns.map(c => c === entry ? { ...c, show: event.target.value } : c))}>
+                  <option value="value">{numeric(entry.member) ? 'Number' : 'Model default'}</option>
+                  {numeric(entry.member) ? <option value="bar">Bar</option> : <option value="text">Plain text</option>}
+                </select>
               </li>
             ))}
           </ol>
           <button type="button" onClick={() => update({ ...current, columns: [], freeze: undefined })}>Reset columns</button>
         </fieldset>
       )}
+      <RuleSettings columns={ruleColumns} rules={current.rules} onChange={rules => update({ ...current, rules })} />
       <Field label="Freeze columns">
         <select value={freezeValue} onChange={(event) => setFreeze(event.target.value)}>
           <option value="">Auto</option>

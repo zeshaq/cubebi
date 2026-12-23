@@ -1,3 +1,5 @@
+import { readRules } from './readRules.js';
+
 const MEMBER = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
 
 // Tolerate legacy and malformed reports. Only recognized scalar fields cross
@@ -17,8 +19,9 @@ function members(entries, columns) {
     const member = columns ? read(entry, 'member') : entry;
     if (typeof member !== 'string' || member.length > 255 || !MEMBER.test(member) || valid.has(member)) continue;
     const width = read(entry, 'width');
+    const show = read(entry, 'show');
     valid.set(member, columns
-      ? { member, ...(Number.isInteger(width) && width >= 48 && width <= 800 ? { width } : {}) }
+      ? { member, ...(['value', 'text', 'bar'].includes(show) ? { show } : {}), ...(Number.isInteger(width) && width >= 48 && width <= 800 ? { width } : {}) }
       : member);
     if (valid.size >= (columns ? 200 : 2)) break;
   }
@@ -33,6 +36,7 @@ export function tableOptions(value) {
   const subtotals = read(totals, 'subtotals');
   return {
     v: 1,
+    rules: readRules(read(input, 'rules')),
     columns: members(read(input, 'columns'), true),
     freeze: Number.isInteger(freeze) && freeze >= 0 && freeze <= 10 ? freeze : undefined,
     pageSize: [25, 50, 100, 200].includes(pageSize) ? pageSize : 100,
