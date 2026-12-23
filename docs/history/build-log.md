@@ -10449,3 +10449,96 @@ Plan `docs/plans/2.7-explore.md`, section "API faults", in its revision 3 (`7316
   live containers had new start times: the host's Docker service crashed during the build, and the orchestrator started them again.
 - The review's comparison: no rule broken. The items to attribute were the work of the builder in slot 3; 28 unnamed volumes that came and went were those of its self-test's containers.
 - The orchestrator repeated the platform, web and hook tests on the whole tree before the commit: the numbers above.
+## 2026-12-22 · Plan 1.1 package 12 (task 1.1.13, first half): nine slots
+
+Built in slot 2 (security tier) on the checkpoint of folders (task 1.6.2), beside its review, by two builders one after the other. Nine builders can now
+work at once, one per slot 1 to 9 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead), decisions D-1.1-w1 to w10). Nothing of the live
+stack changes, and there is no `.env` key. Slots 4 to 9 are used only after the merge, in the order of the plan's "Bringing the slots into use". Task 1.1.13
+is ticked by package 13, which writes the rules.
+
+### What was done
+
+- **One place counts the slots:** `scripts/slots.sh` has the list and its patterns, with the digits written out. Every script that counted to three
+  reads them from there. `tests/api/lib.mjs` cannot, so it has its own list, and the self-test compares the two. The self-test also builds the
+  whole table (110 ports, 71 subnets, none twice) and fails on a count written into any other script.
+- **A number that is no slot gives nothing.** Each `slot_…` function answers `invalid-slot` and status 2. An empty number was slot 0 before.
+- **The fingerprint** reads all ten slots. A slot whose state it could not read counts as quiet, so its changes fail. The comparison says for each other slot how
+  many items are that slot's.
+- **The guard copies come from `origin/main`** (D-1.1-w8), in the export block and on every page that names the source. Only the Kimi launcher
+  still takes its own from its slot's `HEAD`.
+- **Rehearsals take a ticket and look at the disk** before anything is made: at most as many at once as there are files in `<scratch>/tickets`, and none with
+  under 200 GB free (20 GB in slot 0). The [runbook](/runbooks/rebuild#_7-rehearse-without-risk) says what each refusal means.
+- **Kimi stays in slots 1 to 3.** Its launcher now refuses slots 4 to 9 as it refused slot 0.
+
+### Problems and fixes
+
+- **A refusal spoke of a lost ticket.** A run that had waited its whole time, or could not open a ticket, ended with "Nothing was done" and then
+  "Ticket lost", though it never had one. The first builder's self-test did not run into it; the second found it by reading. The line now
+  comes only after a ticket was taken, and two cases hold it so.
+- **Two guards had no test that could fail.** Putting the faults back showed it: a branch that a busy slot and an unread slot both had, and slot 0's compose file
+  with slot 5's subnet in the restore test. Both have a case now.
+- **The probe of the Kimi launcher** could start more threads than its container may have processes, once it covers ten copies. It asks 200 addresses at a time.
+- **The scan for counts reads its own script too.** Lines that mean something else carry the mark `not a slot count`.
+- One command of the second builder put a copy of a script into `/tmp`, outside its scratch folder, because `TMPDIR` was not set in that shell. It was
+  removed at once, and it had overwritten nothing.
+
+### Departures from the plan
+
+- **Free disk is read twice,** before the ticket and after it, since a ticket can take 90 minutes to come.
+- **A data folder of Docker that is not on the host** is named and not checked, as the plan's "where that path exists" means it.
+- **The "Kimi" cases for slots 4 and 9 run outside the launcher's test mode,** with a stand-in for `docker`, because test mode refuses these slots with another text.
+
+### Verified
+
+- **"REHEARSAL PASSED."** on the final code (slot 2, `--worktree`, 139 minutes on a busy host): 203 checks of `verify.sh`, "API TESTS PASSED" (`node --test` 107,
+  session cases 78, the matrix 348, roles 365, audit 65, view as 82), "UI CHECKS PASSED: 242 checks in 10 files", the restore runbook 364, the refusal
+  cases 0 failed. It took ticket 1 of the real folder, and the ticket was free again after it. After it started only this entry was written.
+- **Self-tests on the final files,** 0 failed: `slots.sh` 471 (274 before), `agent-fingerprint.sh` 275 (246), `rehearse-rebuild.sh` 431 (347), `test-ui.sh` 122
+  (110), `test-restore-runbook.sh` 325 (307), `run-kimi.sh` 318 (298), `check-clean-merge.sh` 24 (unchanged).
+- **The new cases were seen to fail.** 57 faults were planted in scratch copies of the scripts and each failed its self-test, among them: the old list `"0123"` in the fingerprint,
+  alone and with the old rule for an unread slot; `[123]` in the docs build block; `185[5-8]` in three places; `(?!rb[1-3]?-)` in the restore test; the old
+  list in `lib.mjs`; a cleanup that takes every slot's dummies; a ticket handle opened by the script itself; the word on a lost ticket left out, and said
+  always; each limit wrong; an unreadable size taken as enough. The launcher's old test, `SLOT != 0`, gives exit 2 in slots 4 and 9 as well: only the text of the refusal
+  fails, as the plan expected. One more, a wait that ends three seconds late, is not noticed: no case measures the time.
+- **The guards still fail on what they failed on.** The self-tests of before, run on the new scripts, fail only where the rule changed: `slots.sh` in four cases (three names
+  of slot 4, and slot 4 in `lib.mjs`), `agent-fingerprint.sh` in three (an event of slot 4; the guard copies from `HEAD`, two cases), `rehearse-rebuild.sh` in one
+  (a folder `-slot4`) once its stand-in for `docker` answers `docker info`, `test-ui.sh` and `test-restore-runbook.sh` in none. The one of `run-kimi.sh` was compared by text instead:
+  the new one holds every old case, with one made stricter.
+- The docs build.
+- **Time in CI,** estimated from this host: `stack` about 40 seconds more, `keycloak` one to four minutes more. Both stay clear of their limits by the plan's figures.
+- **Not verified:** CI itself; slots 4 to 9 for real, which only the orchestrator's first two rehearsals after the merge can show.
+
+### Fixes after the first review
+
+Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built in slot 3 by `opus-builder`, Claude Opus 5.6.
+
+- **S1, a folder that cannot be seen passed as absent.** The free-disk check asked `[ -e ]`, which also says no for a folder below one that may not
+  be entered. **Changed:** only a data folder that does not exist (ENOENT) is passed over, with a line that says so. Any other answer is a refusal, and so is
+  a link that leads nowhere.
+- **S1, containerd's folder.** With containerd's snapshotter the images and the build cache lie in containerd's own folder, not in Docker's.
+  **Changed:** when `docker info` names it, `/var/lib/containerd` is read by the same rule. Docker does not say where that folder is, so one kept elsewhere
+  is not found; the [runbook](/runbooks/rebuild#_7-rehearse-without-risk) says that. A `docker info` without the storage driver's status is refused.
+- **Tickets:** a symbolic link is no ticket, and the lock follows none. The orchestrator makes the folder and the files read-only (555, 444), and the
+  line in the refusal does so too; a ticket is taken from such files. A comment at `take_ticket` says why no bare `wait` may follow it.
+- **The scan for counts promised too much.** It knows the forms that counted to three and a subnet pattern without its closing dot, not every way to count, such as a list of all
+  ten. The header of `slots.sh`, ADR 0042 and the configuration reference say so now. "Fails on a count written into any other script" above is
+  too wide in the same way. The scan itself is unchanged.
+- **The stand-ins for `docker` are proved first** in the self-tests of `rehearse-rebuild.sh` and `run-kimi.sh`, as `slots.sh` did already, with one function of
+  `slots.sh` for all three. A stand-in that cannot be run stops the self-test (exit 2) before a case can reach the real `docker`.
+- **The workflow page** no longer fixes the number of tickets.
+- **Not in this round:** `seed-users.sh`, the roadmap index, the orchestrator's duties and everything of package 13.
+
+**Verified**
+
+- **"REHEARSAL PASSED."** on the final scripts (slot 3, `--worktree`, 74 minutes): 203 checks of `verify.sh`, "API TESTS PASSED" (`node --test` 107, session
+  cases 78, the matrix 348, roles 365, audit 65, view as 82), "UI CHECKS PASSED: 242 checks in 10 files", the restore runbook 364, the refusal cases 0
+  failed. After it started only this entry and one sentence of the workflow page were written.
+- Self-tests, 0 failed: `slots.sh` 475 (471 before), `rehearse-rebuild.sh` 460 (431), `run-kimi.sh` 318 (318); unchanged scripts that read
+  `slots.sh`: `agent-fingerprint.sh` 275, `test-ui.sh` 122, `test-restore-runbook.sh` 325, `check-clean-merge.sh` 24, `seed-users.sh` 30.
+- **The new cases were seen to fail** in scratch copies. The free-disk check of before failed eleven of them. One fault each: `[ -e ]` put back;
+  containerd's folder never read, and always read; its path taken from a variable; links listed as tickets; a lock that follows a link; a lock that needs to
+  write; the refusal's line without the modes; each of the three parts of the proof of a stand-in. With a stand-in that cannot be run, the self-test of before
+  called the next `docker` on the path 57 times (a harmless one, put there for this); the new one stops.
+- The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
+  with one more option, `--add-host`, which gave a working address of the same server.
+- **Not verified:** CI, and a host whose containerd keeps its data elsewhere.

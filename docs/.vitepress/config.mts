@@ -62,6 +62,7 @@ const adrs = [
   ['0038-ops-read-role', '0038 A read role for bi_app'],
   ['0039-report-object', '0039 The report object'],
   ['0040-folders', '0040 Folders'],
+  ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
 ]
 
 export default defineConfig({
