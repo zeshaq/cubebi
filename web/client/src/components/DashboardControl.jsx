@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Button from '../ui/Button.jsx';
 
 const NO_VALUE = new Set(['set', 'notSet', 'measureFilter']);
@@ -15,11 +15,17 @@ export default function DashboardControl({ widget, values, onChange }) {
   const operator = widget?.operator || 'equals';
   const label = widget?.label || widget?.member?.split('.').pop() || widget?.member || 'Filter';
   const id = useId();
-  const [draft, setDraft] = useState(() => initialValues(values, widget));
-
+  const applied = initialValues(values, widget);
+  const [draft, setDraft] = useState(applied);
+  // A refresh returns new arrays even when the applied filter is unchanged.
+  // Keep unsent typing, but follow actual changes from Reset or browser history.
+  const signature = JSON.stringify([widget?.id, widget?.member, operator, applied]);
+  const previous = useRef(signature);
   useEffect(() => {
-    setDraft(initialValues(values, widget));
-  }, [values, widget?.id, widget?.operator]);
+    if (previous.current === signature) return;
+    previous.current = signature;
+    setDraft(applied);
+  }, [signature, applied]);
 
   const apply = (event) => {
     event?.preventDefault?.();

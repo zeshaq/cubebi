@@ -150,6 +150,10 @@ export default async function dashboard(t) {
         if (++reads > 2) return new Response(JSON.stringify({ error: 'Not allowed for this content' }), { status: 403, headers });
         const body = await (await fetch(url, init)).json();
         body.layout.refresh = 900;
+        body.layout.widgets.push({
+          id: 'channel-filter', type: 'filter', member: 'sales.channel', operator: 'equals', values: [],
+          position: { x: 0, y: 90, w: 12, h: 3 },
+        });
         return new Response(JSON.stringify(body), { headers });
       };
       // Advance a scheduled read on demand, without waiting 15 minutes.
@@ -166,9 +170,11 @@ export default async function dashboard(t) {
     await page.waitFor(() => window.runRefresh && document.querySelector('.tile-fresh'), 'initial tile data');
     await page.settled();
     const loads = () => page.requests.filter(r => r.path.startsWith('/cubejs-api/')).length;
+    await page.fill('.canvas-filter input', 'Draft');
     const initial = loads();
     await page.eval(() => window.runRefresh());
     await page.settled();
+    t.equal(await page.eval(() => document.querySelector('.canvas-filter input').value), 'Draft', 'refresh keeps unsent input');
     const before = loads();
     t.ok(before > initial, 'a refresh after an access check reloads the tiles');
     await page.eval(() => window.runRefresh());
