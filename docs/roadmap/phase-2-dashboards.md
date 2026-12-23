@@ -24,12 +24,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 **Carried from epic 2.0** (its closing review, gate G2, 2026-12-18; reports in `docs/history/reviews/`):
 
-- The chart view, with 2.7.6: a wait there has no "Still working…" notice and no "Stop waiting".
-- Explore, for the task that next changes it (the first of 2.7.1 to 2.7.6):
-  - a chart stored with a `null` entry in its `filters` blanks the page as soon as the design panel shows its fields
-    (only a hand-written request stores one; the same chart failed before the epic too). The row reads the filter's
-    member before it asks whether the filter is one it cannot draw. Until it is fixed, the pattern guide and the 2.0.4
-    build-log entry say more than the code does for this one shape (pass 3, should fix 1, answered);
+- Explore follow-ups from 2.0.4
   - removing the last filter drops focus to the page body when the view has nothing to filter on and "+ Add filter" is
     hidden; a typed row limit of 0 shows 0 while 500 runs and is saved; a comment and the attribute
     `data-group-filter` still name groups only (pass 3, notes 1 to 3);
@@ -62,7 +57,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.3.1 | Filter control: operators by member type, relative and absolute dates, searchable value lists with paging | L | 2.2.2 | ☐ |
 | 2.3.2 | Mapping controls to widgets: which tiles a control applies to; tiles that cannot take a filter are flagged (checked with `/v1/dry-run`). Tiles built on Semantic SQL use `/v1/sql-filters` | M | 2.3.1 | ☐ |
 | 2.3.3 | Time-granularity switcher and field switcher (swap a measure or dimension across tiles) | M | 2.3.2 | ☐ |
-| 2.3.4 | URL state: every control value is encoded in the URL, so a link reproduces the view | M | 2.3.1 | ☐ |
+| 2.3.4 | URL state: every control value is encoded in the URL, so a link reproduces the view | M | 2.3.1 | ✅ |
 | 2.3.5 | Defaults, including defaults taken from a user attribute; clear and reset | S | 2.3.4, 1.4.1 | ☐ |
 | 2.3.6 | Presets (named combinations of control values), shared and per user | M | 2.3.4 | ☐ |
 
@@ -70,8 +65,8 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.4.1 | Click a mark to filter the other tiles; shown as removable chips; stored in the URL | M | 2.3.2, 2.3.4 | ☐ |
-| 2.4.2 | Per-dashboard switch and per-tile opt-out | S | 2.4.1 | ☐ |
+| 2.4.1 | Click a mark to filter the other tiles; shown as removable chips; stored in the URL | M | 2.3.2, 2.3.4 | ✅ |
+| 2.4.2 | Per-dashboard switch and per-tile opt-out | S | 2.4.1 | ✅ |
 | 2.4.3 | Highlight mode (dim the rest; two queries per chart) | M | 2.4.1 | ☐ |
 
 ### 2.5 Drill
@@ -83,24 +78,23 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
 
 The first controls cover equality, defaults and clearing. Clicks on six drawing types drive removable filters on other
-matching charts. The dashboard switch and per-chart opt-out are available. URL state, model-based applicability, value lists
+matching charts. The dashboard switch and per-chart opt-out are available. Links preserve the current date range, filters and chart selections. Model-based applicability, value lists
 and drill menus remain open. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
 
 ### 2.6 Charts and tables
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.6.1 | New chart types: scatter, combo (bars plus line on one axis scale), funnel, heatmap, KPI with period comparison | M | | ☐ |
+| 2.6.1 | New chart types: scatter, combo (bars plus line on one axis scale), funnel, heatmap, KPI with period comparison | M | | ✅ |
 | 2.6.2 | Chart options: series order and names, axis formats and ranges, stacking (normal, 100%), reference lines, data labels | M | | ☐ |
 | 2.6.3 | Formats from the model (`format`, currency) used everywhere in place of the hard-coded USD formatter | S | | ☐ |
 | 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
-| 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
+| 2.6.6 | A chart-type recommendation when a query changes | S | | ✅ |
 | 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ✅ |
 
-**2.6.1, first part (charts package 1, 2026-12-22):** every chart type is a file of its own under `web/client/src/components/charts/types/`
-([Charts](/reference/charts/), [ADR 0053](/decisions/0053-charts)). No new type yet, and the existing ones look as before, except that an
-unknown type is now a table and a donut without any row says so.
+The [chart registry](/reference/charts/) now includes scatter, combo, funnel and heatmap. In Explore, Style suggests a
+chart for the loaded result and lets the author choose which KPI periods to compare. These options travel with the report.
 
 ### 2.7 Explore upgrades
 
@@ -111,7 +105,7 @@ unknown type is now a table and a donut without any row says so.
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
-| 2.7.6 | Freshness indicator (`lastRefreshTime`) in Explore and the chart view (on dashboard tiles: done in 2.0.3), cancel a running query on the server (the browser's Stop waiting on tiles: done in 2.0.3, in Explore: done in 2.0.4; the chart view still has no notice and no way out of a long wait, carried from epic 2.0), CSV download | S | | ☐ |
+| 2.7.6 | Cancel a running query on the server. Explore and report views now show freshness, allow CSV downloads and let users stop waiting in the browser. | S | | ☐ |
 
 ### 2.8 Workbooks
 

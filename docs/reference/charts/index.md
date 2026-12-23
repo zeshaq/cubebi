@@ -5,6 +5,8 @@ How CubeBI decides what a chart shows, where its limits are, and how to add a ch
 
 ## The types
 
+See [Choosing a chart in Explore](./recommendation) for suggestions, Number comparisons and CSV export.
+
 | Type in `viz.type` | Name in the picker | What it needs | How it is drawn |
 |---|---|---|---|
 | `table` | Table | nothing | a table of the rows |
@@ -70,7 +72,7 @@ All paths are under `web/client/src/components/`.
 | `Chart.jsx` | The component the pages use. It shows what `whatToDraw` answers and decides nothing itself |
 | `charts/types/<id>.js` | One type |
 | `charts/views/<Name>.jsx` | A type that React draws and not ECharts |
-| `charts/settings/<id>.jsx` | The controls that only this type has. No type has any yet |
+| `charts/settings/<id>.jsx` | Type-specific controls for Number and Columns and line |
 | `charts/registry.js` | Finds the files of the three folders with Vite's `import.meta.glob` |
 | `charts/registryRules.js` | `buildRegistry`, the rules a type has to keep, and `whatToDraw` |
 | `charts/shape.js` | `describe` (what stands on the axes), `pivotRows` (the rows), `unitOf` (a measure's unit) |

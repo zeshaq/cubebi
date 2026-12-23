@@ -11099,3 +11099,14 @@ containers. No `.env` key, no volume, no change to a title, SQL, format, name, p
 - **The new checks were seen to fail:** nine faults in scratch copies (a description removed, an `ai_context` emptied, `brand` swapped for `list_price`, a reference in braces, a backslash, an
   empty view file, a web address, a text too long, an invisible character), and the browser check with one member's and with one view's text blanked. Cube itself refuses the model with the braces.
 - **Not verified:** CI, and Explore's tooltip, which a headless browser does not draw.
+
+## 2026-12-23 · Dashboard links, charts and report tools
+
+Dashboard links now carry filter values, chart selections and view-mode ranges through navigation and sign-in.
+Explore supports scatter, heatmap, combo and funnel charts, a chart suggestion and date-based KPI comparisons.
+Report views and Explore show freshness and export loaded rows. Browser cancellation only stops waiting.
+ECharts loads on demand. The platform also includes the alert evaluator, offline grading tools and sample
+model descriptions. Scheduled execution and live AI evaluation remain open.
+
+The isolated stack passed 204 checks. Platform tests, browser checks for dashboard links and model
+descriptions, and chart rendering checks cover this batch.
