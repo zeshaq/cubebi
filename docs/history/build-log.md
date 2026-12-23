@@ -10563,3 +10563,7 @@ Verification: the previous isolated rehearsal (`slot1/p163-r2/reh2.log`) reporte
 Completed grant and people APIs, private default for API creation, deliberate adoption of destination folder grants, access-based report/dashboard controls and audit records. Role caps, per-principal inheritance, a 100-direct-grant limit, self-lockout refusals and transactional audit writes are tested. The web app still creates open content until the share UI in package 5. Identity subjects must be reconciled at the DataMesh live switch.
 
 Verification: 1,487 platform tests, lint/typecheck/format, 116 web tests, client and docs builds, 216 verify self-tests and 476 slot self-tests passed. A targeted slot 1 copy built from `773b919` passed all 204 verification checks, 142 content API cases and 32 reports browser cases in light and dark at both widths. The browser-only test correction `02345b4` was copied into the same isolated test tree before that browser run; application code was unchanged. Content hashes matched after both suites. No full rebuild rehearsal or live deployment was performed.
+
+## 2026-12-23 · Route verification (1.8.2)
+
+Added unauthenticated logout-everywhere and Cube SQL parameter probes. The permission test compares every registered route with the probes and the dedicated session checks. Signed test tokens exercise row filtering and masking against database totals. Interactive sign-in remains covered separately by the API tests.

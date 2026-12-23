@@ -204,7 +204,7 @@
 # made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
 # package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
-# Default deny (plan 1.3 package 4): every data method/path pair (32 harmless requests, the two view-as routes of plan 1.4
+# Default deny (plan 1.3 package 4): every data method/path pair (every pair of `ACCESS_SPECS`, the two view-as routes of plan 1.4
 # package 8 and the four of the folders among them), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
@@ -3817,7 +3817,7 @@ before=$(last_log_id)
 # recreated) the refresh worker builds it one monthly partition at a time. Until the first partition exists the
 # API answers "No pre-aggregation partitions were built yet"; after that, until the last one exists, it answers
 # from the partitions built so far, with no error, so totals are too low. Wait (up to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
-# from the database, then check it. The product-side fix is roadmap task 5.2.5.
+# from the database, then check it. The app itself does not wait. Task 5.2.5, which was to change that, was dropped on 2026-12-08 (O13); no roadmap task replaces it.
 # The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
 # request is cut off after 30, so the wait ends within 300 seconds plus one request.
 db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
@@ -3918,8 +3918,9 @@ ACCESS_SPECS=(
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
-  'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
-  'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -'
+  'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'
+  'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
+  'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -' 'POST /api/auth/logout-everywhere {}'
   'GET /api/reports/0/grants -' 'PUT /api/reports/0/grants {}'
   'GET /api/dashboards/0/grants -' 'PUT /api/dashboards/0/grants {}'
   'GET /api/folders/0/grants -' 'PUT /api/folders/0/grants {}' 'GET /api/people -'

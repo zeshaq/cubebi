@@ -98,7 +98,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.8.1 | Update architecture, getting started, configuration reference and the rebuild runbook (Keycloak, proxy, new env keys, new ports) | S | all | ☐ |
-| 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ☐ |
+| 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ✅ |
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
@@ -302,3 +302,5 @@ providers. See the [backlog](backlog).
 - 2026-12-23: The owner approved the lightweight Codex development loop. Formal reviews, mandatory fingerprints, full per-package rehearsals and detailed model evidence are deferred to DataMesh production readiness (5.10.6). Existing Claude and Kimi configurations remain available; package 13 remains separately preserved.
 
 - 2026-12-23: Completed task 1.6.3 (package 4): grant routes, exact people lookup, private API creation, deliberate adoption of folder access, access-aware controls and the associated audit records. The targeted content API and report browser checks passed. The share dialog follows in 1.6.4.
+
+- 2026-12-23: 1.8.2 checks route coverage against the permission table. Data checks use demo-equivalent claims, without signing in as a demo user.

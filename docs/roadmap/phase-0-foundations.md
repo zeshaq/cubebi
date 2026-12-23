@@ -111,7 +111,7 @@ including the mistakes, is in the [build log](/history/build-log).
 | Whenever the pre-aggregation is built from nothing (after the first start, and whenever the Cube Store volume is recreated), queries return partial totals with no error until the build completes (well under a minute on the sample data). `scripts/verify.sh` waits for the build to complete; the app itself does not yet | 5.2.5 |
 | Server and client are plain JavaScript | 1.1.4 |
 | Outbound traffic is observed, not enforced: `cubebi-net` is an ordinary bridge network | 3.1.2 |
-| `contextToGroups` (0.6.3) has no check, because no access policy exists yet | 1.4.2, 1.8.2 |
+| Closed in 1.8.2. The access checks exercise `contextToGroups` with finance, all-countries and malformed groups. | 1.4.2, 1.8.2 |
 | The palette validator used for 0.3.3 is not in the repository, so the palette cannot be re-checked from it | 2.6.7 |
 | The G3 review did not look at the running UI or review `styles.css` | First G1 or G2 review of a UI change in Phase 1 (epic 1.3) |
 | The G3 review did not re-run backup and restore | 6.2.2 |

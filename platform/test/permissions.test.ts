@@ -3,6 +3,7 @@
 // answer to every entry, to unmatched requests and to encoded spellings, through the app with a stand-in Cube and
 // database. A refused request must be exactly 403 with the fixed body and no-store, and reach neither the database nor
 // Cube; an allowed one must reach its handler.
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
@@ -23,6 +24,7 @@ import {
   roleHolds,
   ROUTE_TABLE,
   type Permission,
+  type RouteEntry,
 } from '../src/permissions.js';
 import { ROLE_ORDER, type Role } from '../src/roles.js';
 import { Sealer } from '../src/seal.js';
@@ -195,6 +197,210 @@ describe('the table against the routes', () => {
     expect(cubePermission('dry-run', false)).toBe('cube.sql');
     for (const p of ['cubesql', 'cubesql/params', 'convert-query', 'sql-filters'])
       expect(cubePermission(p, false)).toBe('cube.semantic-sql');
+  });
+});
+
+interface AccessSpec {
+  method: string;
+  path: string;
+  body: string;
+}
+
+function parseAccessSpecs(script: string): AccessSpec[] {
+  const start = script.indexOf('ACCESS_SPECS=(');
+  if (start === -1) throw new Error('ACCESS_SPECS block is missing');
+  const bodyStart = start + 'ACCESS_SPECS=('.length;
+  const close = /\n\)/.exec(script.slice(bodyStart));
+  if (!close) throw new Error('ACCESS_SPECS block is not closed');
+  const body = script.slice(bodyStart, bodyStart + close.index);
+  const specs: AccessSpec[] = [];
+  let i = 0;
+  while (i < body.length) {
+    while (i < body.length && /\s/.test(body[i] ?? '')) i++;
+    if (i >= body.length) break;
+    if (body[i] !== "'") throw new Error('ACCESS_SPECS holds an entry that is not single-quoted');
+    const end = body.indexOf("'", i + 1);
+    if (end === -1) throw new Error('ACCESS_SPECS holds an entry that is not closed');
+    const parts = body
+      .slice(i + 1, end)
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length !== 3)
+      throw new Error(`ACCESS_SPECS entry does not hold method, path and body: ${body.slice(i + 1, end)}`);
+    const [method = '', path = '', entryBody = ''] = parts;
+    if (!/^[A-Z]+$/.test(method)) throw new Error(`ACCESS_SPECS entry holds a bad method: ${method}`);
+    if (!path.startsWith('/')) throw new Error(`ACCESS_SPECS entry holds a bad path: ${path}`);
+    if (entryBody !== '-' && entryBody !== '{}') throw new Error(`ACCESS_SPECS entry holds a bad body: ${entryBody}`);
+    specs.push({ method, path, body: entryBody });
+    i = end + 1;
+  }
+  if (specs.length === 0) throw new Error('ACCESS_SPECS block is empty');
+  return specs;
+}
+
+function pathMatchesPattern(pattern: string, path: string): boolean {
+  const want = pattern.split('/');
+  const got = path.split('/');
+  if (want.length !== got.length) return false;
+  return want.every((segment, index) =>
+    segment.startsWith(':') ? segment.length > 1 && got[index] !== '' : segment === got[index],
+  );
+}
+
+function methodCovers(entryMethod: string, specMethod: string): boolean {
+  if (entryMethod === 'ALL') return true;
+  if (entryMethod === 'HEAD') return specMethod === 'GET';
+  return entryMethod === specMethod;
+}
+
+function isMoreSpecific(other: string, pattern: string): boolean {
+  const a = other.split('/');
+  const b = pattern.split('/');
+  if (a.length !== b.length) return false;
+  if (!a.some((segment, index) => b[index]?.startsWith(':') && !segment.startsWith(':'))) return false;
+  return a.every((segment, index) => segment === b[index] || b[index]?.startsWith(':'));
+}
+
+function uncoveredRouteEntries(
+  table: readonly Pick<RouteEntry, 'method' | 'path'>[],
+  specs: readonly AccessSpec[],
+): Pick<RouteEntry, 'method' | 'path'>[] {
+  return table.filter(
+    (entry) =>
+      !specs.some(
+        (spec) =>
+          methodCovers(entry.method, spec.method) &&
+          pathMatchesPattern(entry.path, spec.path) &&
+          !table.some(
+            (other) =>
+              other.path !== entry.path &&
+              isMoreSpecific(other.path, entry.path) &&
+              pathMatchesPattern(other.path, spec.path),
+          ),
+      ),
+  );
+}
+
+const SEPARATE_CHECKS: Array<{ method: string; path: string; label: string }> = [
+  {
+    method: 'GET',
+    path: '/api/me',
+    label:
+      'GET /api/me without a cookie, with a made-up one (43 base64url characters, so it is looked up) and with two: 401 Not signed in',
+  },
+  {
+    method: 'POST',
+    path: '/api/auth/logout',
+    label: 'POST /api/auth/logout without a session: 401 (nothing to end; rule 8)',
+  },
+];
+
+describe('verify.sh ACCESS_SPECS against ROUTE_TABLE', () => {
+  const script = readFileSync(new URL('../../scripts/verify.sh', import.meta.url), 'utf8');
+
+  it('every table entry except the two separate checks is covered by ACCESS_SPECS', () => {
+    for (const separate of SEPARATE_CHECKS) {
+      expect(
+        ROUTE_TABLE.some((entry) => entry.method === separate.method && entry.path === separate.path),
+        `${separate.method} ${separate.path}`,
+      ).toBe(true);
+    }
+    const table = ROUTE_TABLE.filter(
+      (entry) =>
+        !SEPARATE_CHECKS.some(
+          (separate) => methodCovers(entry.method, separate.method) && separate.path === entry.path,
+        ),
+    );
+    expect(uncoveredRouteEntries(table, parseAccessSpecs(script))).toEqual([]);
+  });
+
+  it('the two separate checks keep their own labels in verify.sh', () => {
+    for (const separate of SEPARATE_CHECKS)
+      expect(script, `${separate.method} ${separate.path}`).toContain(separate.label);
+  });
+
+  it('a missing, empty or unparseable ACCESS_SPECS block fails', () => {
+    expect(() => parseAccessSpecs('')).toThrow();
+    expect(() => parseAccessSpecs('ACCESS_SPECS=(\n)\n')).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'GET /api/me'\n)\n")).toThrow();
+    expect(() => parseAccessSpecs('ACCESS_SPECS=(\n  GET /api/me -\n)\n')).toThrow();
+    expect(() => parseAccessSpecs('ACCESS_SPECS=(\n  "GET /api/me -"\n)\n')).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'GET api/me -'\n)\n")).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'GET /api/me x'\n)\n")).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'get /api/me -'\n)\n")).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'GET /api/me -' trailing\n)\n")).toThrow();
+    expect(() => parseAccessSpecs("ACCESS_SPECS=(\n  'GET /api/me -'\n")).toThrow();
+  });
+
+  it('a parameter is exactly one segment, literals match exactly, and HEAD is covered only by GET', () => {
+    const table = [
+      { method: 'GET', path: '/api/reports/:id' },
+      { method: 'HEAD', path: '/api/reports/:id' },
+      { method: 'GET', path: '/api/folders/:id' },
+    ] as const;
+    const covered: AccessSpec[] = [
+      { method: 'GET', path: '/api/reports/0', body: '-' },
+      { method: 'GET', path: '/api/folders/0', body: '-' },
+    ];
+    expect(uncoveredRouteEntries(table, covered)).toEqual([]);
+    expect(uncoveredRouteEntries(table, [{ method: 'GET', path: '/api/reports', body: '-' }])).toHaveLength(3);
+    expect(uncoveredRouteEntries(table, [{ method: 'GET', path: '/api/reports/0/extra', body: '-' }])).toHaveLength(3);
+    expect(uncoveredRouteEntries(table, [{ method: 'GET', path: '/api/reports/', body: '-' }])).toHaveLength(3);
+    expect(uncoveredRouteEntries(table, [{ method: 'POST', path: '/api/reports/0', body: '{}' }])).toHaveLength(3);
+    expect(uncoveredRouteEntries(table, [{ method: 'HEAD', path: '/api/reports/0', body: '-' }])).toHaveLength(3);
+    expect(
+      uncoveredRouteEntries([{ method: 'HEAD', path: '/api/me' }], [{ method: 'GET', path: '/api/me', body: '-' }]),
+    ).toEqual([]);
+    expect(
+      uncoveredRouteEntries([{ method: 'GET', path: '/api/me' }], [{ method: 'HEAD', path: '/api/me', body: '-' }]),
+    ).toHaveLength(1);
+  });
+
+  it('ALL is covered by any method, but a more specific path does not cover the generic one', () => {
+    const table = [
+      { method: 'DELETE', path: '/cubejs-api/v1/running-query/:id' },
+      { method: 'ALL', path: '/cubejs-api/v1/:a' },
+      { method: 'ALL', path: '/cubejs-api/v1/:a/:b' },
+    ] as const;
+    const runningQuery: AccessSpec = {
+      method: 'DELETE',
+      path: '/cubejs-api/v1/running-query/verify-no-such-query',
+      body: '-',
+    };
+    expect(uncoveredRouteEntries(table, [runningQuery])).toEqual([
+      { method: 'ALL', path: '/cubejs-api/v1/:a' },
+      { method: 'ALL', path: '/cubejs-api/v1/:a/:b' },
+    ]);
+    expect(
+      uncoveredRouteEntries(table, [
+        runningQuery,
+        { method: 'GET', path: '/cubejs-api/v1/meta', body: '-' },
+        { method: 'GET', path: '/cubejs-api/v1/cubesql/params', body: '-' },
+      ]),
+    ).toEqual([]);
+    expect(
+      uncoveredRouteEntries(
+        [{ method: 'ALL', path: '/cubejs-api/v1/:a' }],
+        [{ method: 'POST', path: '/cubejs-api/v1/load', body: '{}' }],
+      ),
+    ).toEqual([]);
+  });
+
+  it('dropping or changing a real entry leaves its table entries uncovered', () => {
+    const specs = parseAccessSpecs(script);
+    const withoutReports = specs.filter((spec) => !(spec.method === 'GET' && spec.path === '/api/reports'));
+    expect(
+      uncoveredRouteEntries(ROUTE_TABLE, withoutReports).map((entry) => `${entry.method} ${entry.path}`),
+    ).toContain('GET /api/reports');
+    expect(
+      uncoveredRouteEntries(ROUTE_TABLE, withoutReports).map((entry) => `${entry.method} ${entry.path}`),
+    ).toContain('HEAD /api/reports');
+    const peopleAsPost = specs.map((spec) =>
+      spec.method === 'GET' && spec.path === '/api/people' ? { ...spec, method: 'POST', body: '{}' } : spec,
+    );
+    expect(uncoveredRouteEntries(ROUTE_TABLE, peopleAsPost).map((entry) => `${entry.method} ${entry.path}`)).toContain(
+      'GET /api/people',
+    );
   });
 });
 
