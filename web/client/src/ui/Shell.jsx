@@ -57,6 +57,8 @@ export const NAV = [
   { group: 'build', href: '#/explore', label: 'Explore', icon: 'explore', needs: 'content.write', sections: ['explore'] },
   { group: 'build', href: '#/model', label: 'Data model', icon: 'model', needs: 'cube.sql', sections: ['model'] },
   { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },
+  { group: 'manage', href: '#/people', label: 'People', icon: 'people', needs: 'admin', sections: ['people'] },
+  { group: 'manage', href: '#/groups', label: 'Groups', icon: 'groups', needs: 'admin', sections: ['groups'] },
 ];
 const GROUPS = ['look', 'build', 'manage'];
 const THEMES = ['system', 'light', 'dark'];

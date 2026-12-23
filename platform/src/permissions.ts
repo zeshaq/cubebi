@@ -113,6 +113,10 @@ export const PATHS = {
   dashboardOrder: '/api/dashboards/:id/order',
   queryLog: '/api/query-log',
   auditLog: '/api/audit-log',
+  adminPeople: '/api/admin/people',
+  adminPerson: '/api/admin/people/:id',
+  adminGroups: '/api/admin/groups',
+  adminGroup: '/api/admin/groups/:id',
   viewAs: '/api/admin/view-as',
   cubeCancel: '/cubejs-api/v1/running-query/:id',
   cubeOne: '/cubejs-api/v1/:a',
@@ -174,6 +178,10 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   ...read(PATHS.queryLog, 'query-log.read'),
   // The audit search (plan 1.7 package 2): an admin's, with the effective role, so refused under a lower role's context.
   ...read(PATHS.auditLog, 'admin'),
+  ...read(PATHS.adminPeople, 'admin'),
+  ...read(PATHS.adminPerson, 'admin'),
+  ...read(PATHS.adminGroups, 'admin'),
+  ...read(PATHS.adminGroup, 'admin'),
   // Start and stop a view-as context (plan 1.4 package 8): an admin's, decided with the real role.
   { method: 'POST', path: PATHS.viewAs, permission: 'admin', realRole: true },
   { method: 'DELETE', path: PATHS.viewAs, permission: 'admin', realRole: true },

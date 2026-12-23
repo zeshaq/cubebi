@@ -18,6 +18,8 @@ const base = {
   CUBEBI_SESSION_KEY: SESSION_KEY,
   KEYCLOAK_PUBLIC_URL: `${PUBLIC_URL}/auth`,
   KEYCLOAK_URL: 'http://keycloak:8080/auth',
+  KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+  KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
   KEYCLOAK_PLATFORM_CLIENT_SECRET: CLIENT_SECRET,
 };
 
@@ -42,6 +44,7 @@ describe('loadConfig', () => {
       publicUrl: PUBLIC_URL,
       keycloakPublicUrl: `${PUBLIC_URL}/auth`,
       keycloakUrl: 'http://keycloak:8080/auth',
+      keycloakAdminUrl: base.KEYCLOAK_ADMIN_URL,
       // Plan 1.4 package 4: with none of the provider's keys set, exactly the values the platform held as constants.
       provider: {
         external: false,
@@ -79,6 +82,7 @@ describe('loadConfig', () => {
       'sessionKey',
       'platformClientSecret',
       'oidcClientSecret',
+      'directoryClientSecret',
     ]);
     const keyBytes = Buffer.from(SESSION_KEY, 'hex');
     const printed = [
@@ -98,6 +102,7 @@ describe('loadConfig', () => {
       keyBytes.toString('base64'),
       inspect(keyBytes),
       CLIENT_SECRET,
+      base.KEYCLOAK_DIRECTORY_CLIENT_SECRET,
     ]) {
       expect(printed).not.toContain(secret);
     }
@@ -136,6 +141,10 @@ describe('loadConfig', () => {
     ['KEYCLOAK_PUBLIC_URL', { ...base, KEYCLOAK_PUBLIC_URL: '' }],
     ['KEYCLOAK_URL', { ...base, KEYCLOAK_URL: undefined }],
     ['KEYCLOAK_URL', { ...base, KEYCLOAK_URL: '' }],
+    ['KEYCLOAK_DIRECTORY_CLIENT_SECRET', { ...base, KEYCLOAK_DIRECTORY_CLIENT_SECRET: undefined }],
+    ['KEYCLOAK_DIRECTORY_CLIENT_SECRET', { ...base, KEYCLOAK_DIRECTORY_CLIENT_SECRET: '' }],
+    ['KEYCLOAK_ADMIN_URL', { ...base, KEYCLOAK_ADMIN_URL: undefined }],
+    ['KEYCLOAK_ADMIN_URL', { ...base, KEYCLOAK_ADMIN_URL: '' }],
     ['KEYCLOAK_PLATFORM_CLIENT_SECRET', { ...base, KEYCLOAK_PLATFORM_CLIENT_SECRET: undefined }],
     ['KEYCLOAK_PLATFORM_CLIENT_SECRET', { ...base, KEYCLOAK_PLATFORM_CLIENT_SECRET: '' }],
   ])('refuses a missing or empty %s and names it', (name, env) => {

@@ -23,6 +23,7 @@ import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
@@ -39,6 +40,7 @@ import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sess
  * record and the content routes' records are always written on the pool, in their transactions.
  */
 export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit' | 'cookies'>> & {
+  directoryFetch?: typeof fetch;
   oidc?: Oidc;
   audit?: Pick<AuditLog, 'after'>;
 };
@@ -74,10 +76,13 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(requireSession(checker, cookies));
   app.use(defaultDeny);
   // These answers name people. Cover failures before the route, including parser errors.
-  app.use([PATHS.people, PATHS.reportGrants, PATHS.dashboardGrants, PATHS.folderGrants], (_req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    next();
-  });
+  app.use(
+    [PATHS.adminPeople, PATHS.adminGroups, PATHS.people, PATHS.reportGrants, PATHS.dashboardGrants, PATHS.folderGrants],
+    (_req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+  );
   const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
   app.use((req, res, next) => {
     if (req.method === 'POST' && req.path === '/internal/query-log') {
@@ -105,6 +110,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // permission that depends on the kind of query, so they are given the same refusal hook.
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
+  registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(app, pool, onRefused);

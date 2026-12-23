@@ -123,12 +123,14 @@ trap cleanup EXIT
 # Made-up passwords for this run only (exported: containers get them by name). OLD_* keep earlier values for the checks.
 rand() { openssl rand -hex 18; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+export KEYCLOAK_DIRECTORY_CLIENT_SECRET
+KEYCLOAK_DIRECTORY_CLIENT_SECRET="$(openssl rand -hex 32)"
 export KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD APP_DB_PASSWORD
 APP_DB_PASSWORD="$(rand)"
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(openssl rand -hex 32)"
 CUBEBI_FIRST_ADMIN_PASSWORD="$(openssl rand -hex 24)"
-SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
+SECRETS=("$KEYCLOAK_DIRECTORY_CLIENT_SECRET" "$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
   "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$CUBEBI_FIRST_ADMIN_PASSWORD" "$APP_DB_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
@@ -321,7 +323,7 @@ start_keycloak
 # tests that part); it needs the app's public URL and the client secret.
 REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER"
   -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-  -e CUBEBI_PUBLIC_URL="${KC_PUBLIC%/auth}" -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
+  -e CUBEBI_PUBLIC_URL="${KC_PUBLIC%/auth}" -e KEYCLOAK_DIRECTORY_CLIENT_SECRET -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
 TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [extra docker run options...]: one run of the realm driver, in the foreground; sets OUT and RC.
 run_driver() {
@@ -462,7 +464,7 @@ check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0
 # This Postgres logs every statement with its values (log_statement=all, for case E). Keycloak keeps the client secret
 # of bi-platform in its database in plain text, so that one value is in this log by design of the test; cubebi-db logs
 # no statement (ADR 0023), and scripts/test-realm.sh checks a Postgres that logs as cubebi-db does for every secret.
-pg_passwords=(); for v in "${SECRETS[@]}"; do [ "$v" = "$KEYCLOAK_PLATFORM_CLIENT_SECRET" ] || pg_passwords+=("$v"); done
+pg_passwords=(); for v in "${SECRETS[@]}"; do [ "$v" = "$KEYCLOAK_PLATFORM_CLIENT_SECRET" ] || [ "$v" = "$KEYCLOAK_DIRECTORY_CLIENT_SECRET" ] || pg_passwords+=("$v"); done
 check "Postgres's log (every statement) holds none of the passwords" \
   "$(docker logs "$DB" 2>&1 | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "${pg_passwords[@]}") || true)" 0
 check "the outputs of every setup, driver and bootstrap run hold none" "$(leaks "$ALL_OUTPUT")" 0

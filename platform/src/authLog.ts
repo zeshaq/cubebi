@@ -11,6 +11,7 @@
 
 /** The patterns every line must match. */
 export const AUTH_LOG_PATTERNS: readonly RegExp[] = [
+  /^directory failed: (timeout|network|token_refused|forbidden|bad_answer)$/,
   /^session check ok$/,
   /^session check ended: [a-z_]{1,40}$/,
   /^session check failed: [a-z_]{1,40}$/,

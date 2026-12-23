@@ -288,6 +288,8 @@ describe('the routes with a pool that fails (a database restart)', () => {
       CUBEBI_SESSION_KEY: key,
       KEYCLOAK_PUBLIC_URL: 'http://127.0.0.1:18550/auth',
       KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+      KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
       KEYCLOAK_PLATFORM_CLIENT_SECRET: CLIENT_SECRET,
     });
     const app = createApp(config, pool, { log: (l) => lines.push(l) });

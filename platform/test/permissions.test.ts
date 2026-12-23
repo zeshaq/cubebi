@@ -96,6 +96,8 @@ describe('the table against the routes', () => {
     CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
     KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
     KEYCLOAK_URL: 'http://keycloak:8080/auth',
+    KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+    KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
     KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
   });
   const app = createApp(config, {} as pg.Pool, {
@@ -156,12 +158,21 @@ describe('the table against the routes', () => {
     const cancel = ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeCancel);
     expect(ROUTE_TABLE[cancel]).toEqual({ method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' });
     expect(cancel).toBeLessThan(ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeTwo));
-    // Exactly the audit search (plan 1.7 package 2) and the two view-as entries need admin, and exactly the view-as two
+    // The directory, audit search (plan 1.7 package 2) and the two view-as entries need admin, and exactly the view-as two
     // are decided with the real role (plan 1.4 package 8): an admin in a context of a lower role can always stop it, and
     // a second start reaches its 409, while the audit search is refused there.
     expect(ROUTE_TABLE.filter((e) => e.permission === 'admin').map((e) => `${e.method} ${e.path}`)).toEqual([
       `GET ${PATHS.auditLog}`,
       `HEAD ${PATHS.auditLog}`,
+      `GET ${PATHS.adminPeople}`,
+      `HEAD ${PATHS.adminPeople}`,
+      `GET ${PATHS.adminPerson}`,
+      `HEAD ${PATHS.adminPerson}`,
+      `GET ${PATHS.adminGroups}`,
+      `HEAD ${PATHS.adminGroups}`,
+      `GET ${PATHS.adminGroup}`,
+      `HEAD ${PATHS.adminGroup}`,
+
       `POST ${PATHS.viewAs}`,
       `DELETE ${PATHS.viewAs}`,
     ]);
@@ -509,9 +520,12 @@ describe('the gate, for each role', () => {
       CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
       KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
       KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+      KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
       KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
     });
     const app = createApp(config, pool, {
+      directoryFetch: () => Promise.resolve(new Response(null, { status: 403 })),
       oidc,
       store: new Proxy({} as MemoryStore, {
         get: (_target, property: string) => {
@@ -617,7 +631,7 @@ describe('the gate, for each role', () => {
     path: string;
     body?: unknown;
     permission: Permission;
-    reaches: 'db' | 'cube' | 'none';
+    reaches: 'directory' | 'db' | 'cube' | 'none';
     fresh?: boolean;
   }> = [
     { method: 'POST', path: '/api/auth/logout', permission: 'signed-in', reaches: 'none', fresh: true },
@@ -716,6 +730,34 @@ describe('the gate, for each role', () => {
     },
     { method: 'GET', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
+    { method: 'GET', path: '/api/admin/people', permission: 'admin', reaches: 'directory' },
+    { method: 'HEAD', path: '/api/admin/people', permission: 'admin', reaches: 'directory' },
+    {
+      method: 'GET',
+      path: '/api/admin/people/12345678-abcd-1234-abcd-123456789012',
+      permission: 'admin',
+      reaches: 'directory',
+    },
+    {
+      method: 'HEAD',
+      path: '/api/admin/people/12345678-abcd-1234-abcd-123456789012',
+      permission: 'admin',
+      reaches: 'directory',
+    },
+    { method: 'GET', path: '/api/admin/groups', permission: 'admin', reaches: 'directory' },
+    { method: 'HEAD', path: '/api/admin/groups', permission: 'admin', reaches: 'directory' },
+    {
+      method: 'GET',
+      path: '/api/admin/groups/12345678-abcd-1234-abcd-123456789012',
+      permission: 'admin',
+      reaches: 'directory',
+    },
+    {
+      method: 'HEAD',
+      path: '/api/admin/groups/12345678-abcd-1234-abcd-123456789012',
+      permission: 'admin',
+      reaches: 'directory',
+    },
     { method: 'GET', path: '/api/audit-log', permission: 'admin', reaches: 'db' },
     { method: 'HEAD', path: '/api/audit-log', permission: 'admin', reaches: 'db' },
     {
@@ -804,6 +846,7 @@ describe('the gate, for each role', () => {
       if (expectHolds(effective(who), c.permission)) {
         expect([401, 403], label).not.toContain(a.status);
         expect(a.body, label).not.toBe(JSON.stringify(ROLE_REFUSAL));
+        if (c.reaches === 'directory') expect(a.status, label).toBe(503); // our directory token stub refuses every request
         if (c.reaches === 'db') expect(queries, `${label} reached the database`).toBeGreaterThan(0);
         if (c.reaches === 'cube') expect(cube.seen.length, `${label} reached Cube`).toBe(1);
         if (c.reaches === 'none') expect(a.status, label).toBe(200);

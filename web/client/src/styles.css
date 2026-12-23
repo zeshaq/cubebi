@@ -472,3 +472,17 @@ button.link:hover { text-decoration: underline; background: none; }
 .audit-result td:nth-child(n + 5) { min-width: 100px; white-space: normal; overflow-wrap: anywhere; }
 .audit-result td:nth-child(6) { min-width: 140px; }
 .audit-subject { display: block; }
+/* People and groups: the same search form and result card as the audit log, plus the detail pages' definition lists. */
+.directory-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); align-items: end; gap: var(--space-3); }
+.directory-filters .field { min-width: 0; }
+.directory-filters button { justify-self: start; }
+.directory-filters input, .directory-filters select { width: 100%; min-width: 0; }
+.directory-result { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
+.directory-result .table-wrap { max-height: none; }
+.directory-truncated { margin: 0; }
+.directory-pager { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.directory-details { display: grid; gap: var(--space-2); margin: 0; }
+.directory-details > div { display: grid; grid-template-columns: minmax(120px, 200px) 1fr; gap: var(--space-3); }
+.directory-details dt { color: var(--ink-2); font-size: 12px; }
+.directory-details dd { margin: 0; overflow-wrap: anywhere; }
+.directory-change { margin: 0; }

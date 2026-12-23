@@ -653,6 +653,8 @@ describe('the content routes: each change and its record in one transaction (rul
       CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
       KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
       KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+      KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
       KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
     });
     const app = createApp(config, pool, {

@@ -198,6 +198,8 @@ trap cleanup EXIT
 # Made-up secrets for this run only (exported: containers get them by name).
 rand() { openssl rand -hex "${1:-18}"; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+export KEYCLOAK_DIRECTORY_CLIENT_SECRET
+KEYCLOAK_DIRECTORY_CLIENT_SECRET="$(openssl rand -hex 32)"
 export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET DEMO_USERS_PASSWORD OIDC_NEW_PASSWORD CUBEBI_FIRST_ADMIN_PASSWORD
 export APP_DB_PASSWORD
 APP_DB_PASSWORD="$(rand)"
@@ -205,7 +207,7 @@ POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASS
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; OIDC_PASSWORD="$(rand)"
 DEMO_USERS_PASSWORD="$(rand 24)"; OIDC_NEW_PASSWORD="$(rand)"; CUBEBI_FIRST_ADMIN_PASSWORD="$(rand 24)"
 OIDC_CLIENT_SECRET=""
-SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
+SECRETS=("$KEYCLOAK_DIRECTORY_CLIENT_SECRET" "$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
   "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD" "$CUBEBI_FIRST_ADMIN_PASSWORD"
   "$APP_DB_PASSWORD")
 remember() { SECRETS+=("$1"); }
@@ -315,8 +317,8 @@ print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_key
     if docker inspect "$PLAT" >/dev/null 2>&1; then PLAT_LOG+="$(docker logs "$PLAT" 2>&1)"$'\n'; docker rm -fv "$PLAT" >/dev/null; fi
     APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@db:5432/bi_app" CUBEJS_API_SECRET="$CUBE_SECRET" \
       docker run -d --name "$PLAT" --network "$NET" --network-alias platform --memory 512m -v "$CA_VOL:/ca:ro" \
-      -e APP_DB_URL -e CUBEJS_API_SECRET -e CUBEBI_SESSION_KEY -e KEYCLOAK_PLATFORM_CLIENT_SECRET \
-      -e PORT=8080 -e CUBE_URL=http://cube:4000 -e CUBEBI_PUBLIC_URL="$APP_URL" -e KEYCLOAK_PUBLIC_URL="$APP_URL/auth" \
+      -e APP_DB_URL -e CUBEJS_API_SECRET -e CUBEBI_SESSION_KEY -e KEYCLOAK_DIRECTORY_CLIENT_SECRET -e KEYCLOAK_PLATFORM_CLIENT_SECRET \
+      -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:18456/auth -e PORT=8080 -e CUBE_URL=http://cube:4000 -e CUBEBI_PUBLIC_URL="$APP_URL" -e KEYCLOAK_PUBLIC_URL="$APP_URL/auth" \
       -e KEYCLOAK_URL=http://keycloak:8080/auth "${IDP_ENV[@]}" -e CUBEBI_OIDC_CA_FILE=/ca/local.pem "$@" "$IMG_PLAT" >/dev/null ||
       die "could not start $PLAT ($label)"
     local t0=$SECONDS
@@ -583,7 +585,9 @@ fi
 echo "== Build the images from this tree"
 docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"
 docker build -q --target server -t "$IMG_KC" keycloak >/dev/null || die "the build of $IMG_KC failed"
-docker build -q --target realm -t "$IMG_REALM" keycloak >/dev/null || die "the build of $IMG_REALM failed"
+# This fixture exercises historical migrations and deliberately installs its own 0007.
+# The normal copy tests exercise the full directory migration.
+{ cat keycloak/Dockerfile; printf '\nUSER 0\nRUN rm /opt/cubebi/realm/0007_directory_client.sh && sed -i "/^# directory client: begin/,/^# directory client: end/d" /opt/cubebi/realm/driver.sh\nUSER 1000\n'; } | docker build -q --target realm -t "$IMG_REALM" -f - keycloak >/dev/null || die "the build of $IMG_REALM failed"
 # The pinned Node image for tests/realm/oidc-flow.mjs is pulled here, before any case, so no `docker run` of it pulls
 # (G1 review of package 2, pass 3, B1: on a machine without it, the first run's pull messages blanked case D's checks).
 # Only when it is not here yet (G1 review of package 2, pass 4, note 1: a pull asks the registry even then).
@@ -670,7 +674,7 @@ echo "  ....  $KC ready after $((SECONDS - t0)) s"
 # The driver's environment; every secret goes by name only.
 REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e CUBEBI_PUBLIC_URL="$APP_URL"
   -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER" -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER"
-  -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
+  -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD -e KEYCLOAK_DIRECTORY_CLIENT_SECRET -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
 TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [image] [extra docker run options...]: one run of the realm driver; sets OUT and RC.
 run_driver() {

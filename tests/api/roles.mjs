@@ -282,6 +282,64 @@ async function signedIn(user) {
   return { jar, csrf: m.body.csrfToken, me: m.body };
 }
 
+// All five identities use the same existing objects. Never print a directory answer, even on failure.
+async function directoryChecks() {
+  section('The directory is read-only and available only to the effective Admin');
+  const admin = sessions.get('admin');
+  const people = '/api/admin/people';
+  const groups = '/api/admin/groups';
+  const personPath = `${people}/${admin.me.sub}`;
+  const list = await send(admin, 'GET', `${groups}?limit=100`);
+  const finance = list.json?.rows?.find((g) => g.name === 'finance');
+  check('the group list contains finance', [list.status, !!finance], [200, true]);
+  const groupPath = `${groups}/${finance?.id ?? randomUUID()}`;
+  const keys = (object) => Object.keys(object ?? {}).sort().join(' ');
+  for (const identity of IDS) {
+    const s = sessions.get(identity.who);
+    for (const [name, path] of [['people', people], ['groups', groups], ['person', personPath], ['group', groupPath]]) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await send(s, method, path);
+        const label = `${identity.who}: ${method} directory ${name}`;
+        if (identity.role !== 'admin') {
+          check(label, [response.status, response.cacheControl, response.text === (method === 'HEAD' ? '' : REFUSAL)],
+            [403, 'no-store', true]);
+          continue;
+        }
+        check(label, [response.status, response.cacheControl], [200, 'no-store']);
+        if (method === 'HEAD' || response.status !== 200) continue;
+        const data = response.json;
+        if (name === 'person') {
+          check('person detail only exposes allowed fields', keys(data),
+            'consoleUrl country effective email enabled groups groupsTruncated id name roles username');
+          check('the selected admin has the expected effective access',
+            [data?.id === admin.me.sub, data?.effective?.role, data?.effective?.country === 'Germany', data?.effective?.countryFrom,
+              data?.effective?.finance, data?.effective?.allCountries], [true, 'admin', true, 'person', false, false]);
+        } else if (name === 'group') {
+          check('group detail only exposes allowed fields', keys(data),
+            'consoleUrl country id members name path roles subgroups subgroupsTruncated truncated');
+          check('finance includes members with only the allowed fields',
+            data?.members?.some((r) => keys(r) === 'country email enabled id name username'), true);
+        } else {
+          check('the list only exposes rows and a paging flag', keys(data), 'rows truncated');
+          check('the list excludes service accounts and exposes only the allowed fields',
+            data?.rows?.every((r) => name === 'groups' ? keys(r) === 'id name path'
+              : keys(r) === 'country email enabled id name username' && !r.username.startsWith('service-account-')), true);
+        }
+      }
+    }
+  }
+  const search = await send(admin, 'GET', `${people}?q=${encodeURIComponent(admin.me.username)}`);
+  check('search by the full sign-in name finds the signed-in admin', [search.status, search.json?.rows?.[0]?.id === admin.me.sub], [200, true]);
+  const first = await send(admin, 'GET', `${people}?limit=2`);
+  const second = await send(admin, 'GET', `${people}?limit=2&first=2`);
+  check('two pages have distinct people and more rows remain', [first.json?.truncated, second.json?.truncated,
+    new Set([...(first.json?.rows ?? []), ...(second.json?.rows ?? [])].map((r) => r.id)).size], [true, true, 4]);
+  for (const [path, expected] of [[people + '?q=a&q=b', 400], [groups + '?limit=1.5', 400], [people + '/invalid', 404],
+    [groups + '/' + randomUUID(), 404]]) {
+    check('directory refuses invalid input or an unknown object', (await send(admin, 'GET', path)).status, expected);
+  }
+}
+
 async function main() {
   section('The five identities sign in once; GET /api/me names the effective role and its permissions');
   for (const id of IDS) {
@@ -290,6 +348,8 @@ async function main() {
     check(`${id.who}: role, roles and permissions`, [s.me.role, s.me.roles, s.me.permissions],
       [id.role, id.who === 'none' ? [] : [id.who], permissionsOf(id.role)]);
   }
+
+  await directoryChecks();
 
   // The fixture: a report and a dashboard with one tile, made by the Explorer.
   const ex = sessions.get('explorer');

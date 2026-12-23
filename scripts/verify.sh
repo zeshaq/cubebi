@@ -1321,7 +1321,7 @@ try:
         # review of package 2, S4).
         clients = docs[0]
         want("client ids", sorted(c.get("clientId") for c in clients),
-             ["account", "account-console", "admin-cli", "bi-platform", "broker", "realm-management", "security-admin-console"])
+             ["account", "account-console", "admin-cli", "bi-directory", "bi-platform", "broker", "realm-management", "security-admin-console"])
         grants = sorted(c.get("clientId") for c in clients if c.get("directAccessGrantsEnabled") is not False)
         if grants:
             bad.append("direct access grant allowed (or unreadable) for: " + ", ".join(str(g) for g in grants))
@@ -3161,8 +3161,8 @@ $h3  model/views/sales.yml"
     case "$(rd security "" "$good_sec" "$(mut "$good_flow" "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
   done
   expect "security: each of $n differences (the policy changed or missing, brute force off or other numbers, no permanent lockout, the OTP policy, another browser flow; the OTP form or the condition disabled, WebAuthn enabled, the subflow required, renamed or missing) fails" "$n" "$fails"
-  good_clients='[{"clientId":"account","directAccessGrantsEnabled":false},{"clientId":"account-console","directAccessGrantsEnabled":false},{"clientId":"admin-cli","directAccessGrantsEnabled":false},{"clientId":"bi-platform","directAccessGrantsEnabled":false,"secret":"made-up-secret-0123456789abcdef0123456789"},{"clientId":"broker","directAccessGrantsEnabled":false},{"clientId":"realm-management","directAccessGrantsEnabled":false},{"clientId":"security-admin-console","directAccessGrantsEnabled":false}]'
-  expect "clients: the built-ins and bi-platform, no direct grant: OK" OK "$(rd clients "" "$good_clients")"
+  good_clients='[{"clientId":"account","directAccessGrantsEnabled":false},{"clientId":"account-console","directAccessGrantsEnabled":false},{"clientId":"admin-cli","directAccessGrantsEnabled":false},{"clientId":"bi-platform","directAccessGrantsEnabled":false,"secret":"made-up-secret-0123456789abcdef0123456789"},{"clientId":"bi-directory","directAccessGrantsEnabled":false},{"clientId":"broker","directAccessGrantsEnabled":false},{"clientId":"realm-management","directAccessGrantsEnabled":false},{"clientId":"security-admin-console","directAccessGrantsEnabled":false}]'
+  expect "clients: the built-ins, bi-directory and bi-platform, no direct grant: OK" OK "$(rd clients "" "$good_clients")"
   fails=0; n=0
   for mut_spec in 'd[2]["directAccessGrantsEnabled"]=True' 'd[5]["directAccessGrantsEnabled"]=True' 'del d[0]["directAccessGrantsEnabled"]' \
     'd.append({"clientId":"added-by-hand","directAccessGrantsEnabled":False})' 'del d[3]' 'd[3]["clientId"]="other"'; do
@@ -3913,6 +3913,7 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
   'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
@@ -4314,7 +4315,7 @@ KR2="realm cubebi: enabled, sslRequired external, registration, password reset, 
 KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
 KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
 KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
-KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
+KR6="the clients of realm cubebi are Keycloak's built-ins, bi-directory and bi-platform, and none allows a direct access grant"
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
 KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"
