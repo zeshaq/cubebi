@@ -55,7 +55,9 @@ function Drawing({ option, name, height, points, onPick, onMark, echarts }) {
     if (!interactive) return;
     const chart = inst.current;
     const click = (event) => {
-      if (!onPick) {
+      if (!onPick || event.type === 'contextmenu') {
+        if (!onMark) return;
+        event.event?.event?.preventDefault?.();
         const { componentType, dataIndex, seriesIndex } = event;
         if (componentType !== 'series' || !Number.isInteger(dataIndex) || !Number.isInteger(seriesIndex)) return;
         const mark = markOfPoint(points, dataIndex, seriesIndex);
@@ -66,7 +68,12 @@ function Drawing({ option, name, height, points, onPick, onMark, echarts }) {
       if (pick) onPick(pick);
     };
     chart.on('click', click);
-    return () => { if (!chart.isDisposed()) chart.off('click', click); };
+    if (onMark) chart.on('contextmenu', click);
+    return () => {
+      if (chart.isDisposed()) return;
+      chart.off('click', click);
+      chart.off('contextmenu', click);
+    };
   }, [points, onPick, onMark, interactive]);
   return <div ref={el} className="chart-drawing" role="img" aria-label={name} style={{ height }} />;
 }

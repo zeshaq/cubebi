@@ -22,6 +22,8 @@ const HARMLESS = [
   ['PUT', '/api/dashboards/0', {}], ['DELETE', '/api/dashboards/0'],
   ['POST', '/api/dashboards/0/items', {}], ['PUT', '/api/dashboards/0/items/0', {}],
   ['DELETE', '/api/dashboards/0/items/0'], ['PUT', '/api/dashboards/0/order', {}],
+  ['GET', '/api/dashboards/0/presets'], ['POST', '/api/dashboards/0/presets', {}],
+  ['PUT', '/api/dashboards/0/presets/0', {}], ['DELETE', '/api/dashboards/0/presets/0'],
   ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'], ['GET', '/cubejs-api/v1/load'],
   ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
 ];

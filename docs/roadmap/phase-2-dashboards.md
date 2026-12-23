@@ -54,12 +54,12 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.3.1 | Filter control: operators by member type, relative and absolute dates, searchable value lists with paging | L | 2.2.2 | ☐ |
+| 2.3.1 | Filter control: operators by member type, relative and absolute dates, searchable value lists with paging | L | 2.2.2 | ✅ |
 | 2.3.2 | Mapping controls to widgets: which tiles a control applies to; tiles that cannot take a filter are flagged (checked with `/v1/dry-run`). Tiles built on Semantic SQL use `/v1/sql-filters` | M | 2.3.1 | ☐ |
 | 2.3.3 | Time-granularity switcher and field switcher (swap a measure or dimension across tiles) | M | 2.3.2 | ☐ |
 | 2.3.4 | URL state: every control value is encoded in the URL, so a link reproduces the view | M | 2.3.1 | ✅ |
-| 2.3.5 | Defaults, including defaults taken from a user attribute; clear and reset | S | 2.3.4, 1.4.1 | ☐ |
-| 2.3.6 | Presets (named combinations of control values), shared and per user | M | 2.3.4 | ☐ |
+| 2.3.5 | Defaults, including defaults taken from a user attribute; clear and reset | S | 2.3.4, 1.4.1 | ✅ |
+| 2.3.6 | Presets (named combinations of control values), shared and per user | M | 2.3.4 | ✅ |
 
 ### 2.4 Cross-filtering
 
@@ -67,7 +67,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 |---|---|---|---|---|
 | 2.4.1 | Click a mark to filter the other tiles; shown as removable chips; stored in the URL | M | 2.3.2, 2.3.4 | ✅ |
 | 2.4.2 | Per-dashboard switch and per-tile opt-out | S | 2.4.1 | ✅ |
-| 2.4.3 | Highlight mode (dim the rest; two queries per chart) | M | 2.4.1 | ☐ |
+| 2.4.3 | Highlight mode (dim the rest; two queries per chart) | M | 2.4.1 | ✅ |
 
 ### 2.5 Drill
 
@@ -75,20 +75,20 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 |---|---|---|---|---|
 | 2.5.1 | Drill-down on a value using `drill_members`, and time drill-down through granularities | M | 2.2.2 | ✅ |
 | 2.5.2 | Drill-through: dimension `links` with a `dashboard:` target in the model, dashboard slugs, and a landing dashboard that applies the passed filters | M | 2.3.4 | ☐ |
-| 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
+| 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ✅ |
 
-The first controls cover equality, defaults and clearing. Clicks on six drawing types drive removable filters on other
-matching charts. The dashboard switch and per-chart opt-out are available. Links preserve the current date range, filters and chart selections. Model-based applicability, value lists
-and the full value menu remain open. See [drill-down and printing](/guide/drill). Layout files require existing reports. Full workbook exchange remains in 2.9.1.
+[Dashboard controls](/reference/dashboard-format#sharing-a-filtered-view) now support typed filters, profile defaults,
+searchable values, saved views and highlighting. Use the [value menu](/guide/drill) to act on a mark or cell.
+Model-based applicability and SQL mapping remain open in 2.3.2. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
 
 ### 2.6 Charts and tables
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.6.1 | New chart types: scatter, combo (bars plus line on one axis scale), funnel, heatmap, KPI with period comparison | M | | ✅ |
-| 2.6.2 | Chart options: series order and names, axis formats and ranges, stacking (normal, 100%), reference lines, data labels | M | | ☐ |
+| 2.6.2 | Chart options: series order and names, axis formats and ranges, stacking (normal, 100%), reference lines, data labels | M | | ✅ |
 | 2.6.3 | Formats from the model (`format`, currency) used everywhere in place of the hard-coded USD formatter | S | | ✅ |
-| 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
+| 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ✅ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ✅ |
 | 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ✅ |

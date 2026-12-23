@@ -7,7 +7,7 @@ export default {
   id: 'stacked',
   label: strings.label,
   order: 60,
-  uses: [],
+  uses: ['series', 'category', 'value', 'referenceLines', 'labels', 'stack'],
   problem: needsCategory,
-  build: ({ resultSet, shape, pal }) => sameForAll({ resultSet, shape, pal, kind: strings.kind, as: 'bar', stacked: true }),
+  build: (input) => sameForAll({ ...input, type: 'stacked', kind: strings.kind, as: 'bar', stacked: true }),
 };

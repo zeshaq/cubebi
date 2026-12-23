@@ -24,6 +24,7 @@ import { ROUTE_TABLE, tableEntryName, type RouteEntry } from '../src/permissions
 import { ROLE_ORDER, type Role } from '../src/roles.js';
 import { DASHBOARD_SQL } from '../src/routes/dashboards.js';
 import { FOLDER_SQL } from '../src/routes/folders.js';
+import { PRESET_SQL } from '../src/routes/presets.js';
 import { REPORT_SQL } from '../src/routes/reports.js';
 import type { ViewAsContext } from '../src/viewAs.js';
 import { TestApp } from './helpers/app.js';
@@ -421,6 +422,11 @@ describe('the class of every entry of the permission table', () => {
       'PUT /api/dashboards/:id/items/:itemId edit dashboard',
       'DELETE /api/dashboards/:id/items/:itemId edit dashboard',
       'PUT /api/dashboards/:id/order edit dashboard',
+      'GET /api/dashboards/:id/presets view dashboard',
+      'HEAD /api/dashboards/:id/presets view dashboard',
+      'POST /api/dashboards/:id/presets view dashboard',
+      'PUT /api/dashboards/:id/presets/:presetId view dashboard',
+      'DELETE /api/dashboards/:id/presets/:presetId view dashboard',
       'GET /api/reports/:id/grants full report',
       'HEAD /api/reports/:id/grants full report',
       'PUT /api/reports/:id/grants full report',
@@ -455,6 +461,9 @@ describe('through the app', () => {
     FOLDER_SQL.insert,
     FOLDER_SQL.update,
     FOLDER_SQL.delete,
+    PRESET_SQL.insert,
+    PRESET_SQL.update,
+    PRESET_SQL.delete,
     REPORT_SQL.insert,
     REPORT_SQL.update,
     REPORT_SQL.place,
@@ -486,6 +495,8 @@ describe('through the app', () => {
     'POST /api/dashboards/:id/items': { report_id: ID },
     'PUT /api/dashboards/:id/items/:itemId': { width: 2 },
     'PUT /api/dashboards/:id/order': { itemIds: [ID] },
+    'POST /api/dashboards/:id/presets': { name: 'filter', view: '', shared: false },
+    'PUT /api/dashboards/:id/presets/:presetId': { name: 'filter', view: '' },
   };
   const NEEDED = [...CONTENT_CLASSES].flatMap(([name, c]) =>
     typeof c === 'object' && 'needs' in c ? [{ name, needs: c.needs, on: c.on }] : [],

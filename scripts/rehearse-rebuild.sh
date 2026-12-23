@@ -73,7 +73,7 @@
 #      Then the refusal cases of verify.sh's deployed-configuration checks (refusal_cases below): a changed cube.js and
 #      model do not reach the running Cube and the tree check says so; an image rebuilt but not deployed fails the
 #      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
-#      --upgrade-from takes a hash of the saved content (reports, dashboards, dashboard_items, folders and grants) after seeding and
+#      --upgrade-from takes a hash of the saved content (reports, dashboards, dashboard_items, dashboard_presets, folders and grants) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
 #      test-api.sh, test-ui.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
 #      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it
@@ -997,7 +997,7 @@ PY
 }
 
 # content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of reports, dashboards,
-# dashboard_items and folders, every column, and the grants of content_grants as object, principal and level (no ids of
+# dashboard_items, dashboard_presets and folders, every column, and the grants of content_grants as object, principal and level (no ids of
 # their own and no times: ADR 0041). Before migration 0009 (plan 1.6 package 3) there were no grants and no dashboard had an
 # owner: dashboards are then read with owner_sub null, and the grants as 0009 writes them, everyone full on each
 # top-level folder and on each report and dashboard in no folder. Before 0008 (plan 1.6 package 2) nothing was in a folder: reports
@@ -1012,6 +1012,10 @@ content_hash() {
   local report=t dashboard=t
   if [ ! -f "$A/platform/migrations/0010_dashboard_documents.sql" ]; then
     report="to_jsonb(t) - 'uid'"; dashboard="to_jsonb(t) - 'document'"
+  fi
+  local presets="select '[]'"
+  if [ "$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -At -c "select to_regclass('public.dashboard_presets') is not null")" = t ]; then
+    presets="select coalesce(json_agg(t order by t.id), '[]') from dashboard_presets t"
   fi
   local out n reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
   local rows roots="select 'folder' as kind, id from folders where parent_id is null union all"
@@ -1038,7 +1042,7 @@ content_hash() {
     -c "select (select count(*) from $reports t) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
     -c "select coalesce(json_agg($report order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg($dashboard order by t.id), '[]') from $dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$presets" -c "$folders" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from ($rows) g" 2>/dev/null)" || return 1
   n="${out%%$'\n'*}"
   { [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; } || return 2

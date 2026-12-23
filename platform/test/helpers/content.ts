@@ -3,6 +3,7 @@
 // scripts/test-migrations.sh and tests/api/.
 import { AUDIT_SQL } from '../../src/audit.js';
 import { ACCESS_SQL, type ContentKind, type GrantRow, type Level } from '../../src/contentAccess.js';
+import { PRESET_SQL } from '../../src/routes/presets.js';
 import { DASHBOARD_SQL } from '../../src/routes/dashboards.js';
 import { FOLDER_SQL, type FolderRow } from '../../src/routes/folders.js';
 import { GRANT_SQL } from '../../src/routes/grants.js';
@@ -167,6 +168,14 @@ export class World {
       }
       case REPORT_SQL.place:
         return change(this.reports, a, { folder_id: b as number | null });
+      case PRESET_SQL.count:
+        return reply([{ count: 0 }]);
+      case PRESET_SQL.list:
+      case PRESET_SQL.one:
+      case PRESET_SQL.insert:
+      case PRESET_SQL.update:
+      case PRESET_SQL.delete:
+        return reply([{ id: ID, name: 'filter', view: '', shared: false, owner_sub: 'made-up-sub-explorer' }]);
       case DASHBOARD_SQL.list:
         return reply(
           this.dashboards.map((x) => ({

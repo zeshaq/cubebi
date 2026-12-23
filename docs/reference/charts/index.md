@@ -45,7 +45,19 @@ save any edits before choosing **Load again**. You can still switch to the table
 
 When the dashboard enables click filtering, select a column, bar, stacked segment, line or area point, or donut slice.
 A click uses the raw category and series values, including any grouped period. The combined donut slice, comparison
-queries and charts with multiple grouped time fields do not produce filters. Tables and numbers have no click target.
+queries and charts with multiple grouped time fields do not produce filters. Use the [value menu](/guide/drill#value-actions) for table cells.
+
+## Styling a report
+
+In Explore, run a query and choose a chart. Use **Series names and order** to rename or reorder series.
+**Axes and reference lines** controls number formats, axis bounds and up to five reference lines.
+Use labels and normal or percentage stacking where the chart supports them. Save the report to keep the style.
+
+In **Table settings**, reorder and resize columns, freeze leading columns, and choose 25, 50, 100 or 200 rows
+per page. Paging covers the result returned by the query. Pivot up to two dimensions into columns.
+Totals and subtotals use separate Cube queries across matching data, including rows beyond the report limit.
+Some queries, including those with measure filters, cannot show reliable totals. SQL tables support paging
+without pivot or totals.
 
 ## Limits
 

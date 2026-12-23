@@ -92,7 +92,7 @@ function DrillResult({ query, leftOut, onMark }) {
           {chart
             ? <Chart resultSet={resultSet} query={loadedQuery} type="bar" height={260}
                 onMark={mark => onMark({ mark, query: loadedQuery, answered: resultSet.query().timeDimensions })} />
-            : <DataTable resultSet={resultSet} query={loadedQuery} maxRows={500}
+            : <DataTable detail resultSet={resultSet} query={loadedQuery} maxRows={500}
                 onMark={onMark && (mark => onMark({ mark, query: loadedQuery, answered: resultSet.query().timeDimensions }))} />}
         </>
       )}

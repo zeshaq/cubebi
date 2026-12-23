@@ -19,3 +19,25 @@
 .combo-settings legend { font-weight: 600; overflow-wrap: anywhere; }
 .combo-settings label { display: inline-flex; gap: var(--space-1); align-items: center; margin-right: var(--space-2); }
 .combo-settings input[type="radio"] { width: auto; accent-color: var(--accent); }
+
+.chart-style, .chart-style fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+.chart-style fieldset { border: 0; padding: 0; margin: 0; }
+.chart-style summary { cursor: pointer; font-weight: 600; padding-block: var(--space-2); }
+.chart-style details { border-top: 1px solid var(--border); }
+.chart-style label { display: grid; gap: var(--space-1); }
+.chart-style :is(input, select, label, legend, details) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.chart-style :is(input:not([type="checkbox"]), select) { width: 100%; }
+.chart-style button { justify-self: start; }
+.series-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-1); }
+.series-settings-row label { grid-column: 1 / -1; }
+.series-settings-row button { min-width: 32px; justify-content: center; padding-inline: var(--space-2); }
+.chart-style .axis-range { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.chart-style .short-numbers { display: flex; align-items: center; }
+.chart-style p { margin-block: var(--space-1); }
+.chart-style legend { font-weight: 600; margin-bottom: var(--space-2); }
+.chart-style [aria-invalid="true"] { border-color: var(--danger); }

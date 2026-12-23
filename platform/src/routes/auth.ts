@@ -366,10 +366,10 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       realRole: identity.realRole,
       permissions: permissionsOf(identity.role),
       viewAs: identity.viewAs,
+      country: identity.country,
       csrfToken: s.csrfToken,
     });
   });
-
   // The view-as.stop record of each deleted row that held a context (plan 1.4 package 8), after the fact.
   const signedOutRecord = viewAsEndRecorder(d.audit, 'signed-out');
   const viewAsSignedOut = (rows: readonly SignedOutSession[]): void => {

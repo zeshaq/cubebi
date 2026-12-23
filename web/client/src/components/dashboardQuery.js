@@ -10,6 +10,7 @@
 // by a measure, a dimension or a time dimension. The filters are appended to the query's own, which is never changed, and
 // the query itself is returned when nothing applies. An SQL report (`{ sql }`) takes no Cube filters.
 
+import { relativeDates } from './dashboard/filterChoices.js';
 import { crossExtra } from './interaction/filters.js';
 
 const prefixOf = (name) => (typeof name === 'string' && name !== '' ? name.split('.')[0] : null);
@@ -45,11 +46,13 @@ export function filterQuery(query, widgetId, controls, values, cross) {
     if (control.exclude?.includes(widgetId)) continue;
     const { operator } = control;
     const chosen = values?.get(control.id) ?? control.values;
+    const relative = (operator === 'inDateRange' || operator === 'notInDateRange') && chosen.length === 1
+      ? relativeDates(chosen[0]) : null;
     const unary = ['set', 'notSet', 'measureFilter'].includes(operator);
     if (!chosen.length && (!unary || values?.has(control.id))) continue;
     for (const member of [control.member, ...(control.also || [])]) {
       if (!cubes.has(prefixOf(member))) continue;
-      added.push(unary ? { member, operator } : { member, operator, values: [...chosen] });
+      added.push(unary ? { member, operator } : { member, operator, values: relative || [...chosen] });
     }
   }
   for (const { filters } of crossExtra(cross, widgetId)) {

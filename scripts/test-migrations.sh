@@ -184,10 +184,14 @@ snapshot() {
     app_sql "$1" "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from schema_migrations" 2>/dev/null || echo "(no schema_migrations)"
   } | sha256sum | cut -c1-64
 }
-# content_hash <database>: SHA-256 of the ordered rows of reports, dashboards, dashboard_items and folders, a database
+# content_hash <database>: SHA-256 of the ordered rows of reports, dashboards, dashboard_items, dashboard_presets and folders, a database
 # before 0007, 0008 or 0009 read as they leave it, and the grants as object, principal and level (as the rehearsal takes it,
 # scripts/rehearse-rebuild.sh); only the hash is printed.
 content_hash() {
+  local presets="select '[]'"
+  if [ "$(sql "$1" "select to_regclass('public.dashboard_presets') is not null")" = t ]; then
+    presets="select coalesce(json_agg(t order by t.id), '[]') from dashboard_presets t"
+  fi
   local reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
   local rows roots="select 'folder' as kind, id from folders where parent_id is null union all"
   local kind="case when folder_id is not null then 'folder' when report_id is not null then 'report' else 'dashboard' end as kind, coalesce(folder_id, report_id, dashboard_id) as id"
@@ -208,7 +212,7 @@ content_hash() {
   docker exec "$DB" psql -X -U cubebi_admin -d "$1" -v ON_ERROR_STOP=1 -At \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$presets" -c "$folders" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from ($rows) g" | sha256sum | cut -c1-64
 }
 # newdb <name>: a database as the first-start script makes bi_app (owner bi_app, PUBLIC revoked, CONNECT and TEMP
@@ -1281,6 +1285,19 @@ check "both tiles retain their ids and reference the report UUID, wide tile firs
 CONTENT_0010="$(content_hash migtest_h)"
 runner migtest_h "$M10" d2
 check "a second run preserves the report UUID and dashboard documents" "$RC $(content_hash migtest_h)" "0 $CONTENT_0010"
+
+echo "Case S: 0011_dashboard_presets.sql preserves existing content and removes presets with a dashboard"
+M11="$(migdir m11 "$ROOT"/platform/migrations/000[1-9]_*.sql "$ROOT"/platform/migrations/001[01]_*.sql)"
+runner migtest_h "$M11" preset1
+check "the runner installs 0011 without changing the existing content" \
+  "$RC $(sql migtest_h "select max(version) from public.schema_migrations") $(content_hash migtest_h)" "0 0011 $CONTENT_0010"
+app_sql migtest_h "insert into dashboard_presets(dashboard_id, owner_sub, name, view)
+  select id, 'migtest', 'My range', 'range=last%207%20days' from dashboards where name='migtest-empty'" >/dev/null
+CONTENT_0011="$(content_hash migtest_h)"
+runner migtest_h "$M11" preset2
+check "rerunning keeps the preset" "$RC $(content_hash migtest_h) $(sql migtest_h 'select count(*) from dashboard_presets')" "0 $CONTENT_0011 1"
+app_sql migtest_h "delete from dashboards where name='migtest-empty'" >/dev/null
+check "dashboard deletion cascades to its preset" "$(sql migtest_h 'select count(*) from dashboard_presets')" 0
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

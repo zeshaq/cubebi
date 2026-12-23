@@ -7,7 +7,7 @@ export default {
   id: 'line',
   label: strings.label,
   order: 30,
-  uses: [],
+  uses: ['series', 'category', 'value', 'referenceLines', 'labels'],
   problem: needsCategory,
-  build: ({ resultSet, shape, pal }) => sameForAll({ resultSet, shape, pal, kind: strings.kind, as: 'line' }),
+  build: (input) => sameForAll({ ...input, type: 'line', kind: strings.kind, as: 'line' }),
 };

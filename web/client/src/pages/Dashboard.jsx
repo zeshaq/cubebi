@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, can } from '../api.js';
+import { api, can, currentMe } from '../api.js';
 import DashboardControl from '../components/DashboardControl.jsx';
 import AddDashboardFilter from '../components/AddDashboardFilter.jsx';
 import LayoutFile from '../components/dashboard/LayoutFile.jsx';
@@ -19,6 +19,9 @@ import {
 } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import SharePanel from '../components/sharing/SharePanel.jsx';
+import PresetsMenu from '../components/dashboard/PresetsMenu.jsx';
+import { canHighlight, completeAnswer } from '../components/interaction/highlightRules.js';
+import ValueMenu from '../components/interaction/ValueMenu.jsx';
 import DrillPanel from '../components/interaction/DrillPanel.jsx';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
@@ -205,17 +208,23 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
-  const query = useMemo(() => {
+  const type = sql ? 'table' : item.report.viz?.type || 'table';
+  const makeQuery = (cross) => {
     const q = sql || !widget ? item.report.query
-      : filterQuery(item.report.query, widget.id, view.controls, view.values, widget.crossFilter === false ? null : view.cross);
+      : filterQuery(item.report.query, widget.id, view.controls, view.values, widget.crossFilter === false ? null : cross);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
-  }, [item.report.query, sql, dateRange, view, widget]);
+  };
+  const query = makeQuery(view.cross);
+  const base = highlight && item.report.viz?.options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
+    ? makeQuery(null) : null;
+  const compare = base && JSON.stringify(base) !== JSON.stringify(query);
+  const full = useCubeQuery(compare ? base : null, { slowAfter: SLOW_AFTER });
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
   } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json' });
@@ -224,14 +233,19 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280,
   useEffect(() => {
     const changed = lastCycle.current !== cycle;
     lastCycle.current = cycle;
-    if (changed && allowed && !loading && !stopped && !isRoleRefusal(error)) retry();
+    if (changed && allowed && !loading && !stopped && !isRoleRefusal(error)) {
+      retry();
+      if (compare && !full.loading && !full.stopped && !isRoleRefusal(full.error)) full.retry();
+    }
   }, [cycle, allowed, loading, stopped, error, retry]);
-  const type = sql ? 'table' : item.report.viz?.type || 'table';
+  const paired = compare && !full.error && !full.stopped && !full.loading && !loading &&
+    JSON.stringify(loaded) === JSON.stringify(query) && JSON.stringify(full.query) === JSON.stringify(base) &&
+    completeAnswer(query, resultSet) && completeAnswer(base, full.resultSet);
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
   const toggles = !paper && type !== 'table' && (type !== 'kpi' || onDrill);
   const onMark = onDrill && !sql && !loading && resultSet
-    ? mark => onDrill({ query: loaded, mark, answered: resultSet.query().timeDimensions }) : undefined;
+    ? (mark, whole) => onDrill({ query: whole ? base : loaded, mark, answered: (whole || resultSet).query().timeDimensions }) : undefined;
 
   let body;
   if (!allowed) {
@@ -247,9 +261,13 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280,
   } else if (stopped) {
     body = <EmptyState message={strings.stopped} action={<Button onClick={retry}>{strings.retry}</Button>} />;
   } else if (resultSet && loaded) {
-    if (resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
-    else if (showTable) body = <DataTable onMark={onMark} resultSet={resultSet} query={loaded} maxRows={100} />;
-    else body = <Chart onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
+    if (!paired && resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
+    else if (showTable) body = <>
+      {paired && <strong>Selected</strong>}
+      <DataTable options={item.report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} />
+      {paired && <><strong>All</strong><DataTable options={item.report.viz?.options} resultSet={full.resultSet} query={full.query} /></>}
+    </>;
+    else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
     body = <Skeleton lines={3} />;
   }
@@ -282,6 +300,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, paper, height = 280,
           <Button onClick={stop}>{strings.stopWaiting}</Button>
         </div>
       )}
+      {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
+      {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
       {body}
     </section>
   );
@@ -315,6 +335,7 @@ function MetaInput({ value, onLeave, ...rest }) {
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
 export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) {
+  const [highlight, setHighlight] = useState(false);
   const [drill, setDrill] = useState(null);
   const roleWrites = can('content.write');
   const path = `/api/dashboards/${id}`;
@@ -761,7 +782,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile paper={paper} onDrill={!paper && !isEditing && !shareOpen ? setDrill : undefined} cycle={cycle} view={view} widget={widget}
+      ? <Tile paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
+          ? source => setDrill({ ...source, tile: widget?.id }) : undefined} cycle={cycle} view={view} widget={widget}
           onPick={!paper && !isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
           key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
@@ -930,6 +952,14 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           <Button variant="link" onClick={address.dismiss}>Dismiss</Button>
         </div>
       )}
+      {!isEditing && !paper && !presenting && !address.loading && (
+        <div className="row view-tools">
+          <PresetsMenu key={id} id={id} view={address.encoded} apply={address.applyPreset} canWrite={roleWrites}
+            canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />
+          {layout?.crossFilter && <label><input type="checkbox" checked={highlight}
+            onChange={e => setHighlight(e.target.checked)} /> Highlight matches</label>}
+        </div>
+      )}
       <ViewChips view={view} change={change} paper={paper} />
       {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
       {!isEditing && d.description && <p className="muted">{d.description}</p>}
@@ -949,8 +979,15 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           onSettings={openWidget}
           renderControl={widget => (
             <fieldset disabled={paper || isEditing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-              <DashboardControl widget={widget} values={values.get(widget.id) ?? widget.values}
-                onChange={next => change({ values: new Map(values).set(widget.id, next) })} />
+              {widget.defaultFrom && !values.has(widget.id) &&
+                <small>{currentMe()?.country ? 'From your profile' : 'Your profile has no country'}</small>}
+              <DashboardControl widget={view.controls.find(c => c.id === widget.id) ?? widget} type={view.fields.get(widget.member)}
+                values={values.get(widget.id) ?? view.controls.find(c => c.id === widget.id)?.values ?? widget.values}
+                onReset={() => { const next = new Map(values); next.delete(widget.id); change({ values: next }); }}
+                onChange={next => {
+                  if (widget.defaultFrom && !values.has(widget.id) && next.length === 1 && next[0] === currentMe()?.country) return;
+                  change({ values: new Map(values).set(widget.id, next) });
+                }} />
             </fieldset>
           )}
           renderChart={renderChart}
@@ -958,7 +995,13 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
       ) : (
         <div className="dash-grid">{d.items.map((item) => renderChart(null, item))}</div>
       )}
-      {drill && !isEditing && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
+      {drill && !drill.open && !isEditing && <ValueMenu source={drill} onClose={() => setDrill(null)}
+        onFilter={view.sources.has(drill.tile) ? pick => {
+          change({ cross: new Map(view.cross).set(drill.tile, [pick]) });
+          setDrill(null);
+        } : undefined}
+        onDrill={() => setDrill({ ...drill, open: true })} />}
+      {drill?.open && !isEditing && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
       <SidePanel
         open={panelOpen}
         focusKey={selectedId}

@@ -11147,3 +11147,12 @@ warehouse verified row scope and cost masking. The signed-in print views use the
 Switched the eight advisory slots to the local Claude CLI with Claude Opus 5.6 at high effort.
 A live trial identified a variable mismatch in a synthetic patch. The coordinator checks the reported
 model before accepting a result. The OpenCode builders and existing Claude agent profiles are unchanged.
+
+## 2026-12-23 · Dashboard controls, saved views and report presentation
+
+Integrated typed filters, country defaults, private and shared presets, highlights, value actions, chart styling
+and advanced tables. Migration 0011 adds dashboard presets. Back up before upgrading.
+Browser checks covered a real Cube instance with synthetic data. Separate database tests covered preset isolation
+and rollback. Review caught overlapping grouped bars and totals affected by measure filters.
+Selected shares now use the original bar geometry. Totals check model metadata before querying.
+SQL filter mapping remains in 2.3.2. See integration commit `b9a0cff` and subsequent review fixes.
