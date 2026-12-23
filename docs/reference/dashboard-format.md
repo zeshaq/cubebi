@@ -13,6 +13,19 @@ Migration 0010 converts existing dashboards in place. Half-width tiles occupy si
 Report links and grants stay in their original tables. The [API](/reference/http-api#dashboards) returns a layout with tile IDs
 and checks access to each report separately.
 
+## Drafts and publication
+
+Choose **Edit** to open a dashboard's shared draft. Changes save as you work. **Done** returns to the viewer and
+keeps your draft for later. Until the first publication only editors can open the new dashboard. Use **Publish**
+and confirm to make the draft visible to readers with access. If another editor saves first, CubeBI refuses
+your stale change and reloads the draft. Check what changed before retrying.
+
+Use **History** to restore an earlier publication into the draft, then check it and publish when ready.
+**Discard changes** returns the draft to the current publication. Both operations replace the shared draft.
+A version records the dashboard layout, title, description, date range and references to reports. Report definitions,
+query results, sharing, link names and folders stay current. Restoring a dashboard cannot recover a deleted report
+or grant someone access to it. Migration 0013 starts existing dashboards at version 1.
+
 ## Editing and viewing
 
 Choose **Edit** to move or resize a widget. Drag its handle or focus the handle and use the arrow keys. Enter saves the move

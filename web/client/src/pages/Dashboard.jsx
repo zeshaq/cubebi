@@ -367,6 +367,13 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const [editing, setEditing] = useState(false);
   const [transition, setTransition] = useState(false);
   const transitioning = useRef(false);
+  const focusDraft = useRef(false);
+  useEffect(() => {
+    if (!transition && focusDraft.current) {
+      focusDraft.current = false;
+      document.querySelector('.dashboard-page .draft-state')?.focus();
+    }
+  }, [transition]);
   const generation = useRef(0);
   const [draftError, setDraftError] = useState('');
   const [history, setHistory] = useState(null);
@@ -837,6 +844,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   // revision before switching views. Never publish after a failed save.
   const changeVersion = (action, number) => {
     if (transitioning.current) return;
+    focusDraft.current = action !== 'view';
     transitioning.current = true;
     setTransition(true);
     setDraftError('');

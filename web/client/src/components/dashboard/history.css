@@ -92,7 +92,7 @@
   gap: var(--space-2);
   margin: 0;
   padding: 0;
-  padding-inline-start: 1.5rem;
+  list-style: none;
   min-width: 0;
 }
 
@@ -109,11 +109,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
   overflow-wrap: anywhere;
-}
-
-.history-list li::marker {
-  color: var(--ink-2);
-  font-weight: 600;
 }
 
 .history-list li button,
@@ -170,10 +165,6 @@
 
   .draft-state {
     align-self: flex-start;
-  }
-
-  .history-list {
-    padding-inline-start: 1.25rem;
   }
 
   .history-list li {

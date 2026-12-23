@@ -25,7 +25,7 @@ export default function DraftBar({ dashboard, busy, onPublish, onDiscard, onHist
 
   return (
     <section className="draft-bar" aria-label="Dashboard draft">
-      <span role="status" className="draft-state">{status} · revision {dashboard.revision}</span>
+      <span role="status" tabIndex={-1} className="draft-state">{status} · revision {dashboard.revision}</span>
       {!confirm ? (
         <div className="draft-actions">
           {unpublished && <Button variant="primary" ref={publish} disabled={busy}

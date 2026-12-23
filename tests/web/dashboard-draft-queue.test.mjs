@@ -224,7 +224,7 @@ test('deleting a filter widget in the queue strips its id from every exclude in 
   assert.equal(requests.length, 1);
   assert.deepEqual(current.layout.widgets.map((w) => w.id), ['channel', 'tile-1']);
   assert.deepEqual(current.layout.widgets[0].exclude, ['tile-1']);
-  assert.deepEqual(d.layout.widgets[0].exclude, ['tile-1'], 'the layout given was not changed');
+  assert.deepEqual(d.layout.widgets[1].exclude, ['region', 'tile-1'], 'the layout given was not changed');
 });
 
 test('a layout intent already in effect after a reply builds no request, and a move uses the new positions', () => {

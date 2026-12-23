@@ -58,10 +58,7 @@ export default function HistoryPanel({ versions, current, onRestore, onClose, bu
 
   const confirmRestore = () => {
     if (isBusy || pendingRestore === null || pendingRestore === current || !onRestore) return;
-    const number = pendingRestore;
-    setPendingRestore(null);
-    restoreRefs.current[number]?.focus();
-    onRestore(number);
+    onRestore(pendingRestore);
   };
 
   return (
@@ -86,7 +83,7 @@ export default function HistoryPanel({ versions, current, onRestore, onClose, bu
             const confirmId = `${id}-confirm-${number}`;
             return (
               <li key={number}>
-                <strong>Version {number} · {version.name}</strong>
+                <strong>Version {number} · {version.name}</strong>{' '}
                 <span className="muted small">{version.item_count} {version.item_count === 1 ? "tile" : "tiles"}</span>
                 {isCurrent && <span aria-current="true"> {strings.current}</span>}
                 {version?.published_at && (
@@ -102,7 +99,7 @@ export default function HistoryPanel({ versions, current, onRestore, onClose, bu
                       if (element) restoreRefs.current[number] = element;
                       else delete restoreRefs.current[number];
                     }}
-                    aria-label={`Choose version ${number}`}
+                    aria-label={`Restore version ${number}`}
                     disabled={isBusy || isCurrent || !onRestore}
                     onClick={() => startRestore(number)}
                   >

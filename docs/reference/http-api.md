@@ -218,6 +218,22 @@ The 400 texts of a report, beside the shared ones:
 | `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404. With `folder_id` alone it only moves the dashboard ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
 
+For the editor workflow, create with `draft: true`. The dashboard starts with `published_version: 0` and only editors can
+see it. After the first publication the regular detail route serves the last publication. The editor opens the shared
+draft separately. Each write in the following table must carry the `revision` returned by the last read or write.
+A stale revision returns 409. Read the draft again before deciding which changes to reapply.
+
+| Request under `/api/dashboards/:id` | Body | Result with edit access and `content.write` |
+|---|---|---|
+| `GET /draft` | none | Editable dashboard with `revision`, `published_version` and `unpublished` |
+| `PUT /draft` | `{revision, change: {method, path, body}}` | Updated draft. Use the existing dashboard or item edit request with the full API path for this dashboard |
+| `POST /publish` | `{revision}` | Published dashboard and new revision |
+| `GET /versions` | none | Latest 200 publications, newest first. Publisher names require full access |
+| `POST /restore` | `{revision, number}` | Replaces the draft from a publication. The current version number discards unpublished changes |
+
+Creation without the flag and direct content edits through the original routes publish immediately. A pending draft
+blocks competing direct edits. Folder, access and link settings are independent of publication.
+
 A separate `PUT` with only `{"layout":{"widgets":[...],"crossFilter":false}}` saves the canvas. The widgets follow the
 [dashboard format](dashboard-format) with one difference. Each chart has the ID `tile-<item id>` and omits `report`.
 The server resolves that reference. Sending a report reference or invalid layout returns 400. Missing or stale tile IDs return

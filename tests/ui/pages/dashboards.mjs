@@ -73,7 +73,7 @@ export default async function dashboards(t) {
     await page.click('.draft-bar button', 'Confirm publish');
     await page.waitFor(() => document.querySelector('.draft-state')?.textContent.includes('Published version 2'), 'second publication');
     await page.click('.draft-bar button', 'History');
-    await page.click('.history-list button', 'Choose version 1');
+    await page.click('.history-list button', 'Restore version 1');
     await page.click('.history-confirm button', 'Restore version 1');
     await page.waitFor(() => document.querySelector('.toolbar input')?.value === '', 'first version restored as draft');
     await page.click('.draft-bar button', 'Discard changes');
