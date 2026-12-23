@@ -638,7 +638,7 @@ derived "$IMG_REPLACE" "$IMG_REALM" "$R/0007_test_replace.sh" '# realm: cubebi
 printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"replaced\"}}" | kc_in update "realms/$REALM" -f - >/dev/null'
 # Revision 11 S4: a script above this tree's numbers fails if any driver secret reaches its environment.
 derived "$IMG_SECRET_ENV" "$IMG_REALM" "$R/0009_test_secret_environment.sh" '# realm: cubebi
-for v in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
+for v in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_DIRECTORY_CLIENT_SECRET KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
   [ -z "${!v:-}" ] || die "$v reached a versioned realm script"
 done'
 docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
