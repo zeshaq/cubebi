@@ -249,7 +249,7 @@ reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
 | `CUBEJS_DEV_MODE` | `false` | Development mode disables authentication |
 | `CUBEJS_TELEMETRY`, `CUBESTORE_TELEMETRY` | `false` | No outbound traffic |
 | `CUBEJS_REFRESH_WORKER` | `false` on `cubebi-cube`, `true` on `cubebi-cube-refresh` | Builds are separated from queries |
-| `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). The port is declared with `expose: ["15432"]` (not published), so the Kimi launcher's reachability probe, which takes its targets from each container's exposed ports, keeps testing it. `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names, with `CUBEJS_PG_SQL_PORT` as the proof that the listing was read) |
+| `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). The port is declared with `expose: ["15432"]` (not published). `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names, with `CUBEJS_PG_SQL_PORT` as the proof that the listing was read) |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
 | `CUBEJS_DEFAULT_API_SCOPES` | `meta,data` (both Cube services) | The backstop of the API scopes (task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): with `contextToApiScopes` defined in `cube/cube.js` it restricts nothing (Cube only hands it to the hook, which never uses it); a `cube.js` deployed without the hook would give every token these scopes, never `sql`, `graphql` or `jobs`. A fixed value, not a `.env` key; `verify.sh` checks that both Cube containers hold exactly it |
@@ -294,10 +294,7 @@ All published on `127.0.0.1` only.
 | 1856x to 1864x | Temporary copies of the slots 1 to 9, ten ports each: `18550+10N` to `18556+10N` in slot N ([Slots](/reference/testing#slots)) | |
 
 Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24` in slot 0 and `10.246.(11+20N).0/24` in slot N, `.31`
-in slot 1 to `.191` in slot 9). Kimi's networks `cubebi-kimi-net1` to `-net3`: `10.246.36.0/24`, `.56` and `.76`, bridges with outbound
-internet and no published port (slot 0's `cubebi-kimi-net`, `10.246.16.0/24`, is retired after task 1.1.8, D-1.1-p10;
-the self-test uses `10.246.17.0/24` and `10.246.18.0/24` in slot 0, plus 20N in slot N; see
-[Kimi launcher](/reference/testing#kimi-launcher-run-kimi-sh)).
+in slot 1 to `.191` in slot 9).
 
 ## Scripts an operator runs
 
@@ -1114,4 +1111,6 @@ prevent.
 - <span id="the-second-provider-proof-test-realm-sh-idp"></span>[The second-provider proof (`test-realm.sh --idp`)](/reference/testing#the-second-provider-proof-test-realm-sh-idp)
 - <span id="proxy-tests-test-proxy-sh"></span>[Proxy tests (`test-proxy.sh`)](/reference/testing#proxy-tests-test-proxy-sh)
 - <span id="interface-checks-test-ui-sh"></span>[Interface checks (`test-ui.sh`)](/reference/testing#interface-checks-test-ui-sh)
-- <span id="kimi-launcher-run-kimi-sh"></span>[Kimi launcher (`run-kimi.sh`)](/reference/testing#kimi-launcher-run-kimi-sh)
+
+<span id="kimi-launcher-run-kimi-sh"></span>
+The builder launcher described in [ADR 0026](/decisions/0026-kimi-second-builder) was retired on 2026-12-23.

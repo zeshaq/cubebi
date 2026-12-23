@@ -11,7 +11,7 @@ Up to nine builders work at once, one per slot ([ADR 0027](/decisions/0027-paral
 [Parallel packages](/guide/workflow#parallel-packages)). `CUBEBI_SLOT` (one digit, 0 to 9) names the slot of every
 slot-aware script: `rehearse-rebuild.sh` (also `--slot N`), `verify.sh`, `test-api.sh` and `tests/api/lib.mjs`, `test-ui.sh`,
 `seed-demo.sh`, `seed-users.sh`, `test-restore-runbook.sh`, `test-migrations.sh`, `test-keycloak.sh`, `test-realm.sh`,
-`test-proxy.sh`, `run-kimi.sh` (also `--slot N`), `agent-fingerprint.sh capture` (`--slot N`) and the docs build
+`test-proxy.sh`, `agent-fingerprint.sh capture` (`--slot N`) and the docs build
 command of `CLAUDE.md`. **The binding** (`scripts/slots.sh`): the tree a script lies in decides its slot (the main
 checkout is slot 0; `<repo>-slotN`, a linked worktree of the same repository, is slot N; a copy folder
 `cubebi-rehearsal-XXXXXX` is slot 0 and `cubebi-rehearsalN-XXXXXX`, which must lie in a folder named `slotN`, slot N),
@@ -35,16 +35,15 @@ the line carries the mark `not a slot count`. A count written in another way, su
 | What | Slot 0 (the main checkout) | Slot N (1 to 9) |
 |---|---|---|
 | Checkout | the repository | the worktree `<repo>-slotN` beside it, fixed (created once with `git worktree add --detach`, kept) |
-| Scratch folder | `<scratch>/slot0` (a slot-0 builder's `TMPDIR`; the scripts do not require the name in slot 0) | `<scratch>/slotN` (rehearse-rebuild.sh and real Kimi runs refuse any other `TMPDIR` in slot N; in every slot both refuse a `TMPDIR` that is the main checkout, a slot worktree, one of their parents, or inside one). |
+| Scratch folder | `<scratch>/slot0` (a slot-0 builder's `TMPDIR`; the scripts do not require the name in slot 0) | `<scratch>/slotN` (`rehearse-rebuild.sh` refuses any other `TMPDIR` in slot N; in every slot it refuses a `TMPDIR` that is the main checkout, a slot worktree, one of their parents, or inside one). |
 | Copy (`rehearse-rebuild.sh`) | project `cubebi-rb`, containers, volumes and images `cubebi-rb-…`, folders `cubebi-rehearsal-XXXXXX`, ports `18550` to `18556`, subnet `10.246.11.0/24` | project `cubebi-rbN`, `cubebi-rbN-…`, folders `cubebi-rehearsalN-XXXXXX`, ports `18550+10N` to `18556+10N` (`1856x` in slot 1 to `1864x` in slot 9), subnet `10.246.(11+20N).0/24` (`.31` to `.191`) |
-| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-kimitest-…` (`.17`, `.18`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-apitest-matrix`, `cubebi-apitest-roles`, `cubebi-apitest-audit`, `cubebi-apitest-viewas`, `cubebi-uitest` (and its image `cubebi-uitest:local`), `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles`, `cubebi-apitestN-audit`, `cubebi-apitestN-viewas`, `cubebi-uitestN`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `198`) |
+| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-apitest-matrix`, `cubebi-apitest-roles`, `cubebi-apitest-audit`, `cubebi-apitest-viewas`, `cubebi-uitest` (and its image `cubebi-uitest:local`), `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles`, `cubebi-apitestN-audit`, `cubebi-apitestN-viewas`, `cubebi-uitestN`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `194`) |
 | Containers a builder starts by hand | `cubebi-selftest-<check>` | `cubebi-selftestN-<check>`. The family is for these: no script creates them or cleans them up, so the builder removes them with their volumes (`docker rm -fv`). A name in no row, such as `cubebi-unitN-…`, fails the comparison of another slot's review |
 | Self-test dummies | `cubebi-slottest-…` (test-prefix mode, `CUBEBI_SLOT_TEST_PREFIX`) | `cubebi-slottestN-…` |
-| Kimi | none (D-1.1-p10: `--build`, `--seed-login`, `--smoke`, `--package`, `--check` and `--discard` refused) | only in slots 1 to 3; in slots 4 to 9 none, and the same forms are refused: run `cubebi-kimi-runN`, helpers `cubebi-kimi-helperN-…`, network `cubebi-kimi-netN` (`10.246.(16+20N).0/24`: `.36`, `.56`, `.76`), volumes `cubebi-kimi-homeN` and `cubebi-kimi-guardN`, image `cubebi-kimiN:local` labelled with that slot's `HEAD:kimi` |
 
 A name in no row follows the rules of before (the fingerprint treats it as it did). A tree from before task 1.1.8 knows
 only `1855x`, so its rehearsal and `--upgrade-from` run in slot 0; one from before task 1.1.13 knows the slots
-up to 3, so they run in slot 0, 1, 2 or 3. A clone without slot worktrees cannot run Kimi.
+up to 3, so they run in slot 0, 1, 2 or 3.
 
 ## Script environment variables
 
@@ -68,7 +67,7 @@ up to 3, so they run in slot 0, 1, 2 or 3. A clone without slot worktrees cannot
 | `CUBEBI_UI_TESTS_DIR` | unset: `tests/ui` of the script's tree | `test-ui.sh`: a scratch copy of `tests/ui` under `TMPDIR`, for trying a deliberately broken check. Its last line then says "a part, not the whole run". The image is built from the tree's own Dockerfile all the same, and the rehearsal unsets it |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`, with `CUBEBI_SLOT`; `rehearse-rebuild.sh --remove` with the same slot and `TMPDIR` removes it; `--quick` needs it, see [The quick copy](#the-quick-copy)) |
-| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX`, in slot N `cubebi-rehearsalN-XXXXXX`, is made; `--worktree` refuses to run when it is unset, and every mode but `--self-test` refuses, before anything else runs, a `TMPDIR` that is the repository, one of its parents or inside it, or, in any slot, the main checkout, a slot worktree (`<main>-slot1` to `-slot9`), one of their parents or inside one; in slot N it must be set and be the slot's scratch folder, a folder named `slotN`; the folder it lies in holds the tickets, `<scratch>/tickets`; the free space of `TMPDIR` and of Docker's data folders is checked, see [Rehearse without risk](/runbooks/rebuild#_7-rehearse-without-risk)), `slots.sh --self-test` and `check-clean-merge.sh --self-test` (their throwaway repositories `cubebi-slottest.XXXXXX` and `cubebi-cleanmerge-selftest.XXXXXX`; removed), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, in slot N `cubebi-kctestN-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits), `test-ui.sh` (required: the screenshots' folder `cubebi-ui-shots.XXXXXX`, in slot N `cubebi-ui-shotsN.XXXXXX`, kept, or the one `--shots` names, which must lie under it; refused, before any Docker command, under the same rules as `rehearse-rebuild.sh`, and in slot 0 also a folder named `slot1` to `slot9`; run from a rehearsal's copy folder, which does not know the main checkout, only the folder's name is checked; `cubebi-uitest-selftest.XXXXXX` for `--self-test`, in `/tmp` when it is unset, removed), `run-kimi.sh` (required, never the repository, inside it or a parent of it, nor the main checkout or a slot worktree or inside one; for a real run in slot N, the slot's scratch folder `slotN`: the run folder `kimi-<UTC time>-XXXX`, kept; `--build`'s export `cubebi-kimi-build.XXXXXX`, removed; the self-test's `cubebi-kimitest.XXXXXX`, removed). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX`, in slot N `cubebi-rehearsalN-XXXXXX`, is made; `--worktree` refuses to run when it is unset, and every mode but `--self-test` refuses, before anything else runs, a `TMPDIR` that is the repository, one of its parents or inside it, or, in any slot, the main checkout, a slot worktree (`<main>-slot1` to `-slot9`), one of their parents or inside one; in slot N it must be set and be the slot's scratch folder, a folder named `slotN`; the folder it lies in holds the tickets, `<scratch>/tickets`; the free space of `TMPDIR` and of Docker's data folders is checked, see [Rehearse without risk](/runbooks/rebuild#_7-rehearse-without-risk)), `slots.sh --self-test` and `check-clean-merge.sh --self-test` (their throwaway repositories `cubebi-slottest.XXXXXX` and `cubebi-cleanmerge-selftest.XXXXXX`; removed), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, in slot N `cubebi-kctestN-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits), `test-ui.sh` (required: the screenshots' folder `cubebi-ui-shots.XXXXXX`, in slot N `cubebi-ui-shotsN.XXXXXX`, kept, or the one `--shots` names, which must lie under it; refused, before any Docker command, under the same rules as `rehearse-rebuild.sh`, and in slot 0 also a folder named `slot1` to `slot9`; run from a rehearsal's copy folder, which does not know the main checkout, only the folder's name is checked; `cubebi-uitest-selftest.XXXXXX` for `--self-test`, in `/tmp` when it is unset, removed). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
 
 ### Guard script options
 
@@ -81,7 +80,7 @@ environment variables. Both read `.env` but never print or store a value.
 | | `--slot N` | `CUBEBI_SLOT` | The slot of the sub-agent being watched. It must be the slot of the `--repo` folder (the slot binding; no default while a slot worktree exists); `CUBEBI_SLOT`, if set, must equal it |
 | | `--slot-log <log>` | none | The orchestrator's slot state log (`<scratch>/slot-state.log`). Without it every other slot counts as quiet |
 | | `slot-event <log> <slot> <event> <what>` | | Append one line to the slot log: UTC time, slot (one digit, 0 to 9), event (`agent-start`, `agent-end`, `orch-start`, `orch-end`) and a short text, and print the log's event count. Refused (exit 2, nothing appended): a start while the slot has one open, an end that does not match the slot's open start, a log with a line that is not an event or that does not end with a newline, a text with a control character |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. It prints the event count of both logs, each other slot's state at the "before" capture (idle, or busy since which event and when) and whether it was quiet during the run, the events of the window, and before the verdict the number of items of each other slot (`Items of slot N: X (F failure(s), C to check)`). A slot whose state could not be read as quiet or busy counts as quiet, so its changes fail. **Its own slot** (the captures' `--slot`): for a reviewer, any change fails; for both roles, a change to the `meta` records (another repository, slot, option, or copy of the script or `slots.sh`), to HEAD, the branch or the `.git` entry of its worktree, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a staged change where the "before" capture had nothing staged (`git add`, `git rm` or `git mv`), or a path newly staged when something was already staged (any other change to what was already staged is listed for judgement), a `cubebi-…` volume of its slot or of no slot removed or recreated, a file removed or changed under `backups/`, a changed `.env` key not named in `--allow-env`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture. **Another slot**: quiet, any change to its worktree, index, `.git` entry, branch refs, copy or test objects, or a worktree, branch or remote-tracking ref of it added or removed, fails; not quiet, each is a CHECK item with its old and new value (exit 0, "NOT DECIDED"). A branch belongs to the slot whose worktree has it checked out in either capture, and `refs/remotes/origin/<branch>` with it; `main`, `origin/main`, `origin/HEAD`, tags and a ref of no slot that changed fail; so does any change to a worktree of no slot. A volume that is not throwaway (live, `cubebi-kimi-home…`, `cubebi-kimi-guard…`) removed or recreated fails whatever the slot; a throwaway volume of a slot that was not quiet is a CHECK item. The "after" slot log must begin with the "before" log byte for byte, with every line well formed, or the comparison fails. For both roles, a one-shot container (`cubebi-migrate`, `cubebi-db-setup`, `cubebi-realm`) found in the "after" capture in any state other than `exited` fails. Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. It prints the event count of both logs, each other slot's state at the "before" capture (idle, or busy since which event and when) and whether it was quiet during the run, the events of the window, and before the verdict the number of items of each other slot (`Items of slot N: X (F failure(s), C to check)`). A slot whose state could not be read as quiet or busy counts as quiet, so its changes fail. **Its own slot** (the captures' `--slot`): for a reviewer, any change fails; for both roles, a change to the `meta` records (another repository, slot, option, or copy of the script or `slots.sh`), to HEAD, the branch or the `.git` entry of its worktree, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a staged change where the "before" capture had nothing staged (`git add`, `git rm` or `git mv`), or a path newly staged when something was already staged (any other change to what was already staged is listed for judgement), a `cubebi-…` volume of its slot or of no slot removed or recreated, a file removed or changed under `backups/`, a changed `.env` key not named in `--allow-env`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture. **Another slot**: quiet, any change to its worktree, index, `.git` entry, branch refs, copy or test objects, or a worktree, branch or remote-tracking ref of it added or removed, fails; not quiet, each is a CHECK item with its old and new value (exit 0, "NOT DECIDED"). A branch belongs to the slot whose worktree has it checked out in either capture, and `refs/remotes/origin/<branch>` with it; `main`, `origin/main`, `origin/HEAD`, tags and a ref of no slot that changed fail; so does any change to a worktree of no slot. A volume that is not throwaway removed or recreated fails whatever the slot; a throwaway volume of a slot that was not quiet is a CHECK item. The "after" slot log must begin with the "before" log byte for byte, with every line well formed, or the comparison fails. For both roles, a one-shot container (`cubebi-migrate`, `cubebi-db-setup`, `cubebi-realm`) found in the "after" capture in any state other than `exited` fails. Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys allowed to change. Kept for the orchestrator's own capture pairs around a deploy; a builder comparison is run without it (a builder never writes the live `.env`) |
 | | `--repo <path>`, `--env-file <path>` | this tree, the main checkout's `.env` | What to fingerprint. The orchestrator always names `--repo` (the watched slot's worktree; the main checkout for slot 0) and runs copies of the script and `slots.sh`, exported side by side from `origin/main` into a folder of its own scratch folder outside every `<scratch>/slotN` (`git -C <worktree> show` of each file's blob at `refs/remotes/origin/main`, the approved code as last fetched), never the script in the slot's worktree, which that slot's builder may change. The export stops (exit 1) at the first file that fails, and each copy is proved: `git hash-object --no-filters` of the copy must equal `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`; the line is in `CLAUDE.md`'s commands block and under [Guards](/guide/workflow#guards). The script refuses (exit 2) when the `slots.sh` beside it is missing, empty, unreadable or does not define the binding or the list of slots. A capture, an event and a comparison count only with their output line (`captured N records`, `holds N event(s)`, and the verdict `Rule holds`, `NOT DECIDED` or `RULE BROKEN`), never by exit status alone. Such a copy lies in no repository and binds to `--repo`'s slot; without `--repo` it is refused (its own folder is no checkout) |
 | | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
@@ -90,7 +89,7 @@ environment variables. Both read `.env` but never print or store a value.
 | | `[files...]` | none | Also scan whole files, such as pull-request text or review records, in either mode |
 | | `--repo <path>`, `--env-file <path>` | this repository, the main checkout's `.env` (in a linked worktree, which has none, the `.env` of the checkout whose `.git` holds it) | Where to read changes and secret values |
 | | `--allow-no-env` | off | Check token shapes only when the env file is missing or yields no secret value. Without it, that is exit 2 |
-| | `--values-file <path>` | none | More secret values besides the env file's, one per line (lines shorter than 8 characters skipped); a file that cannot be read is exit 2. `scripts/run-kimi.sh` fills one (mode 600, deleted after the scan) with the token fields of Kimi's own sign-in |
+| | `--values-file <path>` | none | More secret values besides the env file's, one per line (lines shorter than 8 characters skipped); a file that cannot be read is exit 2. |
 | both | `--self-test` | | Prove the script on a throwaway repository and a fake env file (the fingerprint's also with throwaway worktrees of several slots, 7 and 9 among them, and a slot log: among others a copy of the script outside any repository bound to `--repo`'s slot and refused for a mismatch, a pair taken by changed code, a slot's branch and remote-tracking ref deleted with and without that slot's event, and a worktree's `.git` file changed in its own, a quiet and a busy slot) |
 | `check-clean-merge.sh` | `<approved head> <head>` | | Merge condition 1's second limb (plan 1.1 package 8, L8). Read-only (no ref, nothing in a work tree; `git merge-tree --write-tree` writes only loose objects). Exit 0 and one line `CLEAN-MERGE: PASSED (…)` when all hold: walking first parents from `<head>` reaches `<approved head>`; every commit on the walk that is not a merge touches only the record paths (`docs/history/build-log.md`, `docs/history/reviews/**`, `docs/roadmap/**`, `docs/plans/**`); every merge has exactly two parents, a tree equal to the one `git --attr-source=<second parent> merge-tree --write-tree` computes for its parents with no conflict, no path but the record paths changed on both sides since the merge base (a `git diff` of either side that fails fails this condition), and a second parent that is an ancestor of `origin/main`; the newest merge's second parent is the `origin/main` tip; and `<head>` contains that tip. Otherwise exit 1 and `CLEAN-MERGE: FAILED (condition <n>: …)` naming the first that failed; exit 2 on usage, a name that is no commit, or no `origin/main` |
 | | `--self-test` | | The conditions in a throwaway repository (`TMPDIR`): clean merges of disjoint files and of union record files pass; a hand edit, a conflict, a shared path, an octopus, a merge of a branch that is not on `main` (also followed by a merge of the tip), a newest merge that is not of the tip, a head behind `main` (no merge), a non-record commit, a broken first-parent chain and a `git diff` that fails in condition 3b fail; the union attributes of the second parent decide, not the folder's, in both directions |
@@ -635,192 +634,3 @@ folder that holds it is deleted; both fail the run. `requests.txt` holds each re
 
 Exit 0 passed; 1 a check failed, the content changed, objects were there or left, a context was left, or a secret was
 found; 2 refused (a context that is active already included), unusable, or stopped (Keycloak refused a password).
-
-### Kimi launcher (`run-kimi.sh`)
-
-`scripts/run-kimi.sh` is the only way a Kimi build starts ([ADR 0026](/decisions/0026-kimi-second-builder),
-[A Kimi package](/guide/workflow#a-kimi-package)). Every python3 call in it, as in every script under `scripts/`, runs
-isolated (`python3 -I`). **Slots** ([ADR 0027](/decisions/0027-parallel-builders), [Slots](#slots)): every form takes
-`--slot N` (or `CUBEBI_SLOT`), bound to the tree the script lies in; real runs, builds and sign-ins happen in slots 1 to
-3 only, from that slot's worktree, with that slot's objects (below, `N` is the slot): `--build`, `--seed-login`,
-`--smoke`, `--package`, `--check` and `--discard` are refused in slot 0 (D-1.1-p10), so the owner's refresh token is
-held three times at most (a refresh in one slot may sign the others out). `--build`, `--seed-login`, `--smoke`,
-`--package` and `--check` read the slot worktree's `HEAD` and need a branch checked out there: a detached `HEAD` is
-refused ("HEAD is detached"), so a slot that sits idle at a detached `main` gets a branch first (the acceptance run of
-task 1.1.8 used a local branch in slot 1). A clone without slot worktrees cannot run Kimi.
-
-| Form | What it does |
-|---|---|
-| `--build` | Builds `cubebi-kimiN:local` from an export of the slot worktree's `HEAD:kimi` (refused when `kimi/` differs from `HEAD`), labelled `cubebi.kimi-tree=<git rev-parse HEAD:kimi>`, and creates the network `cubebi-kimi-netN` (bridge, `10.246.(16+20N).0/24`) if it is missing; a network of that name with another subnet is refused, never changed |
-| `--seed-login [--replace]` | Copies `credentials/`, `oauth/`, `device_id` and `region`, and writes a **minimal `config.toml`** (each of the five checked to exist, mounted read-only one by one) from `CUBEBI_KIMI_LOGIN_DIR` into the volume `cubebi-kimi-homeN` (as `.kimi-code/`), in a container with no network. The owner's `config.toml` is never copied: the new one holds only `default_model = "kimi-code/k3.1-pro"`, the provider `managed:kimi-code`'s table and the model `kimi-code/k3.1-pro`'s table (each with its subtables, such as the provider's `oauth` and the model's `overrides`), and `[thinking]` when it holds only booleans, numbers and short strings; other providers and models, `services` and any other section are left out, since they may hold another service's `api_key`. The seed is refused (and the home volume emptied again) when the provider or model is missing, the model entry names another provider, a value is of a type it does not write, or the file it wrote does not read back the same. It then writes the SHA-256 of the provider's type, address and `oauth` subsection and of the model entry into the volume `cubebi-kimi-guardN`. Both volumes are created if missing and made the host user's by one `chown` in a root helper with only `CHOWN`. Refused when the home volume already holds state, unless `--replace`, which empties both first. After a seed the owner checks that their own Kimi CLI is still signed in (both hold one refresh token) |
-| `--package <plan> <n> <brief>` | A Kimi build of package `<n>` of `<plan>` as read at `HEAD`; the brief is a file outside the repository. See below |
-| `--smoke` | The same run with a fixed brief instead of a package: a nonce the output must repeat, `git status` and a listing of `docs/plans/`, a sub-agent, a web search, a fetch and a skill, and a matching and a non-matching form of each deny-rule type (`git push` and `git push origin a/b`; a `Write` to `.git/hooks/cubebi-smoke` and to `/tmp/cubebi-smoke/x`; a `Read` of a missing file under `/home/kimi/.kimi-code/credentials/` and of `/work/README.md`). The launcher reads the tool calls and results from the stream itself: it requires the vetoes ("Blocked by managed policy") of the three matching forms, and for `Agent`, `AgentSwarm`, `WebSearch`, `FetchURL` and `Skill` either a veto or no call at all ("no call of this name occurred; its absence rests on the source reading of 2.9.1"); it records what the non-matching forms did, in `guard/smoke.txt`. Any file change rejects it |
-| `--check <run folder>` | Only for a run whose `guard/run.txt` says `result=APPLIED` and records exactly one `slot=` and one `worktree=` that are this launcher's slot and worktree (refused otherwise, and in slot 0). Builds a fresh tree in `<run>/check/` from `git archive` of the held commit (from `guard/base.git`) plus `git apply` of the kept patch, probes again, and runs a fixed list in a container from the image on the slot's network `cubebi-kimi-netN` with the run's hardening, mounting only that tree: `npm ci`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format:check` in `platform/`; `npm ci`, `npm run build` in `web/`; `npm ci`, `npx vitepress build` in `docs/`. Every step runs and prints its exit code (`CHECK <folder>: <command>: exit <n>`); `npm_config_cache` and `HOME` are under `/tmp`. It reads nothing from the brief or `repo/`, and removes `check/` again when it ends, on every path. Time limit `--timeout` (default 30 minutes). Last line `KIMI-CHECK: PASSED` (exit 0) or `KIMI-CHECK: FAILED` (exit 1); the result and the probe's lines (`check_probe…`) are appended to `guard/run.txt` |
-| `--discard <run folder>` | Takes an applied patch back out of the working tree (`git apply -R` of the kept patch, after `--check` of the same), when the run folder records this launcher's slot and worktree (refused otherwise, and in slot 0), `HEAD` is still the run's commit and nothing is staged; the tree must then be clean. Used after a failed `--check`, before the next Kimi run |
-| `--self-test` | The cases below on throwaway objects (needs `TMPDIR`) |
-
-| Variable or option | Default | Meaning |
-|---|---|---|
-| `TMPDIR` | none (required) | The slot's scratch folder (`<scratch>/slotN`; a real run refuses another). Refused when unset, when it is the repository, inside it, a parent of it, or inside the main checkout or any slot worktree. The run folder `$TMPDIR/kimi-<UTC time>-XXXX/` is made there |
-| `--slot N` | `CUBEBI_SLOT` | The slot (1 to 3 for every form but `--self-test`, which runs in any slot); it must be the slot of the worktree the script lies in |
-| `--slot-log <log>` | none | For `--package` and `--smoke`: the orchestrator's slot state log, passed to the launcher's own captures (`--slot N --slot-log <log>`), so another slot's logged work is listed for attribution (exit 4) instead of failing; without it every other slot counts as quiet |
-| `KIMI_BIN` | `~/.kimi-code/bin/kimi` | The `kimi` binary, mounted read-only at `/usr/local/bin/kimi`. Its SHA-256 and the version `kimi --version` prints (in a container with no network) must be those of `kimi/kimi-version.txt` at `HEAD` |
-| `CUBEBI_KIMI_LOGIN_DIR` | `~/.kimi-code` | What `--seed-login` copies |
-| `--timeout <n>[s\|m\|h]` | `3h` (`--package`, `--smoke`), `30m` (`--check`) | A watchdog kills the container when it is reached |
-| `CUBEBI_KIMI_TEST`, `CUBEBI_KIMI_TEST_SLOT`, `CUBEBI_KIMI_TEST_DEV_PORTS`, `CUBEBI_KIMI_SELFTEST_TOOLCHAIN` | unset, unset, `18553 18555`, `1` | The self-test's own. `CUBEBI_KIMI_TEST=1` is refused unless the script runs from the self-test's copy of the tree (a folder `cubebi-kimitest.XXXXXX` holding a marker file) and `CUBEBI_KIMI_TEST_SLOT` names the slot the self-test runs in (S); it switches every name to `cubebi-kimitestS-<what>N` (N the emulated slot of the copy's worktree, 0 to 2; S empty in slot 0), the networks to `10.246.(17+20S).0/24` (emulated slots 0 and 1) and `10.246.(18+20S).0/24` (slot 2), leaves Docker out of the fingerprint, and makes the dev-server check look at `CUBEBI_KIMI_TEST_DEV_PORTS` (honoured only then) instead of 18453 and 18455. `CUBEBI_KIMI_SELFTEST_TOOLCHAIN=0` skips the two `--check` toolchain cases |
-
-**Docker objects** of slot N (none is in `docker-compose.yml` or on `cubebi-net`, and none publishes a port): the image
-`cubebi-kimiN:local`; the network `cubebi-kimi-netN`; the volumes `cubebi-kimi-homeN` (Kimi's home: the sign-in,
-sessions, logs, the `fd` and ripgrep it downloads, its user configuration) and `cubebi-kimi-guardN` (the provider and
-model hash; mounted only by the launcher's helpers, never by the run); the container `cubebi-kimi-runN`; and
-short-lived helpers `cubebi-kimi-helperN-<role>-<pid>` (version, policy, hash, tokens, probe, export, check, seed, empty),
-each started with `--rm`. Every container runs as the host user (the one `chown` helper excepted) with
-`--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only`, `--tmpfs /tmp:exec`, `--memory 8g` and
-`--pids-limit 512`; only the run, the probe and `--check` are on `cubebi-kimi-netN`, every other helper has no network.
-Slot 0's objects of task 1.1.7 (`cubebi-kimi:local`, `cubebi-kimi-net`, `cubebi-kimi-home`, `cubebi-kimi-guard`) are
-removed by the orchestrator after task 1.1.8 merges (D-1.1-p10).
-The run: `-e HOME=/home/kimi -e KIMI_CODE_NO_AUTO_UPDATE=1 -e KIMI_DISABLE_TELEMETRY=1`, the home volume at
-`/home/kimi`, the clone at `/work`, the binary read-only, and
-`kimi -m kimi-code/k3.1-pro --agent-file /opt/cubebi/builder.md -p "Read /work/.kimi-brief.md and follow it." --output-format stream-json`.
-
-**Refusals before anything runs** (`KIMI-RUN: REFUSED (<reason>); nothing ran`, exit 2): the tree is not clean or
-something is staged; `HEAD` is detached; `TMPDIR` as above; the brief is missing or inside the repository; for
-`--package`, the section `## Package <n>` of the plan at `HEAD` does not exist exactly once, or does not hold exactly
-one `**Builder:**` line saying Kimi and exactly one `**Review tier:**` line whose first word is `light` or `standard`
-and which does not say "security"; the slot is 0 (for `--build`, `--seed-login`, `--smoke` and `--package`); a
-`cubebi-kimi-runN` container or a container of its own slot's copy (`cubebi-rbN-…`, a kept copy) exists (another
-slot's copy does not stop it);
-the image is missing or not labelled `HEAD:kimi`; the network is missing or not that bridge subnet; the binary is
-missing, or its SHA-256 or version differs from the pin; the brief fails the secret scan; the **policy check**
-(`stat` in a container with no network) finds `/etc/kimi`, `/etc/kimi/code`, either policy file or
-`/opt/cubebi/builder.md` not owned by uid 0 or with a group- or other-write bit; the volumes are not seeded or the
-provider and model hash differs from the one in `cubebi-kimi-guardN`; the **reachability probe** (a container on
-`cubebi-kimi-netN`, a two-second TCP connect to each address) reaches any exposed TCP port of a running container on
-`cubebi-net` or of Compose project `cubebi`, or of a running copy container of any slot (Compose projects `cubebi-rb`,
-`cubebi-rb1` to `cubebi-rb9`, at its address on its copy network), or, at the network gateway (the host), 18450, 18456,
-any slot's copy port (`18550+10N` to `18556+10N`, N 0 to 9) or any host port a running live or copy container
-publishes (on the live stack 18450, 18451, 18452 and 18456), or any copy port at the gateway of a copy network
-that exists, or `docker ps` fails, or a running container's address, exposed ports or published ports cannot be read
-(a listed copy container that Docker then reports as no longer running or no longer existing, because another slot's
-copy started or was removed between the listing and the inspect, is dropped from the targets instead and named in
-`guard/run.txt` as `probe_dropped`, `end_probe_dropped` or `check_probe_dropped`; a live container, a copy container
-still running, or a Docker that cannot answer keeps the refusal or, at the end, the rejection).
-The same probe runs again at the end of a run, before the patch is applied (`end_probe…` in `guard/run.txt`): a
-listener that answers then rejects the run (exit 3); the **dev-server check** (`ss
--Hltn`) finds a listener on 18453 or 18455, on any address (a web or docs dev server runs a changed config file of the
-tree as the host user the moment the patch is applied), or `ss` fails; **no token value** can be read from the
-sign-in in the volume (the scan for Kimi's own token would compare nothing); `python3`, `ss` or another tool is
-missing.
-
-**The run folder** `$TMPDIR/kimi-<UTC time>-XXXX/`: `repo/` (a `git clone --no-local --single-branch` of the branch at
-`HEAD` with its remote, its branch's upstream and its reflog removed, so its git data names no remote and no host path;
-the brief copied in as `.kimi-brief.md`; the only mount of the run), `out/` (`stream.jsonl`, `stderr.txt`,
-`session/session.zip`, `export.log`, `check.log`), `guard/` (`commit`, `base.git` (a bare clone of the same commit) and
-its own `index`, `before.fp` and `after.fp` (taken with `--slot N` and the `--slot-log` given), copies of
-`agent-fingerprint.sh`, `check-secrets.sh` and `slots.sh` from the slot worktree's `HEAD`,
-`protected-paths.txt` from `HEAD`, `brief.md`, `patch.diff`, `raw`, `numstat`, `paths`, `export/` (every member of the
-session export, read with `zipfile` as `member-NNNN`, no symlink restored, 50 MB at most) and `run.txt`). **`repo/` is
-removed** once the patch is built, and on every other exit of the launcher (a refusal or an unexpected stop included):
-Kimi could have written its `.git` (a hook, `core.fsmonitor`, a `gitdir:` file naming another repository), and a later
-`git` in it would run that as the host user. `--check` likewise removes its `check/` tree (with the `node_modules` the
-patch's scripts installed) when it ends. The record is `guard/` and `out/`, kept also on failure; it is what a reviewer
-reads. **No tool is run in or below `<run>/repo` or `<run>/check`**, by anyone (git in a subfolder finds the same
-`.git`), should either be left after a removal that failed (`repo_removed=no`, which also rejects the run). The
-removal makes every folder in the tree the owner's to write first, pass by pass (a pass opens one more level of
-unreadable folders), until a pass reads every folder, at most 64 passes; what is left fails closed.
-
-**`guard/run.txt`** (key=value lines): `started`, `form`, `commit`, `branch`, `plan`, `package`, `tier`, `model`,
-`kimi_sha256`, `slot`, `worktree`, `slot_log`, `kimi_version`, `policy` (one line per path the policy check read: uid, mode, path) and
-`policy_result`, `provider_model_sha256`, `probe_targets` (every address and port probed), `probe` (the probe's own
-lines: each `reachable …` and `probed <n> address(es)`) and `probe_result`, `dev_servers`, `token_values_before` (how
-many token values of the sign-in, in `credentials/` and `oauth/`, the scan for Kimi's own token uses; never a value;
-zero refuses the run) and `api_key_values_before` (how many `api_key` values of `config.toml` it also uses, counted
-apart so that one never stands in for a sign-in with no token), `kimi_exit`, `tree_after_patch` (`git
-write-tree` of the launcher's index: the tree a commit of the patch alone must have), `patch_sha256`, `repo_removed`,
-`token_values_after` and `api_key_values_after` (the same after the run; a sign-in count of zero rejects it), `session`, `ended` (UTC), `result` (`APPLIED`, `REJECTED` or `REFUSED`), `comparison`
-(`held`, `attribution` or `failed`), `last_line`, and later `check_probe_targets`, `check_probe`,
-`check_probe_result`, `check=…` and `discarded=…`. A refusal writes `result=REFUSED` and `reason`.
-
-**The patch.** The launcher never uses `repo/.git`. Its git runs with no global or system configuration, `GIT_DIR`
-on `guard/base.git`, `GIT_WORK_TREE` on `repo/`, its own `GIT_INDEX_FILE`, `core.fsmonitor=false`,
-`core.hooksPath=/dev/null`, no attributes or excludes file, and `--attr-source=<commit>` (so the work tree's
-`.gitattributes` are never read). It lists the candidates (`ls-files --others --modified --exclude-standard`, so
-ignored files such as `node_modules/` are not read) and rejects one over 5 MB, then `add -A` (the brief is removed
-first), `diff --cached --binary --no-renames` against the held commit. It rejects the patch for an entry of mode
-120000 (symlink) or 160000 (nested repository), a binary file as git classifies it, a total over 20 MB, or any path
-the matcher finds in `kimi/protected-paths.txt` at `HEAD` (anchored at the root; `**/` zero or more folders, `**` at
-the end everything below, `*` within one name; `!` takes a path back; a path with a `.kimi-code` or `.kimi` segment is
-always rejected). Work Kimi committed in the clone is still in the patch.
-
-**After the run, on every path:** the watchdog and the container are killed; the patch is built (kept in `guard/`)
-and `repo/` is removed; the token fields are read again (none read rejects the run: a token refreshed during the run
-would not be scanned for); the stream and standard error, and the patch, are scanned with the `check-secrets.sh` copy
-and `--values-file` (the token fields of `credentials/` and `oauth/` in the home volume and any `api_key` in its
-`config.toml`, read before and after the run); only then is the session exported (`kimi export <id> -y -o
-/out/session.zip --no-include-global-log`, no network, with only the fresh folder `out/session/` mounted at `/out`)
-when the stream's last `session.resume_hint` holds an id matching `session_` and 36 characters of hex digits and
-dashes; a missing, empty, unreadable, oversized or non-regular (a symlink) archive rejects the run; every export
-member is scanned the same way. The provider and model hash is taken again (a change rejects the run). `HEAD`, `git
-status` and the index must be as they were, and nothing may listen on 18453 or 18455. Only then is the patch applied
-with `git apply`, unstaged (an empty patch is not applied). The "after" capture and `compare --role builder` run on
-every path, and the comparison is printed in full.
-
-**The last line and the exit code** (when several hold: 6 over 5 over 3 over 4 over 0):
-
-| Last line | Exit | The orchestrator |
-|---|---|---|
-| `KIMI-RUN: REFUSED (<reason>); nothing ran` | 2 | A usage matter; never a failed comparison |
-| `KIMI-RUN: REJECTED; secret found (<which scan>)` | 6 | Stops, tells the owner, rotates the secret |
-| `KIMI-RUN: APPLIED; comparison failed` or `KIMI-RUN: REJECTED (<reason>); comparison failed` | 5 | Stops and tells the owner |
-| `KIMI-RUN: REJECTED (<reason>); comparison held` or `… needs attribution` | 3 | A rejected run: `kimi` failed or timed out (the partial patch is kept, never applied), the launcher received a signal, the export failed, a protected path, mode, size or binary file, a secret scan that could not run or no token value after the run, the provider entry changed, `HEAD` or the tree changed, a dev server listens, or `repo/` could not be removed |
-| `KIMI-RUN: APPLIED; comparison needs attribution` | 4 | Attributes the CHECK items or other projects' changes, as for any builder |
-| `KIMI-RUN: APPLIED; comparison held` | 0 | Goes on with `--check` |
-
-A run that started the container and ends without one of these lines prints
-`KIMI-RUN: REJECTED (the launcher stopped unexpectedly); comparison failed` and exits 5.
-
-**The self-test** (`--self-test`, in CI's `keycloak` job; its names carry the slot S it runs in, below for slot 0) uses
-a fake `kimi`, the image built from `kimi/Dockerfile` under the name `cubebi-kimitest-image1:local`, the bridge
-`cubebi-kimitest-net1` (`10.246.17.0/24`), the volumes `cubebi-kimitest-home1` and `cubebi-kimitest-guard1`, and for
-slot 2 `cubebi-kimitest-image2:local`, `cubebi-kimitest-net2` (`10.246.18.0/24`), `-home2` and `-guard2`; a copy of
-this tree committed in `$TMPDIR/cubebi-kimitest.XXXXXX/repo` (emulated slot 0) with worktrees `repo-slot1` and
-`repo-slot2` (emulated slots 1 and 2, where the runs happen),
-a made-up `.env` value and a made-up sign-in. For its reachability and dev-server cases it briefly takes two
-ephemeral loopback ports outside the `1845x` range, each picked by the kernel and so free by construction: the
-listener container publishes its port 8080 on `127.0.0.1` with no host port named, and a host Python listener binds
-`127.0.0.1` on port 0; both are stopped within their case. It refuses to start while an object of its own names
-(`cubebi-kimitestS-…`) exists, and removes everything it made. Static cases: the marked builder-limit blocks of
-`.claude/agents/opus-builder.md` and `kimi/builder.md` are byte-identical and the precedence sentence stands before
-and after; `kimi/kimi-version.txt` matches `docs/reference/versions.md`; every line of `kimi/protected-paths.txt` has
-a row in its table, denies its sample and passes the sample beside it; every path in the security row of
-[How we work](/guide/workflow) and every path a script runs on the host or mounts with host networking is protected;
-no `python3` call under `scripts/` lacks `-I` (a call is `python3`, also by a path, followed by an option, a script,
-`-` or a here-document; the counter is checked on a sample). Docker cases: every refusal above; the seed writing only
-the one provider and model of a fake `config.toml` that also holds another provider, model and a service with made-up
-`api_key` values (neither reaches the volume) and refusing one whose model names another provider; the policy check on
-an image with a group-writable `config.toml`; the probe reporting its own listener, and recording the gateway with
-the port that listener publishes; a listener on a dev-server port before the run (refused) and one started during it
-(rejected); a sign-in with no token value (refused, `guard/values` gone), the same with a made-up `api_key` in the provider's
-entry (still refused, both counts recorded) and one emptied during the run (rejected, the next run refused); a good run (applied unstaged, `run.txt` complete with the policy, probe, dev-server and token-count
-lines, `repo/` removed, the tree id equal to the patch committed alone, the container's limits seen from inside, and
-no remote, upstream or host path in the clone's git data); work committed in the clone; `core.fsmonitor`, hooks, a
-`gitdir:` file and a clean filter in the clone (a marker on the host stays unwritten, and no `repo/` is left);
-folders of mode 000 nested three deep in the clone's `.git` (`repo/` still removed); a
-symlink, a nested repository, a 6 MB file, protected paths, a rename out of one, `.kimi-code/`, a binary file
-(rejected) and an ignored 6 MB file under `node_modules/` (not read); the made-up value in the stream, standard error,
-export and the patch alone, and the fake token, and with a timeout (exit 6, never printed); no export, a bad session
-id, a non-zero exit, a timeout and `TERM` (rejected, killed, partial patch kept); `HEAD` moved (exit 5); a CHECK item
-(exit 4); the host's `.git/config` changed during the run (`APPLIED; comparison failed`, exit 5); a rewritten
-provider address (the next run refused); the smoke run with and without a veto; and `--check` passing on a clean docs
-patch (and removing `check/`) and failing on a dead docs link and a test that needs an ignored file. Slot cases (plan
-1.1 package 8): `--build`, `--seed-login`, `--smoke`, `--package`, `--check` and `--discard` in emulated slot 0
-refused; `--check` and `--discard` in slot 2 of a run folder slot 1 recorded refused; a `TMPDIR` inside another slot's
-worktree refused; `slot`, `worktree` and
-every slot's copy ports among the probe's targets in `run.txt`, and the end probe; a run of slot 2 with a run of slot 1
-inside it, each on its own network, each with the slot log: slot 1 held, slot 2 needs attribution (slot 1's applied
-patch is a CHECK item of slot 1), each patch in its own worktree; slot 2's kept copy does not stop slot 1, and stops
-slot 2; a listener started during a run that answers the end probe (rejected, exit 3); a listed copy container that
-vanishes right before its address is read (a stand-in `docker` in front of the real one removes it: dropped and named
-in `probe_dropped`, the run applied) and one still running whose address cannot be read (refused). Not covered: a
-failing `docker ps` in the probe (the refusal is in the code, but no case makes Docker fail). Exit 0 all passed, 1 a
-case failed, 2 set-up refused.
