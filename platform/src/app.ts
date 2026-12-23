@@ -23,6 +23,7 @@ import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
@@ -126,6 +127,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(app, pool, onRefused);
+  registerDashboardLinks(app, pool, onRefused);
   registerPresets(app, pool, onRefused);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
   registerViewAs(app, pool, config.provider.issuer);

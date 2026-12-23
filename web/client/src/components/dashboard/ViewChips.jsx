@@ -4,9 +4,16 @@ import { defaults } from './viewState.js';
 const display = value => value === null ? 'No value' : value === '' ? 'Empty text' : value;
 
 export default function ViewChips({ view, change, paper = false }) {
-  if (!view.cross.size && !view.values.size) return null;
+  if (!view.passed.size && !view.cross.size && !view.values.size) return null;
   return (
     <div className="dashboard-picks">
+      {[...view.passed].map(([member, value]) => (
+        <Button disabled={paper} key={'m.' + member} onClick={() => {
+          const passed = new Map(view.passed);
+          passed.delete(member);
+          change({ passed });
+        }}>{member} = {display(value)} ×</Button>
+      ))}
       {[...view.values].map(([id, values]) => {
         const control = view.controls.find(entry => entry.id === id);
         const label = control.label || control.member;
