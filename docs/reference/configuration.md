@@ -379,13 +379,15 @@ Everything else without a valid, unexpired session is `401 {"error":"Not signed 
 misspellings, trailing slashes and extra segments. With a session those spelling variants are 404. An unauthenticated
 malformed or 2 MB body is 401 before the parser, not 400 or 413.
 
-For every method but GET, HEAD and OPTIONS (apart from that internal POST), `X-CSRF-Token` must equal the session's
+For cookie-authenticated requests other than GET, HEAD and OPTIONS, `X-CSRF-Token` must equal the session's
 token, `Origin` must equal `CUBEBI_PUBLIC_URL` exactly, and `Sec-Fetch-Site`, when present, must be `same-origin`;
 otherwise `403 {"error":"Request refused"}`. Exactly `POST /api/auth/logout` loads even an overdue row without the
 Keycloak refresh check, but still needs the session and CSRF. `POST /api/auth/logout-everywhere` deliberately keeps that
 check. A session also needs `last_seen_at` within 30 minutes as well as an unpassed `expires_at`. A Keycloak check failure is 503 `{"error":"Sign-in service
 unavailable"}`; a session-store failure is 503 `{"error":"Session store unavailable"}`. After CSRF, the permission
 gate decides every request by the person's role ([Roles and permissions](#roles-and-permissions), task 1.5.1).
+
+For [command-line imports](/reference/http-api#portable-dashboard-files), the signed-in browser approves one exact file with CSRF protection. Only the matching cookie-free `POST /api/content/apply?mode=copy` can use that one-use proof in place of browser headers. The server resolves the authorizing session again and checks the current role. Both steps refuse an active view-as context.
 
 The public client files render nothing until `GET /api/me` succeeds. A 401 sends the current hash route through
 `/api/auth/login`; 403 is shown as an error (the role refusal as "Your role does not allow this"). Only the exact session-service 503 body keeps the page and retries once

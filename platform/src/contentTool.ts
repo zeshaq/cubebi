@@ -1,5 +1,4 @@
-// Offline content-file tool (F1, F2, F6, F7): check and format only, no network, no writes. Run as
-// `node dist/contentTool.js check <file|->...` or `format <file|->`; applying is done in the app.
+// Check and format stay offline. Only an explicit apply --copy loads the connected client.
 import { readSync, closeSync, openSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseContent, type ContentFile } from './contentFile.js';
@@ -55,7 +54,7 @@ export function main(
 ): number {
   const [command, ...paths] = argv;
   if (command === 'apply') {
-    writeErr('apply is not available in the offline tool: use Import in the app.\n');
+    writeErr('Use apply --copy <file> <origin> or Import in the app.\n');
     return 2;
   }
   if (command === 'check' && paths.length > 0) {
@@ -102,6 +101,21 @@ export function main(
   return 2;
 }
 
+export async function run(argv: readonly string[]): Promise<number> {
+  const [command, mode, path, origin] = argv;
+  if (command !== 'apply' || mode !== '--copy' || !path || path === '-' || !origin || argv.length !== 4)
+    return main(argv);
+  const input = loadBytes(path);
+  const result = input.ok ? checkBytes(input.bytes) : input;
+  if (!result.ok) {
+    process.stderr.write('Cannot apply file: ' + result.message + '\n');
+    return result.code;
+  }
+  if (!input.ok) return input.code;
+  const { push } = await import('./contentPush.js');
+  return push(Buffer.from(input.bytes), origin);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await run(process.argv.slice(2));
 }

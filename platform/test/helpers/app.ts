@@ -45,6 +45,14 @@ export class TestApp {
   private readonly sealer = new Sealer(SESSION_KEY);
   private server!: http.Server;
 
+  get origin() {
+    return 'http://127.0.0.1:' + (this.server.address() as AddressInfo).port;
+  }
+
+  stored(s: Signed) {
+    return this.store.get(sessionIdHash(s.value))!.row;
+  }
+
   async start(directoryFetch?: typeof fetch): Promise<void> {
     const query = (text: string, values?: unknown[]): Promise<unknown> => {
       this.seen.push({ text, values });

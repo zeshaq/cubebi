@@ -22,9 +22,11 @@ There is no API key. A caller signs in through the browser and then sends the se
 only and no client calls them for data: `GET /api/auth/login` sends it to the sign-in page, and `GET /api/auth/callback` is where it
 comes back. `POST /internal/query-log` is for Cube only, inside the stack's network; the proxy never passes it on.
 
+A one-use [browser approval](#portable-dashboard-files) lets the CLI submit a private dashboard copy on behalf of that live session. It sends a file-bound proof without cookies or browser headers.
+
 ### Requests that change something
 
-Every request but `GET`, `HEAD` and `OPTIONS` needs these headers, a Cube query sent with `POST` too:
+Every cookie-authenticated request but `GET`, `HEAD` and `OPTIONS` needs these headers, a Cube query sent with `POST` too:
 
 | Header | Value |
 |---|---|
@@ -311,9 +313,43 @@ The platform stores `date_range` and does nothing with it. The client puts it in
   An editor receives 409 if there is no published version or the content cannot be represented.
 - `POST /api/content/apply?mode=copy` accepts the file itself as `application/json` or
   `application/vnd.cubebi.dashboard+json`. Send UTF-8 without a byte order mark, up to 1,000,000 bytes
-  and 500 reports. Requires `content.write` and the usual CSRF protection. A successful transaction returns
-  201 with `{ "id": 42 }` for a new private dashboard draft. All included reports are new private copies.
-  Invalid references, extra definitions and unknown modes are refused.
+  and 500 reports. Requires `content.write`. Browser imports and approvals require the usual session and CSRF protection. A successful transaction returns 201 with `{ "id": 42 }` for a new private
+  dashboard draft. All included reports are new private copies. Invalid references, extra
+  definitions and unknown modes are refused. It never overwrites existing content.
+
+  The command-line form uses browser approval instead of a session cookie or CSRF token:
+
+  ```sh
+  node platform/dist/contentTool.js apply --copy content/sales-overview.json http://127.0.0.1:18450
+  ```
+
+  The base address must be `https`, or `http` on a loopback address. The CLI generates a random
+  verifier of 32 bytes, in hex, for the exact file bytes, and computes
+
+  ```text
+  challenge = sha256Hex(verifier + ':' + sha256Hex(bytes))
+  ```
+
+  It prints an approval address of the form `/#/apply/<challenge>`. In a signed-in browser,
+  enter the 12 characters after Compare in the terminal on the approval
+  page before approving. Only approve an import you started.
+
+  | Request | Permission | Answer |
+  |---|---|---|
+  | `POST /api/content/approve` | `content.write`, with no view-as context active | 200 with `{ "code": "…" }` |
+
+  The JSON body is `{ "challenge": "…" }`. The `code` is 32 lowercase hex characters, is
+  one-use and expires after 60 seconds. The user enters the code in the CLI, which then sends
+  the exact file bytes to `POST /api/content/apply?mode=copy` with
+
+  ```http
+  Authorization: Content <code>.<verifier>.<digest>
+  ```
+
+  The digest is `sha256Hex(bytes)`. The approval is local to one platform process and lost on restart.
+  Route both requests to that process. Sending cookies or an Origin header with this proof fails.
+  At apply time the role, session and SQL permission are rechecked.
+  The CLI needs a person at the browser and saves no credentials.
 
 Both operations require `cube.semantic-sql` when the file contains SQL reports.
 
