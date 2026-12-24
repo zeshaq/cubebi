@@ -1019,7 +1019,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         }] : []}
       />
       <SidePanel open={showChat} title="Chat" onClose={() => setChatOpen(false)}>
-        {showChat && <Chat compact retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)} />}
+        {showChat && <Chat compact rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)} />}
       </SidePanel>
       {draftError && <p role="alert" className="draft-notice">{draftError}</p>}
       {!isEditing && writes && (d.unpublished || d.published_version === 0) && (

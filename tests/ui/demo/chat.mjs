@@ -50,9 +50,12 @@ export function chatFixture(req, res, path) {
 export async function chatJourney(page, api) {
   deleted = false;
   api.set('/api/chat/menu', { skills: [{ name: 'monthly-review', title: 'Monthly review', description: 'Review a month' }], suggestions: [{ view:'sales', questions:[thread.title] }] });
-  api.set('/api/chat/status', { enabled: true, retentionDays: 30 });
+  api.set('/api/chat/status', { enabled: true, retentionDays: 30, rowLimit: 7 });
   await page.goto('#/chat');
   assert.equal(await page.count('a[href="#/chat"]') > 0, true);
+  await page.waitFor(() => document.querySelector('.ai-banner')?.innerText.includes('7 rows per query'), 'AI banner row limit');
+  assert.ok(await page.eval(() => document.querySelector('.ai-banner').innerText.includes('112 rows per question')));
+  assert.ok(await page.eval(() => document.querySelector('.chat').innerText.includes('7 rows per query')));
   await page.waitFor(() => document.querySelector('.chat-suggestions button'), 'suggested sales question');
   await page.click('.chat-suggestions button', thread.title);
   assert.equal(await page.eval(() => document.querySelector('.chat textarea').value), thread.title);
@@ -94,12 +97,12 @@ export async function chatJourney(page, api) {
   api.set('/api/me', { ...me, realRole: 'admin', viewAs: { role: 'viewer', groups: [] } });
   const before = page.requests.length;
   await page.goto('#/chat');
-  assert.equal(await page.count('.chat textarea, a[href="#/chat"]'), 0);
+  assert.equal(await page.count('.chat textarea, a[href="#/chat"], .ai-banner'), 0);
   assert.ok(!page.requests.slice(before).some(r => r.path === '/api/chat/status' || r.path === '/api/threads'));
   api.set('/api/me', me);
   api.set('/api/chat/status', { enabled: false });
   await page.goto('#/chat');
-  assert.equal(await page.count('.chat textarea, a[href="#/chat"]'), 0);
+  assert.equal(await page.count('.chat textarea, a[href="#/chat"], .ai-banner'), 0);
 }
 
 export async function chatActionsJourney(page, api, copies) {

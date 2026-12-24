@@ -132,6 +132,7 @@ export default defineConfig({
           { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Workbooks', link: '/guide/workbooks' },
           { text: 'Report alerts', link: '/guide/report-alerts' },
+          { text: 'AI and your data', link: '/guide/ai-and-your-data' },
           { text: 'Chat and history', link: '/guide/chat-history' },
           { text: 'Conversation context', link: '/guide/chat-context' },
           { text: 'AI usage', link: '/guide/ai-usage' },

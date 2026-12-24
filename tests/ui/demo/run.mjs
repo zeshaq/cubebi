@@ -33,7 +33,7 @@ for (const { report } of dashboard.items) api.set('/api/reports/' + report.id, r
 const record = {id:'9007199254740993',at:'2026-12-24T09:00:00Z',api_type:'rest',user_sub:'subject',username:'Ada',status:'success',event:'Load Request Success',request_id:'request-abcdef',db_type:'postgres',duration_ms:40,queue_wait_ms:0,cache_hit:false,used_pre_aggregations:true,query:{measures:['sales.revenue']},sql:'SELECT x FROM demo',error:null};
 let queryId;
 api.set('/api/query-log', [record]);
-api.set('/api/admin/ai/usage', { limits: {userDailyUsd:2,globalMonthlyUsd:25}, retentionDays:30,
+api.set('/api/admin/ai/usage', { limits: {userDailyUsd:2,globalMonthlyUsd:25}, retentionDays:30, rowLimit:7,
   items:[{day:'2026-12-23',user:'demo-user',calls:2,input:30,read:60,write:10,cost:0.000032,unknown:1}] });
 api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
   reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
@@ -243,6 +243,7 @@ try {
     await checkContrast(page, 'Jobs');
     await page.goto('#/ai-usage');
     await page.waitFor(() => document.body.innerText.includes('demo-user') && document.body.innerText.includes('60%'), 'AI usage');
+    assert.ok(await page.eval(() => document.body.innerText.includes('Rows per AI query')));
     await checkContrast(page, 'AI usage');
     me.permissions.push('cube.sql');
     await page.goto('#/model');

@@ -14,6 +14,7 @@ const strings = {
   empty: 'No AI usage recorded.',
   limitsHeading: 'Limits and retention',
   retention: 'Retention',
+  rowLimit: 'Rows per AI query',
   retentionDays: (days) => `${days} ${days === 1 ? 'day' : 'days'}`,
   userDaily: 'Daily limit per user',
   globalMonthly: 'Monthly limit, all users',
@@ -95,7 +96,7 @@ export default function AiUsage() {
             <h2 id="ai-usage-limits-heading">{strings.limitsHeading}</h2>
             {data.limits.invalid && <p role="alert">Invalid spending limits. AI calls are blocked.</p>}
             <dl className="performance-metrics">
-              {[[strings.retention, retention(data.retentionDays)], [strings.userDaily, money(data.limits.userDailyUsd)],
+              {[[strings.rowLimit, data.rowLimit ?? strings.unknown], [strings.retention, retention(data.retentionDays)], [strings.userDaily, money(data.limits.userDailyUsd)],
                 [strings.globalMonthly, money(data.limits.globalMonthlyUsd)]].map(([label, value]) =>
                 <div key={label} className="card performance-metric">
                   <dt>{label}</dt><dd className="performance-metric-value">{value}</dd>
