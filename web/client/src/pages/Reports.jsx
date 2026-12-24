@@ -55,10 +55,11 @@ export default function Reports() {
       <div className="list">
         {reports?.map((c) => (
           <div key={c.id} className="list-row">
-            <a href={reportHref(c, writes)} className="list-main">
+            <a href={reportHref(c, writes)} className="list-main" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <strong>{c.name}</strong>
               <span className="muted small">{describeReport(c)} · updated {new Date(c.updated_at).toLocaleString()}</span>
             </a>
+            {writes && !isSqlReport(c) && <Button href={`#/reports/${c.id}`}>View report</Button>}
             {writes && mayManage(c) && <Button variant="link-danger" onClick={() => remove(c)}>Delete</Button>}
           </div>
         ))}

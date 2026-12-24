@@ -873,6 +873,16 @@ describe('the gate, for each role', () => {
       },
     },
     { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/reports/1/alerts', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/reports/1/alerts', permission: 'content.read', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/reports/1/alerts',
+      body: { measure: 'made.up', rule: { kind: 'unusual' } },
+      permission: 'content.read',
+      reaches: 'db',
+    },
+    { method: 'DELETE', path: '/api/reports/1/alerts/1', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     {
       method: 'POST',

@@ -26,6 +26,7 @@ import { DASHBOARD_SQL } from '../src/routes/dashboards.js';
 import { FOLDER_SQL } from '../src/routes/folders.js';
 import { LINK_SQL } from '../src/routes/dashboardLinks.js';
 import { PRESET_SQL } from '../src/routes/presets.js';
+import { ALERT_SQL } from '../src/routes/alerts.js';
 import { REPORT_SQL } from '../src/routes/reports.js';
 import type { ViewAsContext } from '../src/viewAs.js';
 import { TestApp } from './helpers/app.js';
@@ -404,6 +405,10 @@ describe('the class of every entry of the permission table', () => {
       'HEAD /api/reports list',
       'GET /api/reports/:id view report',
       'HEAD /api/reports/:id view report',
+      'GET /api/reports/:id/alerts view report',
+      'HEAD /api/reports/:id/alerts view report',
+      'POST /api/reports/:id/alerts view report',
+      'DELETE /api/reports/:id/alerts/:alertId view report',
       'POST /api/reports create',
       'PUT /api/reports/:id edit report',
       'DELETE /api/reports/:id full report',
@@ -471,6 +476,8 @@ describe('through the app', () => {
   beforeEach(() => app.reset());
   const REFUSED = [403, { error: 'Not allowed for this content' }];
   const CHANGES = new Set<string>([
+    ALERT_SQL.insert,
+    ALERT_SQL.delete,
     ACCESS_SQL.setGrant,
     ACCESS_SQL.removeGrant,
     AUDIT_SQL.insert,
@@ -503,6 +510,7 @@ describe('through the app', () => {
   const REPORT = { name: 'x', query_kind: 'json', query: {} };
   /** One request per entry with a needed level: its body, and the kind its path names. */
   const BODIES: Record<string, unknown> = {
+    'POST /api/reports/:id/alerts': { measure: 'made.up', rule: { kind: 'unusual' } },
     'PUT /api/reports/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/dashboards/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/folders/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
