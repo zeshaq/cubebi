@@ -147,6 +147,7 @@ export default defineConfig({
           { text: 'Inbox', link: '/guide/inbox' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
+          { text: 'Known limitations', link: '/guide/limitations' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Demo users', link: '/guide/demo-users' },
           { text: 'View as', link: '/guide/view-as' },

@@ -12,6 +12,8 @@ CubeBI is a self-hosted BI platform built around Cube Core. The owner approved a
 4. Run `scripts/check-secrets.sh` before committing and its range check before pushing. Commit, push, open a PR and merge when the relevant checks pass, following GitHub's branch protections. Use existing full CI when it is applicable; let it run in the background while building independent tasks.
 5. Update the roadmap and affected docs, and record the implemented change and known follow-ups briefly. Continue to the next task.
 
+When a builder batch finishes, continue directly through draft review, integration, testing, PR, checks and merge. Check the pool after interruptions and resume unfinished work without waiting for another prompt. Report concrete blockers and continue independent work.
+
 Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package fingerprints, mandatory full rebuild rehearsals, model-launch attestations and lengthy plan/review records are deferred. Run larger checks when a change needs them or a regression warrants them. The full process remains documented in `CLAUDE.md` and `docs/guide/workflow.md` for production readiness and use with Claude. The existing Claude agent files remain available. The Codex workflow above takes precedence over older process requirements during development.
 
 ## Working safely

@@ -19,7 +19,7 @@ The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model a
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
-| 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can | M | 3.1.1 | ☐ |
+| 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can. The optional agent now uses an internal network and a fixed-destination HTTPS relay. Base services still need isolation that preserves loopback ports. | M | 3.1.1 | ☐ |
 | 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ✅ |
 | 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ✅ |
 
@@ -70,7 +70,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ✅ |
-| 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run | M | 3.6.1 | ☐ |
+| 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run. The offline runner previews spend and tests exact grading and structured judge responses. Live chat and judge evaluation on a copy remain open. | M | 3.6.1 | ☐ |
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
 | 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
 

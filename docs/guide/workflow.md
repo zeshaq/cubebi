@@ -9,6 +9,14 @@ On 2026-12-23 the owner approved replacing the heavy development loop with a lig
 
 Formal review gates, mandatory fingerprints, complete per-package rebuild rehearsals, model launch attestation and detailed review records are deferred until the production readiness checkpoint (task [5.10.6](/roadmap/phase-5-ops-modeling-lakes)). The detailed workflow below is retained as the comprehensive procedure for that checkpoint and for Claude Code if the owner restores it. During Codex development, the lightweight instructions govern the work loop and merge requirements; the technical product, slot, migration, realm and secret invariants still apply. No prior review result is relabelled as an approval under the new process.
 
+**Follow a batch through merge.** When builders finish, the coordinator reviews their drafts, integrates accepted changes, runs the relevant checks, addresses failures and opens the pull request. Follow CI through merge under branch protection and verify the merged result. Continue without waiting for a reminder at each stage. Pause for a decision only if the remaining work needs the owner's input or additional authority.
+
+### Keeping limitations current
+
+In the same pull request, update [Known limitations](/guide/limitations) for each gap accepted, carried forward or closed. Give its effect, practical guidance, source and closing task or status. Update [Security](/guide/security) when a control or gap it describes changes. The coordinator assigns one editor for shared pages in a parallel batch and records user-visible changes in the changelog.
+
+Before final review, check every finding left unchanged. Give it a row, a roadmap task or a short explanation in the build log if it has no user or operator impact. For a finding raised during final review, include the correction in the fix or record which package will add it. Cite published sources for security, data and access limits. Keep deployment details, reproduction steps and unpublished vulnerabilities out of public records. Follow the [private reporting process](/guide/security#reporting-a-vulnerability) and record only that a row is owed.
+
 ### Source builders and test workers
 See [parallel development](/guide/parallel-development) for dependencies, concurrent documentation changes and handoff.
 
@@ -312,7 +320,7 @@ fixed.
    - for UI changes, looks at the running app (screenshots in light and dark);
    - **writes it down:** ticks the task on its phase page, adds the build-log entry (what was done, problems and
      fixes, how it was verified), adds an ADR if a real choice was made, and updates the guide, reference and
-     runbook pages the change affects;
+     runbook pages the change affects, including [limitations and security](#keeping-limitations-current);
    - reports. A builder that finishes only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, runs `./scripts/verify.sh` itself on
    a copy built from the tree (`./scripts/rehearse-rebuild.sh --worktree`; the live stack stays on `main` until
@@ -327,7 +335,7 @@ fixed.
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit; a failure is a fix round. After a short
    proof the rehearsal of the head being merged is required (Fix rounds). A partial package is committed too, and a new
    builder continues from it.
-7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the
+7. **Code review (gate G1).** Check [limitations](#keeping-limitations-current) before the final pass. The reviewer is given the commit range from the branch point to the
    checkpoint, and the slot and its worktree's path. Nothing writes to the reviewed slot's worktree and copy, or to
    the live stack, while a review runs. **While any sub-agent is running** (builder or reviewer, in any slot), the
    orchestrator does not fetch, pull, merge into `main`, tag or deploy, and does not push a branch whose slot has an
@@ -415,6 +423,8 @@ other agent beside them. Read-only research sub-agents may run alongside builder
 The alternative builder described in [ADR 0026](/decisions/0026-kimi-second-builder) was retired on 2026-12-23.
 
 ## Parallel packages
+
+If several packages have limitations to record, name one editor for the [shared page](/guide/limitations). Record outstanding rows and their next package in the build log.
 
 Since task 1.1.8 ([ADR 0027](/decisions/0027-parallel-builders); plan 1.1 package 8, the owner's decisions D-1.1-p1 to
 p10) several builders work at the same time, one per **slot**, on packages the plan marks as independent; since task
@@ -778,6 +788,8 @@ Realm `cubebi` (and anything in `master` beyond the per-install values) changes 
    endings). There are no down-scripts; the way back is the `keycloak` database's backup.
 
 ## Definition of done
+
+Confirm [Known limitations](/guide/limitations) and [Security](/guide/security) reflect the accepted findings and changed controls as described in [Keeping limitations current](#keeping-limitations-current).
 
 A work package is done when all of these are true:
 

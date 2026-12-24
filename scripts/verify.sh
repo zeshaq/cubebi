@@ -85,7 +85,7 @@
 # database, masks and error texts are printed.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
-# db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
+# db/init or the agent’s read-only agents directory, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
 # cubebi-…:local image runs the image id that tag names now (an image rebuilt but not deployed fails); and the file
 # list and SHA-256 of cube.js and every model file inside each Cube container equal those of the tree this script
 # runs from, in both directions. A difference in that last comparison fails with CUBEBI_EXPECT_TREE=1 (set by the
@@ -916,11 +916,12 @@ stack_containers() {
   } | grep -v '^$' | LC_ALL=C sort -u
 }
 # mount_problems <folder of <prefix>-db>: reads "<container> TAB <type> TAB <volume name> TAB <source> TAB
-# <destination>" lines on stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at
+# <destination> TAB <rw>" lines on stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at
 # /docker-entrypoint-initdb.d, and one per volume whose name does not start with <prefix>- (an anonymous volume, which
 # Docker names with 64 hex characters, or another project's; G1 review of package 1 of the 1.2 plan, B1).
 mount_problems() {
-  awk -F'\t' -v db="$P-db" -v init="$1/db/init" -v pfx="$P-" '
+  awk -F'\t' -v db="$P-db" -v init="$1/db/init" -v pfx="$P-" -v agents="$1/agents" '
+    $1 == pfx "agent-1" && $2 == "bind" && $4 == agents && $5 == "/app/agents" && $6 == "false" { next }
     $2 == "bind" && !($1 == db && $4 == init && $5 == "/docker-entrypoint-initdb.d") { print $1 " mounts " $4 " at " $5 }
     $2 == "volume" && index($3, pfx) != 1 { print $1 " mounts the volume " ($3 == "" ? "(no name)" : $3) " at " $5 ", not named " pfx "…" }'
 }
@@ -979,7 +980,7 @@ print("; ".join(out) if out else "same")
 '
 tree_diff() { python3 -I -c "$TREE_DIFF_PY" "$1" "$2" 2>/dev/null || true; }
 expect_tree() { [ "${CUBEBI_EXPECT_TREE:-0}" = 1 ]; }
-D1="no container of the stack mounts a host folder, except $P-db's db/init, or a volume not named $P-…"
+D1="no container of the stack mounts a host folder, except $P-db's db/init and the agent's read-only agents folder, or a volume not named $P-…"
 D2="$P-cube and $P-cube-refresh run the image $P-cube:local"
 D3="every container started from a cubebi-…:local image runs the image id its tag names now"
 # deployed_config_checks: the five checks of the deployed configuration.
@@ -987,7 +988,7 @@ deployed_config_checks() {
   local c rows="" unreadable="" m problems dir want have tree d n
   dir="$(db_dir)"
   for c in $(stack_containers); do
-    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Name}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
+    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Name}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\t"}}{{.RW}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
       { unreadable="$unreadable $c"; continue; }
     while IFS= read -r line; do [ -z "$line" ] || rows="$rows$c"$'\t'"$line"$'\n'; done < <(printf '%s\n' "$m")
   done
@@ -2938,6 +2939,9 @@ Option sqlPassword is required in production mode. Cube has generated it as 'mad
   rows="cubebi-x-db${tab}volume${tab}cubebi-x-pgdata${tab}/var/lib/docker/volumes/v/_data${tab}/var/lib/postgresql/data
 cubebi-x-db${tab}bind${tab}${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d
 cubebi-x-cubestore${tab}volume${tab}cubebi-x-cubestore${tab}/var/lib/docker/volumes/s/_data${tab}/cube/data"
+  local mount_row="cubebi-x-agent-1${tab}bind${tab}${tab}/srv/x/agents${tab}/app/agents${tab}"
+  expect "agent config must be read-only" "" "$(printf '%s\n' "${mount_row}false" | mount_problems /srv/x)"
+  expect "writable agent config is refused" 1 "$(printf '%s\n' "${mount_row}true" | mount_problems /srv/x | wc -l)"
   expect "db/init of <prefix>-db and volumes named <prefix>-… pass" "" "$(printf '%s\n' "$rows" | mount_problems /srv/x)"
   expect "the Cube configuration mounted from the tree fails" "cubebi-x-cube mounts /srv/x/cube at /cube/conf" \
     "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}bind${tab}${tab}/srv/x/cube${tab}/cube/conf" | mount_problems /srv/x)"
@@ -4831,6 +4835,16 @@ check "a failing SQL statement is recorded once, as an error, with user_sub cube
 check "a request Cube reports twice is recorded once, as an error, with user_sub cubebi-verify" "$(rows_for hidden)" "1:error:cubebi-verify"
 
 echo "Isolation"
+agent_peers=""
+if ai_status=$(scripts/verify-egress.sh); then
+  ok "$ai_status"
+  if [ "$ai_status" != "AI overlay absent" ]; then
+    # Cube and platform also have peers on the verified private agent network.
+    agent_peers=$(docker network inspect -f '{{range .Containers}}{{.IPv4Address}} {{end}}' "${P}_agent-local")
+  fi
+else
+  bad "optional AI overlay networking and CONNECT refusal"
+fi
 for c in "$P-cube" "$P-cube-refresh"; do
   check "$c telemetry is off" "$(docker exec "$c" printenv CUBEJS_TELEMETRY 2>/dev/null)" false
 done
@@ -4842,6 +4856,7 @@ lines = sys.stdin.read().splitlines()
 if not lines:
     print('unreadable'); sys.exit()
 net = ipaddress.ip_network('$SUBNET'); outside = set()
+peers = {ipaddress.ip_interface(cidr).ip for cidr in sys.argv[1].split()} if sys.argv[2] in ('$P-cube', '$P-platform') else set()
 for l in lines:
     p = l.split()
     if len(p) < 4 or p[0] == 'sl' or p[3] != '01':   # 01 = established
@@ -4854,11 +4869,11 @@ for l in lines:
         v6 = ipaddress.IPv6Address(b''.join(b[i:i + 4][::-1] for i in range(0, 16, 4)))
         ip = str(v6.ipv4_mapped or v6)
     a = ipaddress.ip_address(ip)
-    if a.is_loopback or (a.version == 4 and a in net):
+    if a.is_loopback or a in peers or (a.version == 4 and a in net):
         continue
     outside.add(f'{ip}:{int(port, 16)}')
-print(','.join(sorted(outside)) or 'none')")
-  check "$c has no open connection outside $SUBNET (snapshot)" "$out" none
+print(','.join(sorted(outside)) or 'none')" "$agent_peers" "$c")
+  check "$c has no open connection outside its stack networks (snapshot)" "$out" none
 done
 published=$(docker ps --filter "name=^$P-" --format '{{.Ports}}' | tr ',' '\n' | grep -- '->' | grep -vc '127.0.0.1:')
 check "every published port is bound to localhost only" "$published" 0

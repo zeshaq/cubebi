@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Use the API test runner's slot, isolated credentials and cleanup traps.
 set -euo pipefail
-if [[ $# != 1 || $1 != --truth ]]; then
-  echo "usage: CUBEBI_URL=<copy URL> scripts/run-evals.sh --truth" >&2
-  exit 2
+cd "$(dirname "$0")/.."
+if [[ $# == 1 && $1 == --truth ]]; then
+  exec scripts/test-api.sh --eval-truth
 fi
-exec "$(dirname "$0")/test-api.sh" --eval-truth
+exec node tests/operations/evals/offline.mjs "$@"

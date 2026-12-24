@@ -32,8 +32,7 @@ error**. That happens after the first start and again whenever the Cube Store vo
 recreated. The refresh worker builds the pre-aggregation one month at a time, and until it has built the last month
 Cube answers from the months built so far. This takes well under a minute on the sample data, longer on a busy
 host. `./scripts/verify.sh` waits for the build to finish and then checks that the pre-aggregated revenue total
-equals the total computed directly from the database. A fix in the app (not reporting ready until the first build
-is complete) is roadmap task 5.2.5.
+equals the total computed directly from the database. See [partial totals on sample data](/guide/limitations#queries-and-cube).
 
 Open <http://127.0.0.1:18450>, exactly this address: it is the app's one address (decisions D-1.3-a and D-1.3-i of
 the [sign-in plan](https://github.com/zeshaq/cubebi/blob/main/docs/plans/1.3-sign-in.md)). Keycloak's sign-in pages

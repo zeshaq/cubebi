@@ -123,7 +123,7 @@ migration that widens the `CHECK`, together with the writer's list.
   in a put-back) removes that schema's audit rows too; the trigger does not stop `DROP` or `ALTER SCHEMA … RENAME`.
 - **Changes made in Keycloak's console are not in `audit_log`.** CubeBI does not see role, group or attribute changes
   made in Keycloak's admin console. Since task 1.7.3, Keycloak's own admin events record them in realm `cubebi` (below),
-  which narrows the gap without closing it: what they do not say is carried to the known-limitations page (task 1.8.9).
+  which narrows the gap without closing it: what they do not say is carried to the [known limitations page](/guide/limitations) (task 1.8.9).
   Under O3, CubeBI's admin area is read-only, so the "admin actions" this log will record may be an empty set until that
   area writes anything.
 - **A failed audit write is visible.** A content change answers 500 while `audit_log` cannot be written, or an insert
@@ -246,7 +246,7 @@ role-mapping events its role changes leave.
 | A password reset | `ACTION` on `users/<id>/reset-password` | the password |
 | A client created, deleted, or its secret regenerated | `CREATE` or `DELETE` on `clients/<id>`, `ACTION` on `clients/<id>/client-secret` | the client's name and the secret |
 
-**Further limits** (carried to the known-limitations page, task 1.8.9, as open items):
+**Further limits** (carried to the [known limitations page](/guide/limitations), task 1.8.9, as open items):
 
 - **Who.** The realm driver, `scripts/seed-users.sh` and every person using the console sign in as the same master
   account `admin`. An event tells the console from `kcadm.sh` by client, not one person from another. Realm `master`'s
