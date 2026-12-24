@@ -366,3 +366,18 @@ it('requires an explicit AI switch and a usable private bearer credential', () =
   for (const value of ['', token.slice(1), token + ' ', token + '\n', token + 'à'])
     expect(load('true', value).aiAgentSecret).toBeUndefined();
 });
+
+describe('Chat row cap', () => {
+  it('defaults to 100 when AI is on and ignores the overlay when off', () => {
+    expect(loadConfig({ ...base, AI_ENABLED: 'true' }).aiMaxRows).toBe(100);
+    expect(loadConfig({ ...base, AI_ENABLED: 'false', CUBEBI_AI_ROW_CAP: 'invalid' }).aiMaxRows).toBeUndefined();
+  });
+  it.each(['1', '17', '100'])('passes %s through unchanged', (raw) => {
+    expect(loadConfig({ ...base, AI_ENABLED: 'true', CUBEBI_AI_ROW_CAP: raw }).aiMaxRows).toBe(Number(raw));
+  });
+  it.each(['0', '101', '-1', ' 3', '  ', '1.5', '01', '1e1', '9\n', 'bad'])('refuses %j before enabling AI', (raw) => {
+    expect(refusal({ ...base, AI_ENABLED: 'true', CUBEBI_AI_ROW_CAP: raw }).message).toBe(
+      'CUBEBI_AI_ROW_CAP must be an integer from 1 to 100',
+    );
+  });
+});

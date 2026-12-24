@@ -42,7 +42,9 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ✅ |
 | 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ✅ |
 | 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ✅ |
-| 3.3.4 | Prompt caching: stable tool list, system prompt and model catalogue as the cached prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
+| 3.3.4 | Prompt caching: cache stable tools and system instructions, keeping the user-specific catalogue outside the prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
+
+**3.3.4 is partly complete.** Static tools and instructions request ephemeral caching. Synthetic streams verify usage and cost accounting. A real provider cache hit in the usage records is still required.
 
 ### 3.4 Chat UI
 
@@ -59,7 +61,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 |---|---|---|---|---|
 | 3.5.1 | `agents/` folder: `config.yml`, `rules/`, `certified_queries/`, `skills/`, following Cube Cloud's layout; loader with validation errors that name the file | M | 3.1.1 | ✅ |
 | 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ✅ |
-| 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
+| 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ✅ |
 | 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ✅ |
 | 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ✅ |
 
@@ -67,14 +69,12 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ☐ |
+| 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ✅ |
 | 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run | M | 3.6.1 | ☐ |
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
 | 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
 
-**3.6.1 and 3.6.2, first part built (plan 3.2 package 2, 2026-12-23):** 52 questions with their truths, the exact grader and the
-scorer, in `tests/evals/`, proven offline on invented results. Neither task is ticked: the truths still have to be run against a
-stack, and the runner and the judge are missing.
+The 52 questions passed the reference checks on an isolated sample stack with 67 distinct query loads. The exact grader and scorer work offline. The model runner, cost preview, judge and baseline remain open.
 
 ### 3.7 Cost and limits
 
@@ -89,7 +89,7 @@ stack, and the runner and the judge are missing.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.8.1 | Treat query results and model descriptions as untrusted input to the model; tests with hostile text in the data | M | 3.2.2 | ✅ |
-| 3.8.2 | Document exactly what leaves the host; an admin setting for the row cap; a banner that says when AI is on | S | 3.2.2 | ☐ |
+| 3.8.2 | Document exactly what leaves the host; an admin setting for the row cap; a banner that says when AI is on | S | 3.2.2 | ✅ |
 | 3.8.3 | Chat retention setting and a delete-all-my-chats action | S | 3.3.1 | ✅ |
 
 ### 3.9 Dashboard Agent
@@ -97,8 +97,8 @@ stack, and the runner and the judge are missing.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.9.1 | Agent panel on a dashboard that knows the dashboard's tiles and current control values | M | 3.4.1, 2.3.4 | ✅ |
-| 3.9.2 | Tools to set filters, time grain and cross-filters for the viewer's session only (never saved) | M | 3.9.1, 2.4.1 | ☐ |
-| 3.9.3 | Summarise a dashboard; explain a tile; "why did this change?" over a longer range than the tile shows | M | 3.9.1 | ☐ |
+| 3.9.2 | Tools to set filters, time grain and cross-filters for the viewer's session only (never saved) | M | 3.9.1, 2.4.1 | ✅ |
+| 3.9.3 | Summarise a dashboard; explain a tile; "why did this change?" over a longer range than the tile shows | M | 3.9.1 | ✅ |
 
 ### 3.10 Documentation and close-out
 

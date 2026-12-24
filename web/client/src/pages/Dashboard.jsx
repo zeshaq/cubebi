@@ -56,6 +56,7 @@ import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
 import Chat from './Chat.jsx';
+import { chatChange } from '../components/chatChange.js';
 import { chatDashboard } from '../components/chatDashboard.js';
 import SidePanel from '../ui/SidePanel.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
@@ -1019,7 +1020,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         }] : []}
       />
       <SidePanel open={showChat} title="Chat" onClose={() => setChatOpen(false)}>
-        {showChat && <Chat compact retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)} />}
+        {showChat && <Chat compact rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)}
+          revision={view} onApply={proposal => address.previewChange(chatChange(d, view, proposal))} />}
       </SidePanel>
       {draftError && <p role="alert" className="draft-notice">{draftError}</p>}
       {!isEditing && writes && (d.unpublished || d.published_version === 0) && (
@@ -1113,7 +1115,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
           setAddingFilter(false);
         }} />}
       {!paper && !isEditing && layout?.crossFilter && <p className="muted small">
-        Select a chart point to filter other reports from the same cube. Selections appear in the address.
+        Select a chart point to filter other reports from the same cube. {!address.temporary && 'Selections appear in the address.'}
       </p>}
       {address.notice && (
         <div className="row" role="status" data-view-notice>
@@ -1123,8 +1125,11 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
       )}
       {!isEditing && !paper && !presenting && !address.loading && (
         <div className="row view-tools">
-          <PresetsMenu key={id} id={id} view={address.encoded} apply={address.applyPreset} canWrite={roleWrites}
-            canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />
+          {address.temporary ? <>
+            <span role="status">Temporary chat view · Changes stay in this tab until reset or reload.</span>
+            <Button onClick={address.resetPreview}>Reset chat view</Button>
+          </> : <PresetsMenu key={id} id={id} view={address.encoded} apply={address.applyPreset} canWrite={roleWrites}
+            canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />}
           {layout?.crossFilter && <label><input type="checkbox" checked={highlight}
             onChange={e => setHighlight(e.target.checked)} /> Highlight matches</label>}
         </div>

@@ -5,6 +5,7 @@
 // apitest-user-… users' queries reach Cube with their own subjects (read back from the query log by request id), and a
 // forged Authorization header never replaces it.
 import { test } from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { BASE, api, logout, me, signIn, testUser, useSession } from './lib.mjs';
@@ -23,6 +24,22 @@ test('POST dry-run is forwarded to Cube', async () => {
   const res = await api('POST', '/cubejs-api/v1/dry-run', { query: { measures: ['sales.revenue'] } });
   assert.equal(res.status, 200);
   assert.ok(Array.isArray(res.body.normalizedQueries));
+});
+
+// Agent tests check the YAML and file sizes. Use a real signed-in session
+// here to compile every example against the CI model without fetching rows.
+test('all certified query files compile against Cube', async () => {
+  const root = new URL('../../agents/certified_queries/', import.meta.url);
+  for (const file of readdirSync(root, { withFileTypes: true })) {
+    assert.ok(file.isFile() && file.name.endsWith('.md'), 'expected regular Markdown files');
+    const source = readFileSync(new URL(encodeURIComponent(file.name), root), 'utf8').replaceAll('\r\n', '\n').trim();
+    const match = /^---\n[\s\S]*?\n---\n\s*```json\n([\s\S]+)\n```$/.exec(source);
+    assert.ok(match, file.name);
+    const query = JSON.parse(match[1]);
+    const res = await api('POST', '/cubejs-api/v1/dry-run', { query });
+    assert.equal(res.status, 200, file.name);
+    assert.ok(Array.isArray(res.body.normalizedQueries) && res.body.normalizedQueries.length, file.name);
+  }
 });
 
 test('unlisted Cube endpoints are refused with 404', async () => {

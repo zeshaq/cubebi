@@ -20,7 +20,8 @@ function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_t
   const chunks = [event('message_start', {message:{ role:'assistant', content:[], usage:{input_tokens:3,output_tokens:0} }})];
   for (const [index,name] of (names.length ? names : ['']).entries()) {
     const content_block = name ? { type:'tool_use',name,id:'call'+index,input:{} } : { type:'text',text:'' };
-    const delta = name ? { type:'input_json_delta',partial_json:name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
+    const delta = name ? { type:'input_json_delta',partial_json:name === 'propose_dashboard_change'
+      ? '{"action":"filter","target":"Region","value":"West"}' : name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
       : { type:'text_delta',text:'Answer' };
     chunks.push(event('content_block_start',{index,content_block}),event('content_block_delta',{index,delta}),
       event('content_block_stop',{index}));
@@ -166,4 +167,69 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   } finally {release();}
   assert.ok((await Promise.all(pending)).every(response=>response.ok));
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
+});
+
+test('chat cache prefix is identical across questions and excludes private context', async () => {
+  const prefixes:string[]=[];
+  const handler=createTurn(clientFor('fixture',async (_url,init)=>{
+    const request=JSON.parse(String(init?.body));
+    const prefix=JSON.stringify([request.tools,request.system[0]]);
+    prefixes.push(prefix);
+    assert.deepEqual(request.system[0].cache_control,{type:'ephemeral'});
+    assert.equal(JSON.stringify(request).match(/"cache_control":/g)?.length,1);
+    assert.doesNotMatch(prefix,/private-token|confidential|Sensitive rule|group-a/);
+    assert.equal(JSON.stringify(request.system).includes('Sensitive rule'),prefixes.length===1);
+    return stream([]);
+  }),{...config,rules:[{name:'scoped',body:'Sensitive rule',header:{type:'always',conditions:[{group:'group-a'}]}}]});
+  for(const groups of [['group-a'],[]]){
+    await handler({...body,groups,messages:[{role:'user',content:'confidential '+prefixes.length}]},AbortSignal.timeout(3000),()=>{});
+  }
+  assert.equal(prefixes.length,2);
+  assert.equal(prefixes[0],prefixes[1]);
+});
+
+test('certified examples go to the model as transient data only for visible members',async t=>{
+  const visible={public:true,isVisible:true};
+  const queries=[{name:'reviewed-example',header:{user_request:'Revenue by city?'},body:
+    '```json\n{"measures":["sales.revenue"],"dimensions":["sales.city"]}\n```'}];
+  let expose=true;
+  t.mock.method(globalThis,'fetch',async (url:URL, init:RequestInit)=>{
+    assert.equal(String(url),'http://cube:4000/cubejs-api/v1/meta');
+    assert.equal(new Headers(init.headers).get('authorization'),body.cubeToken);
+    return Response.json({cubes:[{...visible,type:'view',name:'sales',measures:[{...visible,name:'sales.revenue'}],
+      dimensions:expose?[{...visible,name:'sales.city'}]:[]}]});
+  });
+  const prompts:{system:unknown;messages:unknown}[]=[];
+  const client=clientFor('fixture',async (_,init)=>{
+    prompts.push(JSON.parse(String(init?.body)));
+    return stream([]);
+  });
+  const handler=createTurn(client,{...config,certified_queries:queries});
+  const events:unknown[]=[];
+  for (const enabled of [true,false]){
+    expose=enabled;
+    await handler({...body,role:'developer',messages:[{role:'user',content:'Revenue by city?'}]},
+      AbortSignal.timeout(3000),event=>events.push(event));
+  }
+  assert.match(JSON.stringify(prompts[0]?.messages),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(prompts[0]?.system),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(prompts[1]),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(events),/reviewed-example/);
+});
+
+test('only shared dashboard turns can propose a change, without claiming to apply it',async()=>{
+  const requests:string[]=[];
+  const handler=createTurn(clientFor('fixture',async(_url,init)=>{
+    requests.push(String(init?.body));
+    return stream(['propose_dashboard_change']);
+  }),config);
+  const events:Parameters<Parameters<Handler>[2]>[0][]=[];
+  await handler(body,AbortSignal.timeout(3000),e=>events.push(e));
+  assert.equal(events.at(-1)?.t,'error');
+  assert.doesNotMatch(requests[0]!,/propose_dashboard_change/);
+  const content=[{type:'text' as const,text:'Untrusted dashboard JSON: {"title":"Sales"}'},{type:'text' as const,text:'Set region to West'}];
+  await handler({...body,messages:[{role:'user',content}]},AbortSignal.timeout(3000),e=>events.push(e));
+  const answer=events.at(-1);
+  assert.ok(answer?.t==='turn');
+  assert.deepEqual(JSON.parse(String(answer.results[0]?.content)),{proposal:{action:'filter',target:'Region',value:'West'}});
 });

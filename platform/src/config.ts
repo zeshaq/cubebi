@@ -15,6 +15,7 @@ import { parseSpendLimits, type SpendLimits } from './spend.js';
 export interface Config {
   spendLimits?: SpendLimits;
   aiAgentSecret?: string;
+  aiMaxRows?: number;
   chatRetentionDays?: number;
   /** Port the HTTP server listens on inside the container. */
   port: number;
@@ -279,6 +280,7 @@ export function loadConfig(env: Env): Config {
   }
 
   return hideSecrets({
+    aiMaxRows: env.AI_ENABLED === 'true' ? parseAiRows(env.CUBEBI_AI_ROW_CAP) : undefined,
     chatRetentionDays: parseRetention(env.CUBEBI_AI_CHAT_RETENTION_DAYS),
     ...(env.CUBEBI_AI_LIMIT_USER_DAY_USD || env.CUBEBI_AI_LIMIT_MONTH_USD
       ? { spendLimits: parseSpendLimits(env) }
@@ -682,6 +684,12 @@ function configuredTimeZones(raw: string | undefined): string[] {
   } catch {
     throw new ConfigError('CUBEBI_TIME_ZONES requires UTC and at most 16 distinct time zone names');
   }
+}
+
+function parseAiRows(raw: string | undefined): number {
+  if (raw === undefined || raw === '') return 100;
+  if (!/^(?:[1-9]\d?|100)$/.test(raw)) throw new ConfigError('CUBEBI_AI_ROW_CAP must be an integer from 1 to 100');
+  return Number(raw);
 }
 
 export function parseRetention(value: string | undefined) {

@@ -523,7 +523,7 @@ Both routes require an administrator outside view-as mode. See the [AI check gui
 
 ## Chat threads
 
-Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled` and `retentionDays` even when AI is disabled. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
+Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled`, `rowLimit` and `retentionDays` even when AI is disabled. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
 
 The run response uses newline-delimited JSON with a sequence number `n`, call number `call` and event type `t`. The first frame has ID `__cutoff__`. Append `delta.text`, reset partial text on `discard`, and pair `tool` and `result` by ID. Replace accumulated text with the final `message.content` for the same ID. Ignore heartbeat events (`beat`). The `__state__` summary excludes message history. The final `__usage__` frame includes reported token totals. This `end` event carries outcome `done`, `error` or `limit` and an optional code. Disconnect to cancel. The single platform process queues up to eight requests per thread including the active one. Each request has four minutes including queue time and at most four model calls.
 
@@ -540,7 +540,7 @@ The run response uses newline-delimited JSON with a sequence number `n`, call nu
 | `DELETE /api/threads` | Send `{"confirm":true}` to clear your chats (204). Accounting records remain. |
 | `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
 
-Dashboard context accepts only `title`, `tiles` (up to 40 titles) and `controls` (up to 20 objects containing `label` and `value`). Strings must contain 1–120 characters. The final thread page and stream end include `context` with `usedBytes`, `maxBytes` and `omitted` for prior text. Successful stream ends include the assistant’s string `messageId`. The history endpoint includes saved feedback on rated answers.
+Dashboard context accepts only `title`, `tiles` (up to 40 titles), optional `fields` (one array of up to eight field names per tile) and `controls` (up to 20 objects containing `label` and `value`). Strings must contain 1–120 characters. The final thread page and stream end include `context` with `usedBytes`, `maxBytes` and `omitted` for prior text. Successful stream ends include the assistant’s string `messageId`. The history endpoint includes saved feedback on rated answers.
 
 ## Admin directory
 

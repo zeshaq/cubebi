@@ -166,3 +166,4 @@ node --input-type=module <../tests/operations/chat-threads.mjs
 node --input-type=module <../tests/operations/chat-retention.mjs
 node --input-type=module <../tests/operations/chat-run.mjs
 node --input-type=module <../tests/operations/ai-spend.mjs
+node --input-type=module <../tests/operations/cache-usage.mjs

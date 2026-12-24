@@ -53,3 +53,12 @@ test('slash shortcuts resolve exact visible names and retain the rest of the dra
   assert.deepEqual(chatSlash('/.*', skills).matches, []);
   assert.deepEqual(chatSlash('/monthly-review\n Q4', skills), { selected: 'monthly-review', matches: [skills[1]], rest: 'Q4' });
 });
+
+test('an active cross-filter survives the legacy dashboard title cap', () => {
+  const doc = { name: 'Sales', items: Array.from({ length: 42 }, (_, id) => ({id,report:{name:id ? 'Chart '+id : ' '}})) };
+  const view = { ...viewModel(doc, []), ...defaults() };
+  view.cross.set('tile-41', [{ parts:[{member:'sales.city',value:'Paris'}] }]);
+  const snapshot = chatDashboard(doc,view);
+  assert.equal(snapshot.tiles.at(-1),'Chart 40');
+  assert.equal(snapshot.controls.at(-1).label,'Chart 41');
+});

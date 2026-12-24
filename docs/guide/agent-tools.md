@@ -27,6 +27,6 @@ Use `list_views` to find public, visible views and members, descriptions and tex
 { "sql": "SELECT city, MEASURE(revenue) AS revenue FROM sales GROUP BY 1" }
 ```
 
-The result contains `rows` and `truncated`. Up to 100 rows fit within a 64 KiB result budget. A truncated answer is a sample. Use a smaller limit or aggregate in SQL before drawing conclusions. A response over 1 MiB may be rejected before a batch of rows can be read. Errors provide guidance without relaying raw server details. The caller can abort an in-flight request. Cancellation at Cube is best effort.
+The result contains `rows` and `truncated`. The [AI row cap](/guide/ai-and-your-data#row-limits) defaults to 100 rows. A 64 KiB budget also applies. A truncated answer is a sample. Use a smaller limit or aggregate in SQL before drawing conclusions. A response over 1 MiB may be rejected before a batch of rows can be read. Errors provide guidance without relaying raw server details. The caller can abort an in-flight request. Cancellation at Cube is best effort.
 
 Pass the same SQL to `to_chart` for an editable builder query and a suggested chart type. The example gives a bar chart. A single measure over time gives a line chart. The tool supports a conservative subset of single-view queries and checks for missing filters, sorting and limits. It cannot establish equivalence for every expression. Inspect the converted fields before using them.

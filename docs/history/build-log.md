@@ -11267,3 +11267,7 @@ Tested with disposable PostgreSQL, desktop and narrow browsers, and simulated pr
 ## 2026-12-24 — Dashboard context and chat actions
 
 Built on [PR 120](https://github.com/zeshaq/cubebi/pull/120). Added optional dashboard context, workflows, suggestions, private answer feedback (migration 0028), bounded history and confirmed result actions. Corrected the restore check for 0028 and matched cross-filter labels to custom tile names. Generated SQL is a fresh compilation for convertible queries. Tested with synthetic model responses and disposable PostgreSQL.
+
+## 2026-12-24 — Dashboard analysis and certified examples
+
+Building on [chat actions](https://github.com/zeshaq/cubebi/pull/121), added temporary dashboard proposals, analysis prompts, scoped examples, certification downloads and AI row controls. Verified 52 reference questions on a seeded copy with 67 distinct loads. Provider cache hits and model quality still need live verification.

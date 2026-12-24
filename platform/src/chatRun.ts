@@ -31,6 +31,7 @@ async function invoke(
   signal: AbortSignal,
   send: Send,
   frames: ChatFrames,
+  rowLimit: number,
 ) {
   if (Buffer.byteLength(body) > 1048576) throw new Error('Context too large');
   signal.throwIfAborted();
@@ -41,7 +42,11 @@ async function invoke(
     signal.throwIfAborted();
     const response = await fetch('http://agent:8080/turn', {
       method: 'POST',
-      headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer ' + secret,
+        'content-type': 'application/json',
+        'x-cubebi-ai-row-cap': String(rowLimit),
+      },
       body,
       signal,
       redirect: 'error',
@@ -149,7 +154,17 @@ export async function runChat(
           throw new Error('Thread removed');
         const cubeToken = cubeTokenFor(session, identity.role, config.cubeApiSecret, Math.floor(Date.now() / 1000));
         const body = JSON.stringify({ ...identity, cubeToken, messages, skill });
-        const { content, results } = await invoke(pool, owner, id, config.aiAgentSecret!, body, signal, send, frames);
+        const { content, results } = await invoke(
+          pool,
+          owner,
+          id,
+          config.aiAgentSecret!,
+          body,
+          signal,
+          send,
+          frames,
+          config.aiMaxRows ?? 100,
+        );
         const answer = content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
         const tools = content.filter((b) => b.type === 'tool_use');
         if (tools.length !== results.length) throw new Error('Missing tool results');

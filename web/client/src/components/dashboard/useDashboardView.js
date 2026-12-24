@@ -16,6 +16,8 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
     current.current = next;
     setSearch(next);
   }
+  const [temporary, setTemporary] = useState(null);
+  useEffect(() => { setTemporary(null); }, [path, search, editing]);
   const [notice, setNotice] = useState('');
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState(null);
@@ -60,9 +62,27 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
     }
   }, [search, model, state, dashboard, loading, path, editing]);
 
+  // Chat views never enter history, local storage, saved presets or edits.
+  // Keep subsequent manual choices private too, until the viewer resets.
+  const preview = useMemo(() => {
+    if (editing || temporary === null || temporary.path !== path || temporary.search !== search) return null;
+    const parsed = parseView(temporary.next, model);
+    return parsed.reasons.length ? null : parsed;
+  }, [editing, temporary, path, search, model]);
+  function previewChange(next) {
+    if (editing || loading || next === null || location.hash.split('?')[0] !== path ||
+        address(path) !== search || parseView(next, model).reasons.length) return false;
+    setTemporary({ path, search, next });
+    setNotice('');
+    return true;
+  }
   function change(patch) {
     if (editing || loading || location.hash.split('?')[0] !== path) return;
-    const next = formatView({ ...state, ...patch }, model);
+    const next = formatView({ ...(preview || state), ...patch }, model);
+    if (preview) {
+      if (!previewChange(next)) setNotice('This change cannot be applied to the temporary view.');
+      return;
+    }
     if (next === null || parseView(next, model).reasons.length) {
       setNotice('This choice is invalid or too long for a link. The previous view is still active.');
       return;
@@ -80,6 +100,6 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
     if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
   }
   const timeZone = dashboard?.layout?.timeZone;
-  const view = useMemo(() => ({ ...model, timeZone, cubes: meta || [], ...(editing ? defaults() : state) }), [model, meta, state, editing, timeZone]);
-  return { view, change, applyPreset, encoded: formatView(state, model), notice, dismiss: () => setNotice(''), loading, error, retry: () => setError(null) };
+  const view = useMemo(() => ({ ...model, timeZone, cubes: meta || [], ...(editing ? defaults() : preview || state) }), [model, meta, state, editing, timeZone, preview]);
+  return { view, change, previewChange, temporary: Boolean(preview), resetPreview: () => setTemporary(null), applyPreset, encoded: formatView(state, model), notice, dismiss: () => setNotice(''), loading, error, retry: () => setError(null) };
 }

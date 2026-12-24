@@ -1,3 +1,5 @@
+import { comparisonDates } from './chatInsights.js';
+import { chatFields } from './chatFields.js';
 import { walk } from './dashboard/layoutChanges.js';
 import { hasReport } from './sharing/contentAccess.js';
 
@@ -10,30 +12,44 @@ const display = value => value === null ? 'No value' : value === '' ? 'Empty tex
 
 // Project only the title of each readable report. Keep the current dashboard
 // values separate from saved queries, draft inputs, raw rows and profile data.
-export function chatDashboard(doc, view) {
-  const readable = doc.items.filter(hasReport);
-  const items = new Map(readable.map(item => ['tile-' + item.id, item.report.name]));
+export function chatTiles(doc) {
+  const items = new Map(doc.items.filter(hasReport).map(item => ['tile-' + item.id, item.report]));
   const tiles = [];
-  const titles = new Map();
+  function add(id, label) {
+    const report = items.get(id);
+    const title = clean(label) || clean(report?.name);
+    if (report && title && tiles.length < 40) tiles.push({ id, title, report });
+  }
   if (doc.layout) {
     for (const { widget } of walk(doc.layout.widgets)) {
-      if (widget.type !== 'chart' || !items.has(widget.id)) continue;
-      const title = clean(widget.title) || clean(items.get(widget.id));
-      if (title && tiles.length < 40) {
-        tiles.push(title);
-        titles.set(widget.id, title);
-      }
+      if (widget.type === 'chart') add(widget.id, widget.title);
     }
   } else {
-    for (const item of readable) tiles.push(clean(item.report.name));
+    for (const item of doc.items.filter(hasReport)) {
+      if (tiles.length === 40) break;
+      const title = clean(item.report.name);
+      if (title) tiles.push({ id: 'tile-' + item.id, title, report: item.report });
+    }
   }
+  return tiles;
+}
 
+export function chatDashboard(doc, view) {
+  const readable = chatTiles(doc);
+  const tiles = readable.map(tile => tile.title);
+  const fields = chatFields(readable, view);
+  const titles = new Map(readable.map(tile => [tile.id, tile.title]));
+  if (!doc.layout) {
+    for (const item of doc.items.filter(hasReport)) titles.set('tile-' + item.id, clean(item.report.name));
+  }
   const controls = [];
   function add(label, value) {
     if (controls.length < 20 && clean(label) && clean(value)) controls.push({ label: clean(label), value: clean(value) });
   }
-  add('Date range', view.range === undefined ? view.savedRange : view.range);
+  const range = view.range === undefined ? view.savedRange : view.range;
+  add('Date range', range);
   add('Time zone', view.timeZone);
+  add('Comparison dates', comparisonDates(range, view.timeZone));
   for (const control of view.controls) {
     const label = control.label || control.member;
     const values = view.values.get(control.id) ?? control.values ?? [];
@@ -48,10 +64,10 @@ export function chatDashboard(doc, view) {
   }
   for (const [member, value] of view.passed) add(member, display(value));
   for (const [id, picks] of view.cross) {
-    const title = doc.layout ? titles.get(id) : items.get(id);
+    const title = titles.get(id);
     if (!title) continue;
     for (const pick of picks) add(title, (pick.not ? 'Exclude ' : '') +
       pick.parts.map(p => p.member + ' = ' + display(p.value)).join(', '));
   }
-  return { title: clean(doc.name) || 'Dashboard', tiles: tiles.filter(Boolean).slice(0, 40), controls };
+  return { title: clean(doc.name) || 'Dashboard', tiles, controls, ...(fields.some(list => list.length) && { fields }) };
 }

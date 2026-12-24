@@ -244,10 +244,11 @@ check_table() {
     esac
   done <<<"$listing"
 }
-USAGE="usage: test-api.sh [--set <name> | --list-sets]"
+USAGE="usage: test-api.sh [--set <name> | --list-sets | --eval-truth]"
 mode=all; API_SET=""
 case "${1:-}" in
   "") [ $# -eq 0 ] || refuse "unexpected argument '$*' ($USAGE)" ;;
+  --eval-truth) [ $# -eq 1 ] || refuse "unexpected argument"; mode=truth ;;
   --list-sets) [ $# -eq 1 ] || refuse "unexpected argument '$2' after --list-sets ($USAGE)"; mode=list ;;
   --set)
     [ -n "${2:-}" ] || refuse "--set needs the name of a set ($USAGE; --list-sets prints the names)"
@@ -264,6 +265,7 @@ RUN=(); RAN=()
 for p in "${PROGRAMS[@]}"; do
   if [ "$mode" = all ] || [ "${SET_OF[$p]}" = "$API_SET" ]; then RUN+=("$p"); fi
 done
+if [ "$mode" = truth ]; then RUN=(eval-truth); fi
 [ "${#RUN[@]}" -gt 0 ] || refuse "unknown set '$API_SET'; the sets are: ${SET_NAMES[*]}."
 selected() { local p; for p in "${RUN[@]}"; do if [ "$p" = "$1" ]; then return 0; fi; done; return 1; }
 
@@ -273,6 +275,7 @@ url="${url%/}"
 if [[ "$url" =~ ^http://127\.0\.0\.1:${COPY_PORT4}[0-9]$ ]]; then
   prefix="$(slot_copy_project "$SLOT")"; target="the throwaway copy of slot $SLOT"
 elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
+  [ "$mode" != truth ] || refuse "evals require a throwaway copy"
   [ "${CUBEBI_TESTS_ALLOW_LIVE:-}" = 1 ] ||
     refuse "refusing $url: that is the live stack, and the tests write. Point CUBEBI_URL at a copy" \
       "(http://127.0.0.1:18550, from KEEP=1 ./scripts/rehearse-rebuild.sh --worktree). Only the owner may ask for" \
@@ -544,6 +547,15 @@ TEST_USERS='1|Germany|-|developer
 15|Germany|-|admin
 16|Germany|-|-
 17|France|-|admin'
+# Keep these six identities in the order checked by tests/operations/evals/run.mjs.
+if [ "$mode" = truth ]; then
+  TEST_USERS='1|Germany|-|explorer
+2|Germany|finance|explorer
+3|-|all-countries|explorer
+4|-|all-countries,finance|explorer
+5|-|-|explorer
+6|Germany|-|developer'
+fi
 # truth_sql <name>: the database's side of the matrix (plan 1.4 package 6, step 4): one JSON array of rows, read in the
 # warehouse with the expressions of the model (cube/model): every order line joined to its order, product and customer;
 # revenue = quantity * unit_price * (1 - discount), cost = quantity * unit_cost. The matrix narrows the rows to each
@@ -605,7 +617,11 @@ while IFS='|' read -r n country groups role; do
   esac
 done <<<"$TEST_USERS"
 unset name pw attrs id gid role
-echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; 17 the test admin of view as, plan 1.4 package 8; the realm roles: 1 and 5 to 11 developer, 12 to 15 viewer, explorer, developer and admin, 17 admin, the others none) and the group $APITEST_GROUP."
+if [ "$mode" = truth ]; then
+  echo "Created six temporary evaluation identities on the copy."
+else
+  echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; 17 the test admin of view as, plan 1.4 package 8; the realm roles: 1 and 5 to 11 developer, 12 to 15 viewer, explorer, developer and admin, 17 admin, the others none) and the group $APITEST_GROUP."
+fi
 
 # Test files share their apitest users (1 to 4, and 13, the Explorer, for a save refused to one). A plain sign-out in one
 # file's after hook records that user's cut-off, which
@@ -613,9 +629,23 @@ echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 wi
 # file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
 # tests retain the deliberate concurrent/racing cases.
 rc=0
-if selected '*.test.mjs'; then
+if selected eval-truth; then
   docker run --rm --name "$CONTAINER" --network host --read-only --user node \
-    -v "$tests_dir:/tests/api:ro" -w /tests \
+    --cap-drop ALL --security-opt=no-new-privileges \
+    -v "$tests_dir:/tests/api:ro" -v "$tests_dir/../evals:/tests/evals:ro" \
+    -v "$tests_dir/../operations/evals:/tests/operations/evals:ro" \
+    -v "$tests_dir/../../cube/model/views:/cube/model/views:ro" -w /tests \
+    -e CUBEBI_SLOT -e CUBEBI_URL \
+    -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
+    -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
+    -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+    "$NODE_IMAGE" node operations/evals/run.mjs || rc=$?
+  RAN+=(eval-truth)
+fi
+if selected '*.test.mjs'; then
+  certified="$(realpath -e -- "$(dirname "$0")/../agents/certified_queries")" || refuse 'Missing certified query directory'
+  docker run --rm --name "$CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -v "$certified:/agents/certified_queries:ro" -w /tests \
     -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
     -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
     -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \

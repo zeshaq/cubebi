@@ -17,9 +17,20 @@ function text(value: unknown) {
 }
 export function parseChatDashboard(value: unknown) {
   if (value === undefined) return undefined;
-  const { title, tiles, controls } = fields(value, ['title', 'tiles', 'controls']);
+  const { title, tiles, controls, fields: members } = fields(value, ['title', 'tiles', 'controls', 'fields']);
   if (!Array.isArray(tiles) || tiles.length > 40 || !Array.isArray(controls) || controls.length > 20) bad();
+  if (members !== undefined && (!Array.isArray(members) || members.length !== tiles.length)) bad();
   return {
+    ...(members !== undefined && {
+      fields: members.map((names: unknown) => {
+        if (!Array.isArray(names) || names.length > 8) bad();
+        return names.map((name: unknown) => {
+          const field = text(name);
+          if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/.test(field)) bad();
+          return field;
+        });
+      }),
+    }),
     title: text(title),
     tiles: tiles.map(text),
     controls: controls.map((item: unknown) => {

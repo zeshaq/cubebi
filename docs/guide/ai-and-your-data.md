@@ -1,0 +1,45 @@
+# AI and your data
+
+AI is off by default. With the [development overlay](/guide/ai-check), the signed-in app shows **AI is on** and the configured query limit. Expand the notice for details. Opening the chat, skill menu or question suggestions does not make a model call.
+
+## What Anthropic receives
+
+The local agent connects to the Anthropic Messages API over HTTPS. The API key authenticates the request in a header. The agent excludes the Cube token, platform secret and sign-in cookies from the prompt. It uses role, groups and country locally to select authorized tools and guidance. Never enter secrets in questions, examples, descriptions or instructions. Any data in those fields can reach the provider.
+
+**Check AI** sends a fixed question-generation prompt and visible model metadata. The catalogue covers every view visible to the administrator, even when the page is filtered. It can include names of masked measures, descriptions, types and `meta.ai_context`. The check sends no query rows.
+
+**Chat** can send the following information.
+
+- Your question and [recent text history](/guide/chat-context) of up to 48 KiB, including earlier answers that may quote data.
+- Agent instructions, available tools and their input formats, applicable rules, descriptions of available guidance, requested guidance text and the selected skill’s instructions.
+- Matching certified examples for developers and administrators, including the name, example question and Cube query with any filter values.
+- Visible catalogue metadata when requested, including descriptions and AI context.
+- Model responses and tool exchanges during the question, including Semantic SQL, query rows, chart definitions and tool errors. Physical database SQL compiled for **Show SQL** stays outside the model request.
+- With dashboard sharing selected, dashboard and visible chart titles, visible field names and current controls including filter values. The snapshot excludes saved SQL and tile rows. An analysis can still run queries under your access. A proposed change to your dashboard view needs your confirmation.
+
+Filter values can identify a person or customer. Check the preview and make sure your organization allows the transfer.
+
+## Row limits
+
+An administrator can set `CUBEBI_AI_ROW_CAP` in the private `.env` and recreate both services using the [overlay instructions](/guide/ai-check#development-setup). Use a whole number from 1 through 100. Empty or unset means 100. Invalid values prevent startup with AI enabled. The agent rejects a chat turn if the platform advertises a different cap. Verify the cap under **AI usage**.
+
+The cap limits each AI query result sent back to the model. A 64 KiB budget can shorten it further. Cube can scan more rows locally. The cap does not limit catalogue entries, characters in a question, or sensitive values inside a single cell.
+
+A question allows up to four model calls with up to four tools each. With 16 queries at the default limit, the tools can return up to 1,600 rows in all. With a cap of 7 that becomes 112. Tool results can appear in more than one model request during the same question. Provider fallback attempts can repeat data.
+
+## Request fields
+
+The table lists the top-level JSON fields in requests from the agent. The data above travels in `messages`, `system` and `tools`. The remaining fields select the model, response limits, thinking and fallback behavior, streaming or tool selection.
+
+| Request | Fields |
+|---|---|
+| `chat` | `fallbacks`, `max_tokens`, `messages`, `model`, `output_config`, `stream`, `system`, `thinking`, `tools` |
+| `check` | `fallbacks`, `max_tokens`, `messages`, `model`, `output_config`, `system`, `thinking`, `tool_choice`, `tools` |
+
+## Storage and deletion
+
+CubeBI stores questions, answers, tool calls and their capped results in PostgreSQL. Only the owner can read the conversation through Chat. Ratings and reasons stay local for evaluation. A shared dashboard snapshot is temporary, but answers and tool calls can quote it. Database operators and backup custodians may also have access. [Deleting chats](/guide/chat-history) removes their feedback and messages from the active database. It leaves existing backups and [usage records](/guide/ai-usage) intact.
+
+The provider may cache the static instructions and tools marked for ephemeral caching. Check your provider agreement for retention and data-use terms. Local deletion does not remove provider copies.
+
+To stop sending requests, set `AI_ENABLED=false` and recreate the platform and agent. Keep the development overlay off in production pending outbound access controls.

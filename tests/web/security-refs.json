@@ -60,7 +60,7 @@
     "platform/src/oidc.ts:271": "throw new IdTokenRefused('azp')",
     "platform/src/routes/auth.ts:382": "POST /api/auth/logout (step 9)",
     "platform/src/routes/auth.ts:418": "POST /api/auth/logout-everywhere",
-    "platform/src/config.ts:563": "export function loadProvider(",
+    "platform/src/config.ts:565": "export function loadProvider(",
     "platform/src/oidc.ts:94": "export function loadUndici()",
     "platform/src/oidc.ts:119": "export function caFetch(",
     "platform/src/oidc.ts:137": "export function buildConfiguration(",
