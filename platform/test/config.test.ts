@@ -361,7 +361,8 @@ it('requires an explicit AI switch and a usable private bearer credential', () =
   const load = (AI_ENABLED: string, AI_AGENT_SECRET: string) => loadConfig({ ...base, AI_ENABLED, AI_AGENT_SECRET });
   expect(load('true', token).aiAgentSecret).toBe(token);
   expect(JSON.stringify(load('true', token))).not.toContain(token);
-  for (const flag of ['false', '1', 'TRUE', ' true', 'true ', '']) expect(load(flag, token).aiAgentSecret).toBeUndefined();
+  for (const flag of ['false', '1', 'TRUE', ' true', 'true ', ''])
+    expect(load(flag, token).aiAgentSecret).toBeUndefined();
   for (const value of ['', token.slice(1), token + ' ', token + '\n', token + 'à'])
     expect(load('true', value).aiAgentSecret).toBeUndefined();
 });

@@ -1,6 +1,6 @@
 # Phase 3: AI agent
 
-**Milestone M3: Ask your data · Status: Not started · Rough effort: 5–7 weeks**
+**Milestone M3: Ask your data · Status: In progress · Rough effort: 5–7 weeks**
 
 A chat analyst that answers questions with governed numbers and charts, and an agent panel on every dashboard.
 The agent loop runs on our host; only model calls go to the Claude API. The product must keep working with AI
@@ -14,9 +14,11 @@ switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR
 
 ### 3.1 Agent service
 
+The optional [AI check](/guide/ai-check) runs one admin diagnostic. Chat, the egress proxy and usage accounting remain open.
+
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ☐ |
+| 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
 | 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can | M | 3.1.1 | ☐ |
 | 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ☐ |
 | 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ☐ |
@@ -27,7 +29,7 @@ Every tool runs with the signed-in user's Cube token. Tool inputs are validated 
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.2.1 | `list_views`: views, members, descriptions and `meta.ai_context` from `/v1/meta`, shaped for the model | S | 3.1.1, 1.4.1 | ☐ |
+| 3.2.1 | `list_views`: views, members, descriptions and `meta.ai_context` from `/v1/meta`, shaped for the model | S | 3.1.1, 1.4.1 | ✅ |
 | 3.2.2 | `query`: Semantic SQL through `/v1/cubesql`; row cap; errors returned to the model so it can correct itself; cancellable | M | 3.2.1 | ☐ |
 | 3.2.3 | `to_chart`: convert the SQL to a builder query (`/v1/convert-query`) and pick a chart type | S | 3.2.2 | ☐ |
 | 3.2.4 | `save_report` and `get_report`, respecting folder permissions | S | 3.2.3, 1.6.3 | ☐ |

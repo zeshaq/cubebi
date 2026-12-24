@@ -17,6 +17,9 @@ function main(): void {
   let config: Config;
   try {
     config = loadConfig(process.env);
+    if (process.env.AI_ENABLED === 'true' && !config.aiAgentSecret) {
+      console.warn('AI disabled because AI_AGENT_SECRET is missing or invalid');
+    }
   } catch (e) {
     // A ConfigError names the variable and never holds its value. Anything else is reported without its text.
     console.error(e instanceof ConfigError ? `Configuration error: ${e.message}` : 'Configuration error');

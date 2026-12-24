@@ -132,6 +132,7 @@ export default defineConfig({
           { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Workbooks', link: '/guide/workbooks' },
           { text: 'Report alerts', link: '/guide/report-alerts' },
+          { text: 'AI check', link: '/guide/ai-check' },
           { text: 'Download a dashboard or report', link: '/guide/downloads' },
           { text: 'Query history', link: '/guide/query-history' },
           { text: 'Query performance', link: '/guide/query-performance' },

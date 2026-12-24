@@ -17,8 +17,11 @@ export function createServer(secret: string, check: (token: string, signal: Abor
     try {
       let size = 0;
       const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        if ((size += chunk.length) > 32768) return fail(413);
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        if ((size += chunk.length) > 32768) {
+          req.resume();
+          return fail(413);
+        }
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString());

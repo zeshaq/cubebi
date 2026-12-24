@@ -11238,3 +11238,10 @@ and the [private copy model](/decisions/0056-content-files). In-place CLI update
 
 All 179 focused dashboard, workbook and palette tests passed. The [exit notes](/roadmap/phase-2-dashboards#exit-criteria)
 distinguish the browser demo from the full retail walkthrough and explain the limits of the file round-trip test.
+
+## 2026-12-24 — Optional AI check
+
+Implemented the first [agent diagnostic](/guide/ai-check) under [ADR 0011](/decisions/0011-claude-api-self-hosted-agent).
+The local service runs the catalogue tool before a single fixed Messages request. Migration 0023 adds the audit action.
+Tested against isolated Cube and PostgreSQL, using a simulated provider response. Desktop and narrow-screen tests covered
+the disabled state and explicit activation. The outbound proxy, usage accounting, query tool and chat remain open.
