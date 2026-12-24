@@ -30,14 +30,15 @@ export function readSql(input: unknown): string | null {
   if (!record(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'sql')) return null;
   if (typeof input.sql !== 'string' || input.sql.length > 8192) return null;
   const sql = input.sql.trim().replace(/;$/, '').trimEnd();
-  if (!/^select\s+\S/i.test(sql) || /;|--|\/\*|\x00|\\/.test(sql)) return null;
+  if (!/^select\s+\S/i.test(sql) || /\x00|\\/.test(sql)) return null;
   const keywords = sql.replace(/'(?:''|[^'])*'|"(?:""|[^"])*"/g, ' ');
-  if (/['"]|\b(into|insert|delete|update|merge|copy|drop|alter|create|truncate|call|set|execute|grant|revoke)\b/i.test(keywords)) return null;
+  if (/;|--|\/\*|['"]|\b(into|insert|delete|update|merge|copy|drop|alter|create|truncate|call|set|execute|grant|revoke)\b/i.test(keywords)) return null;
   return sql;
 }
 
 const rejected = 'Cube rejected the query. Check visible names, grouping and MEASURE expressions with list_views.';
-const smaller = 'Reduce the number of columns or aggregate the results before retrying.';
+const smaller = 'Add a smaller LIMIT, select fewer columns or aggregate the results before retrying.';
+const unavailable = 'Query unavailable. Retry later.';
 
 // Cube sends newline-delimited JSON, including errors under HTTP 200.
 // A schema is followed by zero or more batches of arrays in column order.
@@ -125,13 +126,14 @@ export async function query(cubeUrl: string, cubeToken: string, input: unknown, 
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       deadline.throwIfAborted();
+      if (response.status === 429 || response.status >= 500) return { error: unavailable };
       if (response.status === 401 || response.status === 403) return { error: 'Check your access to Semantic SQL.' };
       return { error: rejected };
     }
     return await decode(response.body, deadline);
   } catch {
     signal.throwIfAborted();
-    return { error: deadline.aborted ? 'Query timed out. Narrow the date range.' : 'Query unavailable. Retry later.' };
+    return { error: deadline.aborted ? 'Query timed out. Narrow the date range.' : unavailable };
   } finally {
     deadline.removeEventListener('abort', stop);
   }
