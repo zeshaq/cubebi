@@ -244,9 +244,11 @@ async function req(method, url, body, options = {}) {
     method,
     headers,
     credentials: 'same-origin',
+    ...(options.stream || options.cancelOnAbort ? { signal: options.signal, redirect: 'error' } : {}),
     body: options.rawFile ? body : body !== undefined ? JSON.stringify(body) : undefined,
   }, { redirect401: options.redirect401, signal: options.signal, onWait: options.onWait });
   if (res.status === 204) return null;
+  if (options.stream && res.ok) return res.body;
   if (options.binary && res.ok) return res.blob();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -262,6 +264,7 @@ export const api = {
   get: (u, options) => req('GET', u, undefined, options),
   post: (u, b, options) => req('POST', u, b, options),
   put: (u, b, options) => req('PUT', u, b, options),
+  deleteThreads: () => req('DELETE', '/api/threads', { confirm: true }),
   del: (u, options) => req('DELETE', u, undefined, options),
 };
 

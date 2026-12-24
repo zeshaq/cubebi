@@ -1,3 +1,4 @@
+import { chatFixture, chatJourney } from './chat.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -19,6 +20,7 @@ const copies = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
 const api = new Map([
+  ['/api/chat/status', { enabled: false }],
   ['/api/inbox/unread', { count: 0, viewAs: false }], ['/api/inbox', { items: [], viewAs: false }],
   ['/api/folders', []], ['/api/me', me], ['/api/dashboards', [dashboard]], ['/api/dashboards/1', dashboard],
   ['/api/dashboards/2', regional], ['/api/dashboards/2/presets', []],
@@ -41,6 +43,7 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path.startsWith('/api/threads')) return chatFixture(req, res, path);
   if (path === '/api/admin/ai/check' && req.method === 'POST') {
     let data = '';
     req.on('data', chunk => { data += chunk; });
@@ -318,6 +321,7 @@ try {
     me.role = 'viewer';
     api.set('/api/folders', []);
     api.set('/api/reports', reports);
+    await chatJourney(page, api);
     console.log(theme, width, 'passed');
   }
   assert.deepEqual(page.problems, []);
