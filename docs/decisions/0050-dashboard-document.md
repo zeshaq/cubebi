@@ -1,6 +1,6 @@
 # ADR 0050: The dashboard document
 
-**Status:** Accepted · **Date:** 2026-12-23 · **Applies from:** epic 2.1, package 1 (task 2.1.1)
+**Status:** Accepted, draft writes, conflicts and report deletion superseded by [ADR 0075](0075-dashboard-history) · **Date:** 2026-12-23 · **Applies from:** epic 2.1, package 1 (task 2.1.1)
 
 D-2.1-a, D-2.1-b, D-2.1-c and D-2.1-e below were taken by the orchestrator on 2026-12-22, under the owner's standing approval of
 recommended answers (2026-12-04, [operating model](/design/operating-model)), and reported to the owner.
