@@ -73,6 +73,7 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
     res.json({
       enabled: !!config.aiAgentSecret && sessionOf(res)?.viewAs == null,
       retentionDays: config.chatRetentionDays ?? null,
+      rowLimit: config.aiMaxRows ?? 100,
     });
   });
   app.get(

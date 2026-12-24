@@ -16,7 +16,7 @@ app.use((req,res,next)=>{
  next();
 });
 app.use(requirePermission(ROUTE_TABLE,()=>{}));
-registerThreads(app,pool,{aiAgentSecret:'fixture',cubeApiSecret:'test'.repeat(12)});
+registerThreads(app,pool,{aiAgentSecret:'fixture',aiMaxRows:7,cubeApiSecret:'test'.repeat(12)});
 app.use(finalErrorHandler);
 const server=app.listen(0,'127.0.0.1');
 const client=globalThis.fetch;
@@ -36,6 +36,7 @@ globalThis.fetch=async(url,init)=>{
    });
  }
  assert.equal(url,'http://agent:8080/turn');
+ assert.equal(init.headers['x-cubebi-ai-row-cap'],'7');
  assert.equal(init.headers.authorization,'Bearer fixture');
  const body=JSON.parse(init.body);
  requests.push(body);
@@ -55,6 +56,8 @@ globalThis.fetch=async(url,init)=>{
 try{
  await once(server,'listening');
  const url='http://127.0.0.1:'+server.address().port+'/api/threads';
+ const status=await client(new URL('/api/chat/status',url),{headers:{user:'runner'}});
+ assert.equal((await status.json()).rowLimit,7);
  const send=(method,path,body,user='runner',role='viewer',signal)=>client(url+path,{method,headers:{'content-type':'application/json',user,role},body:JSON.stringify(body),signal});
  const create=async user=>'/'+(await (await send('POST','',{title:'hello'},user)).json()).id;
  const path=await create('runner'),other=await create('neighbour');

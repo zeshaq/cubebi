@@ -1,3 +1,4 @@
+import { queryRowLimit } from './rowLimit.js';
 import { validTurn, validMenu, type Handler, type MenuIdentity } from './turn.js';
 import type { Usage } from './model.js';
 import { createServer as httpServer } from 'node:http';
@@ -51,6 +52,8 @@ export function createServer(secret: string, check: (token: string, signal: Abor
       return;
     }
     if (chat) {
+      // Refuse mismatched overlay versions or configuration before contacting the provider.
+      if ((req.headers['x-cubebi-ai-row-cap'] ?? '100') !== String(queryRowLimit)) return fail(503);
       if (!validTurn(body)) return fail(400);
       if (turns >= 4) return fail(429);
       turns++;

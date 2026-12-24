@@ -31,7 +31,7 @@ const Card = memo(function Card({ card, threadId }) {
   </article>;
 });
 
-export default function Chat({ compact, retentionDays, dashboard }) {
+export default function Chat({ compact, retentionDays, dashboard, rowLimit = 100 }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
@@ -217,7 +217,7 @@ export default function Chat({ compact, retentionDays, dashboard }) {
         </section>)}
       {cards.map((card, i) => <Card key={id + "-" + i} card={card} threadId={id} />)}
     </div>
-    <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
+    <div className="small muted">Anthropic receives your prompts and up to {rowLimit} {rowLimit === 1 ? 'row' : 'rows'} per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>
     <ContextMeter context={context} />
     <form onSubmit={send}>

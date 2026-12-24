@@ -4,6 +4,7 @@ services:
     environment:
       CUBEBI_AI_CHAT_RETENTION_DAYS: ${CUBEBI_AI_CHAT_RETENTION_DAYS:-}
       AI_ENABLED: ${AI_ENABLED:-false}
+      CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
       CUBEBI_AI_LIMIT_USER_DAY_USD: ${CUBEBI_AI_LIMIT_USER_DAY_USD:-2}
       CUBEBI_AI_LIMIT_MONTH_USD: ${CUBEBI_AI_LIMIT_MONTH_USD:-25}
@@ -14,6 +15,7 @@ services:
       provenance: disabled=true
     environment:
       AI_ENABLED: ${AI_ENABLED:-false}
+      CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:

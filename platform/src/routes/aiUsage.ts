@@ -38,6 +38,7 @@ export function registerAiUsage(app: Express, pool: pg.Pool, config: Config) {
         items: rows.slice(0, 50),
         more: rows.length > 50,
         limits: spendLimits(pool),
+        rowLimit: config.aiMaxRows ?? 100,
         retentionDays: config.chatRetentionDays ?? null,
       });
     }),

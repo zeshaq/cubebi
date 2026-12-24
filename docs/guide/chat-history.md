@@ -2,7 +2,7 @@
 
 With the [AI overlay](/guide/ai-check) enabled, open **Chat** or the chat panel on a dashboard. The panel lets you review and share dashboard context. Name the view, measure and time period in your question. For example, ask “Which sales measures are available?”
 
-Before sending, check that your organization permits sharing the question and results with Anthropic. Requests may include a [compacted text history](/guide/chat-context) of up to 48 KiB, guidance, catalogue metadata, SQL and up to 100 rows per query. Click **Stop** to interrupt a run. Completed calls and interrupted requests can incur charges.
+Before sending, check that your organization permits sharing the question and results with Anthropic. Requests may include a [compacted text history](/guide/chat-context) of up to 48 KiB, guidance, catalogue metadata, SQL and up to the [configured number of rows](/guide/ai-and-your-data#row-limits) per query (100 by default). Click **Stop** to interrupt a run. Completed calls and interrupted requests can incur charges.
 
 All roles can ask about visible views. Developers and administrators can also ask for queries and preview tables and charts. Check the displayed series and source rows before using a chart. The preview chooses numeric values automatically. Saving a report or changing a dashboard draft requires a separate confirmation.
 

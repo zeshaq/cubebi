@@ -1,6 +1,6 @@
 # AI usage
 
-Administrators can open **AI usage** to review recorded model use. The page groups calls by UTC calendar date and by the caller's subject. It includes the last 30 UTC calendar days, 50 rows per page. It does not show prompts, answers, query data or authentication tokens.
+Administrators can open **AI usage** to review recorded model use, the [row cap](/guide/ai-and-your-data#row-limits) and chat retention. The page groups calls by UTC calendar date and by the caller's subject. It includes the last 30 UTC calendar days, 50 rows per page. It does not show prompts, answers, query data or authentication tokens.
 
 ## Reading the figures
 
