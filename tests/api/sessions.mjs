@@ -208,6 +208,7 @@ async function main() {
       ['PUT', '/api/threads/0', {}],
       ['DELETE', '/api/threads/0'],
       ['POST', '/api/threads/0/messages', {}],
+      ['PUT', '/api/threads/0/messages/0/feedback', {}],
       ['GET', '/api/admin/ai'], ['POST', '/api/admin/ai/check', {}],
       ['POST', '/api/reports/0/alerts/0/check', {}],
       ['PUT', '/api/dashboards/0/order', {}], ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'],

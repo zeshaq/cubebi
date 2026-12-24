@@ -944,6 +944,7 @@ describe('the gate, for each role', () => {
     { method: 'PUT', path: '/api/threads/0', permission: 'content.read', reaches: 'disabled' },
     { method: 'DELETE', path: '/api/threads/0', permission: 'content.read', reaches: 'disabled' },
     { method: 'POST', path: '/api/threads/0/messages', permission: 'content.read', reaches: 'disabled' },
+    { method: 'PUT', path: '/api/threads/0/messages/0/feedback', permission: 'content.read', reaches: 'disabled' },
     { method: 'HEAD', path: '/api/threads', permission: 'content.read', reaches: 'disabled' },
     { method: 'HEAD', path: '/api/threads/0', permission: 'content.read', reaches: 'disabled' },
     { method: 'GET', path: '/api/admin/ai', permission: 'admin', reaches: 'none' },

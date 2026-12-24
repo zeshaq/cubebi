@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import ContextMeter from '../components/ContextMeter.jsx';
+import AnswerFeedback from '../components/AnswerFeedback.jsx';
 import ChatResult from '../components/ChatResult.jsx';
 import { historyCards } from '../components/chatHistory.js';
 import { readStream } from '../components/chatStream.js';
@@ -16,17 +17,26 @@ const limits = {
   max_time: 'Time limit reached. Try a narrower question.',
 };
 
-const Card = memo(function Card({ card }) {
+const Card = memo(function Card({ card, threadId }) {
   if (card.kind === 'result') return <ChatResult {...card} />;
   if (card.kind === 'failure') return <div role="alert">{card.text}</div>;
   if (card.kind === 'tool') return <div className="small muted">Tool · {card.name}</div>;
   return <article className={'chat-' + card.kind}>
     <strong>{card.kind === 'user' ? 'You' : 'CubeBI'}</strong>
     <div>{card.text}</div>
+    {card.kind === 'assistant' && card.messageId && <AnswerFeedback
+      key={card.messageId} messageId={card.messageId} threadId={threadId} feedback={card.feedback} />}
   </article>;
 });
 
 export default function Chat({ compact, retentionDays }) {
+  const [menu, setMenu] = useState({ suggestions: [] });
+  useEffect(() => {
+    const request = new AbortController();
+    api.get('/api/chat/menu', { signal: request.signal, cancelOnAbort: true })
+      .then(result => { if (!request.signal.aborted) setMenu(result); }).catch(() => {});
+    return () => request.abort();
+  }, []);
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
@@ -125,7 +135,8 @@ export default function Chat({ compact, retentionDays }) {
         if (e.t === 'delta') {
           partial += e.text;
           setBusy('Answering…');
-        } else if (e.t === 'discard') partial = '';
+        } else if (e.t === 'message') partial = e.content;
+        else if (e.t === 'discard') partial = '';
         else if (e.t === 'tool') {
           if (partial) turn.push({ kind: 'assistant', payload: { text: partial } });
           partial = '';
@@ -136,6 +147,9 @@ export default function Chat({ compact, retentionDays }) {
           setBusy('Thinking…');
         } else if (e.t === 'end') {
           setContext(e.context ?? null);
+          if (e.outcome === 'done' && partial && e.messageId) {
+            setCards([...completed, { kind: 'assistant', text: partial, messageId: e.messageId }]);
+          }
           if (e.outcome !== 'done') setError(limits[e.code] || 'The answer could not be completed.');
           return;
         } else {
@@ -178,7 +192,13 @@ export default function Chat({ compact, retentionDays }) {
     </div>
     <div ref={log} className="chat-log" role="log" aria-label="Messages">
       {!cards.length && !busy && <strong>Ask a question about your data</strong>}
-      {cards.map((card, i) => <Card key={i} card={card} />)}
+      {!cards.length && !busy && !draft && menu.suggestions?.map(group =>
+        <section className="chat-suggestions" key={group.view}>
+          <strong className="small muted">{group.view}</strong>
+          {group.questions.map((question, i) => <Button key={i} variant="link"
+            onClick={() => setDraft(question)}>{question}</Button>)}
+        </section>)}
+      {cards.map((card, i) => <Card key={i} card={card} threadId={id} />)}
     </div>
     <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>

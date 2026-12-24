@@ -2,6 +2,7 @@ import type { Express, Response } from 'express';
 import type pg from 'pg';
 import { actorOf } from '../audit.js';
 import { readChatHistory } from '../chatHistory.js';
+import { saveFeedback } from '../chatFeedback.js';
 import { ChatQueue } from '../chatQueue.js';
 import { clearThreads } from '../chatRetention.js';
 import { chatIdentity, runChat } from '../chatRun.js';
@@ -23,6 +24,7 @@ interface ThreadDetail extends Thread {
   kind: string | null;
   payload: unknown;
   sent: Date | null;
+  feedback: { vote: string; reason: string } | null;
 }
 
 const pageSize = 50;
@@ -152,8 +154,10 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       onlyKeys(req.query, ['after']);
       const { rows } = await pool.query<ThreadDetail>(
         `SELECT t.id,t.title,t.created_at,t.updated_at,
-     m.id::text AS message_id,m.kind,m.payload,m.created_at AS sent
+     m.id::text AS message_id,m.kind,m.payload,m.created_at AS sent,
+     CASE WHEN f.message_id IS NOT NULL THEN json_build_object('vote',f.vote,'reason',f.reason) END AS feedback
      FROM chat_threads t LEFT JOIN chat_messages m ON m.thread_id=t.id AND m.id>$3
+     LEFT JOIN chat_feedback f ON f.message_id=m.id
      WHERE t.owner_sub=$1 AND t.id=$2 AND (t.access_context IS NULL OR t.access_context=$5::jsonb) ORDER BY m.id LIMIT $4`,
         [sub, id(req.params.id), cursor(req.query.after), pageSize + 1, JSON.stringify(chatIdentity(res))],
       );
@@ -161,7 +165,13 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       const messages = rows
         .slice(0, pageSize)
         .filter((r) => r.message_id !== null)
-        .map((r) => ({ id: r.message_id, kind: r.kind, payload: r.payload, created_at: r.sent }));
+        .map((r) => ({
+          id: r.message_id,
+          kind: r.kind,
+          payload: r.payload,
+          created_at: r.sent,
+          ...(r.feedback && { feedback: r.feedback }),
+        }));
       res.json({
         context:
           rows.length > pageSize
@@ -171,6 +181,21 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
         messages,
         next: rows.length > pageSize ? messages.at(-1)?.id : null,
       });
+    }),
+  );
+  app.put(
+    PATHS.chatFeedback,
+    wrap(async (req, res) => {
+      const sub = owner(res);
+      await saveFeedback(
+        pool,
+        sub,
+        id(req.params.id),
+        cursor(req.params.messageId),
+        JSON.stringify(chatIdentity(res)),
+        req.body,
+      );
+      res.status(204).end();
     }),
   );
   app.post(

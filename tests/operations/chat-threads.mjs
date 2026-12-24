@@ -56,7 +56,26 @@ try {
   assert.equal(last.messages.length, 1);
   assert.ok(BigInt(last.messages[0].id) > BigInt(first.next));
   assert.equal(last.next, null);
+  const feedbackPath = index => path + '/messages/' + first.messages[index].id + '/feedback';
+  const feedback = { vote:'up', reason:'Matched the view' };
+  const context = {role:'viewer',groups:[],country:null};
+  await pool.query("UPDATE chat_threads SET access_context=$2 WHERE id=$1",[thread.id,JSON.stringify(context)]);
+  await send('PUT', feedbackPath(3), feedback, 404, 'other');
+  for (const index of [0,1,2]) await send('PUT',feedbackPath(index),feedback,404);
+  for (const body of [{}, {vote:'up'}, {...feedback,other:1}, {...feedback,vote:true}, {...feedback,reason:'   '},
+      {...feedback,reason:'x'.repeat(501)}, {...feedback,reason:'\uD800'}]) {
+    await send('PUT',feedbackPath(3),body,400);
+  }
+  await send('PUT',feedbackPath(3),feedback,204);
+  assert.deepEqual((await send('GET',path,undefined,200)).messages[3].feedback,feedback);
+  const correction = {vote:'down',reason:'No views listed'};
+  await send('PUT',feedbackPath(3),correction,204);
+  assert.deepEqual((await send('GET',path,undefined,200)).messages[3].feedback,correction);
+  await pool.query("UPDATE chat_threads SET access_context=$2 WHERE id=$1",[thread.id,JSON.stringify({...context,country:'FR'})]);
+  await send('PUT',feedbackPath(3),feedback,404);
+  await send('GET',path,undefined,404);
   await send('DELETE', path, undefined, 204);
+  assert.equal((await pool.query('SELECT 1 FROM chat_feedback WHERE message_id=$1',[first.messages[3].id])).rowCount,0);
   assert.equal(await append('assistant', { text: 'late reply' }), null);
   assert.equal((await pool.query('SELECT * FROM chat_messages WHERE thread_id=$1', [thread.id])).rowCount, 0);
   await pool.query(`INSERT INTO chat_threads(owner_sub,title)

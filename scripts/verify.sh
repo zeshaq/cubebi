@@ -3983,6 +3983,7 @@ ACCESS_SPECS=(
   'PUT /api/threads/0 {}'
   'DELETE /api/threads/0 -'
   'POST /api/threads/0/messages {}'
+  'PUT /api/threads/0/messages/0/feedback {}'
   'GET /api/admin/ai -' 'POST /api/admin/ai/check {}'
   'GET /api/admin/jobs -'
   'GET /api/admin/ai/usage -'

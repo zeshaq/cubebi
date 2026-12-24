@@ -146,6 +146,7 @@ describe('readMigrations', () => {
       '0025_model_calls.sql',
       '0026_spend.sql',
       '0027_chat_controls.sql',
+      '0028_chat_feedback.sql',
     ]);
   });
 

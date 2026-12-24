@@ -542,6 +542,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.thread}`, { exempt: 'Private chat renamed by the session owner' }],
   [`DELETE ${PATHS.thread}`, { exempt: 'Private chat deleted by the session owner' }],
   [`POST ${PATHS.threadMessages}`, { exempt: 'Private chat messages scoped to the session owner' }],
+  [`PUT ${PATHS.chatFeedback}`, { exempt: 'Feedback on personal assistant messages only' }],
   ...both(PATHS.adminAi, { exempt: 'Service configuration only' }),
   [`POST ${PATHS.adminAiCheck}`, { exempt: 'Model catalogue as the signed-in admin, no saved content' }],
   ...both(PATHS.adminPeople, { exempt: 'Keycloak directory, no saved content' }),
