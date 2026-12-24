@@ -538,3 +538,8 @@ button.link:hover { text-decoration: underline; background: none; }
 .workbook-tabs button { flex: none; max-width: 90%; overflow-wrap: anywhere; border-color: transparent; background: transparent; }
 .workbook-tabs button[aria-pressed=true] { background: var(--wash); color: var(--accent); border-color: var(--accent); }
 .workbook > .page { padding: 16px 0; }
+
+.dialog-field select { width: 100%; min-width: 0; }
+.saved-report-row { flex-wrap: wrap; }
+.saved-report-row .list-main { flex-basis: 180px; }
+.workbook [role="status"] { overflow-wrap: anywhere; }

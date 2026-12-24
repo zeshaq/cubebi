@@ -12,6 +12,7 @@ import { cubes, dashboard, result } from './fixture.mjs';
 let alerts = [];
 const loads = [];
 const read = [];
+const copies = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
 const api = new Map([
@@ -32,6 +33,16 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if ((req.method === 'POST' && ['/api/reports', '/api/workbooks/99/duplicate'].includes(path)) ||
+      (req.method === 'PUT' && path === '/api/dashboards/80/draft')) {
+    let data = '';
+    req.on('data', chunk => { data += chunk; });
+    return req.on('end', () => {
+      copies.push({ path, body: JSON.parse(data) });
+      res.writeHead(req.method === 'PUT' ? 200 : 201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: 101 }));
+    });
+  }
   if(path.startsWith('/api/reports/7/alerts')){
     if(req.method==='DELETE'){alerts=[];return res.writeHead(204).end()}
     if(req.method==='POST'){
@@ -92,6 +103,7 @@ try {
   page = await browser.newPage({ theme: 'light', width: 'desktop' });
   const heading = name => ['heading', name];
   for (const [theme, width] of [['light', 'desktop'], ['dark', 'narrow']]) {
+    const journeyStart = page.requests.length;
     await page.setWidth(width);
     await page.setTheme(theme);
     await page.goto('#/dashboards/1');
@@ -103,7 +115,7 @@ try {
     assert.equal(await page.eval(() => [...document.querySelectorAll('.tile [role="img"]')].filter(el => el.querySelector('svg path')).length), 5);
     if (width === 'desktop') await visual(page);
     const before = loads.length;
-    await demoJourney(page);
+    await demoJourney(page, journeyStart);
     const selected = loads.slice(before).filter(q => q.filters?.some(f => f.member === 'sales.product' && f.values[0] === 'Travel case'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.category') && q.timeDimensions?.[0].dateRange === 'last 90 days'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.order_id') &&
@@ -209,6 +221,43 @@ try {
     await page.settled();
     await checkContrast(page, 'Workbook');
     assert.equal(await page.count('.workbook > .row button'), 0);
+    me.permissions.push('content.write');
+    me.role = 'explorer';
+    api.set('/api/dashboards', [dashboard, { id: 80, access: 'edit', name: 'Sales draft' }]);
+    api.set('/api/dashboards/80/draft', { revision: 6 });
+    await page.goto('#/home/99');
+    await page.click('.workbook button', 'Duplicate workbook');
+    await page.fill('dialog[open] input', '   ');
+    await page.click('dialog[open] button', 'Duplicate');
+    await page.waitFor(() => document.querySelector('dialog[open] [role=alert]'), 'blank name refused');
+    assert.deepEqual(copies, []);
+    await page.fill('dialog[open] input', 'New sales workbook');
+    await page.click('dialog[open] button', 'Duplicate');
+    await page.waitFor(() => document.querySelector('.workbook a[href="#/home/101"]'), 'workbook copy');
+    assert.deepEqual(copies.pop(), { path: '/api/workbooks/99/duplicate', body: { name: 'New sales workbook' } });
+    await page.click('.workbook button', 'Duplicate report');
+    await page.click('dialog[open] button', 'Duplicate');
+    await page.waitFor(() => document.querySelector('.workbook a[href="#/reports/101"]'), 'report copy');
+    const { name, query_kind, query, viz } = pair[0];
+    assert.deepEqual(copies.pop(), { path: '/api/reports', body: { name: 'Copy of ' + name, description: '', query_kind, query, viz } });
+    await page.click('.workbook button', 'Add to dashboard');
+    await page.choose('dialog[open] select', 'Sales draft (#80)');
+    await checkContrast(page, 'Add report to dashboard');
+    await page.noOverflow();
+    assert.equal(await page.count('dialog[open] option'), 2);
+    assert.deepEqual(copies, []);
+    await page.click('dialog[open] button', 'Add to draft');
+    await page.waitFor(() => document.querySelector('.workbook a[href="#/dashboards/80"]'), 'draft link');
+    assert.deepEqual(copies.pop(), { path: '/api/dashboards/80/draft', body: { revision: 6,
+      change: { method: 'POST', path: '/api/dashboards/80/items', body: { report_id: pair[0].id, width: ['kpi', 'table'].includes(viz.type) ? 2 : 1 } } } });
+    await page.noOverflow();
+    api.set('/api/reports', [pair[0], { ...pair[1], query_kind: 'sql', query: null }]);
+    await page.goto('#/reports');
+    assert.equal(await page.count('.saved-report-row:nth-child(2) button'), 0);
+    await page.noOverflow();
+    api.set('/api/dashboards', [dashboard]);
+    me.permissions.pop();
+    me.role = 'viewer';
     api.set('/api/folders', []);
     api.set('/api/reports', reports);
     console.log(theme, width, 'passed');
