@@ -1,3 +1,4 @@
+import { boundedJson } from '../boundedJson.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cubeTokenFor, mintRequestId } from '../cubeProxy.js';
 import { roleHolds } from '../permissions.js';
@@ -9,26 +10,6 @@ import { EARLIER_VALUES } from './target.js';
 type Row = Record<string, unknown>;
 function record(value: unknown): value is Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-// One measure and at most 31 periods. Bound metadata too, before parsing.
-async function readAnswer(response: Response): Promise<unknown> {
-  if (!response.body) throw new Error('Empty Cube response');
-  const reader = response.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const chunk = await reader.read();
-    const value: unknown = chunk.value;
-    if (chunk.done) return JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown;
-    if (!(value instanceof Uint8Array)) throw new Error('Invalid response chunk');
-    size += value.byteLength;
-    if (size > 1024 * 1024) {
-      await reader.cancel();
-      throw new Error('Oversized Cube response');
-    }
-    parts.push(value);
-  }
 }
 
 export function alertLoader(config: { cubeUrl: string; cubeApiSecret: string }) {
@@ -53,7 +34,7 @@ export function alertLoader(config: { cubeUrl: string; cubeApiSecret: string }) 
             'x-request-id': requestId,
           },
         });
-        const result = await readAnswer(response);
+        const result = await boundedJson(response, 1024 * 1024);
         if (!response.ok || !record(result)) break;
         if (result.error === 'Continue wait') {
           await sleep(500, undefined, { signal });

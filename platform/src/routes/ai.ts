@@ -1,0 +1,73 @@
+import express, { type Express, type Response } from 'express';
+import type pg from 'pg';
+import { actorOf, writeRecord } from '../audit.js';
+import { boundedJson } from '../boundedJson.js';
+import type { Config } from '../config.js';
+import { cubeTokenFor } from '../cubeProxy.js';
+import { HttpError, wrap } from '../errors.js';
+import { PATHS } from '../permissions.js';
+import { sessionOf } from '../session.js';
+import { identityFor } from '../viewAs.js';
+
+function administrator(res: Response) {
+  const session = sessionOf(res);
+  if (!session || identityFor(session).role !== 'admin') throw new HttpError(403, 'Administrator required');
+  if (session.viewAs != null) throw new HttpError(409, 'End view as before checking AI');
+  return session;
+}
+
+async function checkAi(secret: string, cubeToken: string): Promise<string> {
+  try {
+    const response = await fetch('http://agent:8080/check', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(60_000),
+      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cubeToken }),
+    });
+    if (!response.ok) await response.body?.cancel();
+    else {
+      const result = await boundedJson(response, 64 * 1024);
+      if (
+        result &&
+        typeof result === 'object' &&
+        'answer' in result &&
+        typeof result.answer === 'string' &&
+        result.answer.trim() &&
+        Buffer.byteLength(result.answer) <= 16 * 1024
+      )
+        return result.answer;
+    }
+  } catch {
+    // Neither request credentials nor upstream error details belong in the response or logs.
+  }
+  throw new HttpError(502, 'AI check unavailable');
+}
+
+export function registerAi(app: Express, pool: pg.Pool, { aiAgentSecret, cubeApiSecret }: Config): void {
+  app.get(PATHS.adminAi, (_req, res) => {
+    administrator(res);
+    res.json({ enabled: Boolean(aiAgentSecret) });
+  });
+  app.post(
+    PATHS.adminAiCheck,
+    express.json({ limit: '1kb' }),
+    wrap(async (req, res) => {
+      const session = administrator(res);
+      if (!aiAgentSecret) throw new HttpError(503, 'AI is disabled');
+      const body: unknown = req.body;
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length ||
+        Object.keys(req.query).length
+      )
+        throw new HttpError(400, 'AI check requires an empty JSON object');
+      // Commit the attempt before contacting the agent, including when the provider later fails.
+      await writeRecord(pool, { actor: actorOf(res), action: 'ai.check', detail: {} });
+      const token = cubeTokenFor(session, 'admin', cubeApiSecret, Math.floor(Date.now() / 1000));
+      res.json({ answer: await checkAi(aiAgentSecret, token) });
+    }),
+  );
+}

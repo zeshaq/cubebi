@@ -141,6 +141,7 @@ describe('readMigrations', () => {
       '0020_report_alerts.sql',
       '0021_workbooks.sql',
       '0022_alert_checks.sql',
+      '0023_ai_check.sql',
     ]);
   });
 
