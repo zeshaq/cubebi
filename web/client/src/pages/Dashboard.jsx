@@ -55,6 +55,7 @@ import Field from '../ui/Field.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
+import Chat from './Chat.jsx';
 import SidePanel from '../ui/SidePanel.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import Toast from '../ui/Toast.jsx';
@@ -371,7 +372,8 @@ function MetaInput({ value, onLeave, ...rest }) {
 
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
-export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) {
+export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = false }) {
+  const [chatOpen, setChatOpen] = useState(false);
   const [highlight, setHighlight] = useState(false);
   const [drill, setDrill] = useState(null);
   const roleWrites = can('content.write');
@@ -521,6 +523,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const [cycle, setCycle] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const refresh = d?.layout?.refresh;
+  useEffect(() => {
+    if (!chat || isEditing || presenting || shareOpen || history || drill) setChatOpen(false);
+  }, [chat, isEditing, presenting, shareOpen, history, drill]);
   const pause = paper || transition || isEditing || unsaved || shareOpen || accessLost;
   useEffect(() => {
     if (pause || !refresh) return;
@@ -963,8 +968,10 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
     );
   };
 
+  const canChat = chat && !paper && !presenting && !isEditing && !panelOpen && !shareOpen && !history && !drill;
+  const showChat = Boolean(canChat && chatOpen);
   return (
-    <div aria-busy={transition} inert={transition} className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || history || drill ? ' with-panel' : ''}`}>
+    <div aria-busy={transition} inert={transition} className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || history || drill || showChat ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={paper || presenting ? [] : CRUMBS}
         title={d.name}
@@ -979,6 +986,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         controls={paper ? <span>{shownRange || strings.asSaved}</span> : (
           <>
             {!isEditing && !presenting && d.published_version !== 0 && <DownloadButtons kind="dashboard" id={id} />}
+            {canChat && <Button aria-expanded={showChat} onClick={() => setChatOpen(!chatOpen)}>Ask AI</Button>}
             {!isEditing && !presenting && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
             {!isEditing && !presenting && d.published_version !== 0 && <ExportContent id={id} />}
             <Field label={strings.dateRange} inline>
@@ -1009,6 +1017,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           onSelect: () => setDel({ ...closedDelete, open: true }),
         }] : []}
       />
+      <SidePanel open={showChat} title="Chat" onClose={() => setChatOpen(false)}>
+        {showChat && <Chat compact retentionDays={chat.retentionDays} />}
+      </SidePanel>
       {draftError && <p role="alert" className="draft-notice">{draftError}</p>}
       {!isEditing && writes && (d.unpublished || d.published_version === 0) && (
         <p className="draft-notice">{d.published_version

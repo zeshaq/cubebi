@@ -116,7 +116,7 @@ export function visibleGroups(allowed = can) {
     .filter(([, items]) => items.length > 0);
 }
 
-export default function Shell({ section, account, banner, context = '', waits = 0, children }) {
+export default function Shell({ chat, section, account, banner, context = '', waits = 0, children }) {
   const { count, viewAs } = useUnread();
   const unread = context || viewAs ? 0 : count;
   const narrow = useNarrow();
@@ -226,6 +226,9 @@ export default function Shell({ section, account, banner, context = '', waits = 
   const closeNavigation = () => setOverlay(false);
 
   const groups = visibleGroups();
+  if (chat) groups.find(([name]) => name === 'look')?.[1].push({
+    href: '#/chat', label: 'Chat', icon: 'chat', sections: ['chat'],
+  });
   const current = (item) => item.sections.includes(section);
   const link = (item) => {
     const isInbox = item.href === '#/inbox';
