@@ -65,10 +65,15 @@ const adrs = [
   ['0041-content-permissions', '0041 Content permissions'],
   ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
   ['0043-admin-directory', '0043 Read-only directory'],
+  ['0050-dashboard-document', '0050 The dashboard document'],
   ['0051-english-client', '0051 English client text'],
+  ['0053-charts', '0053 Chart types and options'],
+  ['0056-content-files', '0056 Portable dashboards'],
+  ['0059-workbooks', '0059 Workbooks'],
   ['0072-worker-queue', '0072 Worker and queue'],
   ['0073-inbox', '0073 The inbox'],
   ['0074-query-metrics', '0074 Query metrics'],
+  ['0075-dashboard-history', '0075 Dashboard history'],
 ]
 
 export default defineConfig({
