@@ -482,6 +482,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   ...both(PATHS.reportAlerts, { needs: 'view', on: 'report' }),
   [`POST ${PATHS.reportAlerts}`, { needs: 'view', on: 'report' }],
   [`DELETE ${PATHS.reportAlert}`, { needs: 'view', on: 'report' }],
+  [`POST ${PATHS.reportAlertCheck}`, { needs: 'view', on: 'report' }],
   [`POST ${PATHS.reports}`, 'create'],
   [`PUT ${PATHS.report}`, { needs: 'edit', on: 'report' }],
   [`DELETE ${PATHS.report}`, { needs: 'full', on: 'report' }],

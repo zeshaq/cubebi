@@ -4,6 +4,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
 import { createApp } from '../../src/app.js';
+import type { AlertLoad } from '../../src/alerts/check.js';
 import { AUDIT_SQL } from '../../src/audit.js';
 import { loadConfig } from '../../src/config.js';
 import { newToken, sessionIdHash } from '../../src/cookies.js';
@@ -33,6 +34,7 @@ export interface Signed {
 export class TestApp {
   /** Every statement asked, in order, on the pool or a client. */
   seen: Asked[] = [];
+  alertLoad: AlertLoad = () => Promise.resolve([{ 'made.up': 1 }]);
   audit = new RecordingAudit();
   /** The content the statements of the content routes are answered from. */
   world = World.open();
@@ -78,6 +80,7 @@ export class TestApp {
     const app = createApp(config, pool, {
       oidc: {} as Oidc,
       directoryFetch,
+      alertLoad: (session, query) => this.alertLoad(session, query),
       store: this.store,
       sealer: this.sealer,
       clock: this.clock,

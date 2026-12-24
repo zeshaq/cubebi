@@ -161,3 +161,4 @@ try {
   await pool.end();
 }
 JS
+node --input-type=module <../tests/operations/alert-checks.mjs

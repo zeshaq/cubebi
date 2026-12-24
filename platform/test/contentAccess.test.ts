@@ -409,6 +409,7 @@ describe('the class of every entry of the permission table', () => {
       'HEAD /api/reports/:id/alerts view report',
       'POST /api/reports/:id/alerts view report',
       'DELETE /api/reports/:id/alerts/:alertId view report',
+      'POST /api/reports/:id/alerts/:alertId/check view report',
       'POST /api/reports create',
       'PUT /api/reports/:id edit report',
       'DELETE /api/reports/:id full report',
