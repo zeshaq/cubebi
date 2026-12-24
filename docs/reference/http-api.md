@@ -540,7 +540,7 @@ The run response uses newline-delimited JSON with a sequence number `n`, call nu
 | `DELETE /api/threads` | Send `{"confirm":true}` to clear your chats (204). Accounting records remain. |
 | `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
 
-Dashboard context accepts only `title`, `tiles` (up to 40 titles) and `controls` (up to 20 objects containing `label` and `value`). Strings must contain 1–120 characters. The final thread page and stream end include `context` with `usedBytes`, `maxBytes` and `omitted` for prior text. Successful stream ends include the assistant’s string `messageId`. The history endpoint includes saved feedback on rated answers.
+Dashboard context accepts only `title`, `tiles` (up to 40 titles), optional `fields` (one array of up to eight field names per tile) and `controls` (up to 20 objects containing `label` and `value`). Strings must contain 1–120 characters. The final thread page and stream end include `context` with `usedBytes`, `maxBytes` and `omitted` for prior text. Successful stream ends include the assistant’s string `messageId`. The history endpoint includes saved feedback on rated answers.
 
 ## Admin directory
 

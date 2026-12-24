@@ -7,8 +7,11 @@ Everything here is offline: no model, no stack, no key, no package. `tests/web/e
 node --test tests/web/evals.test.mjs
 ```
 
-**The truths are not proven yet.** The loader finds a truth that is badly formed, not one that is wrong. Package 8 of the
-plan runs every truth against a copy of the stack.
+The separate integration check verified 52 questions with 67 distinct loads on the seeded sample copy. This validates expected results and refusals. It does not measure model quality. From the matching checkout with a seeded slot 0 rehearsal running, use
+
+```sh
+CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/run-evals.sh --truth
+```
 
 | File | What it is |
 |---|---|

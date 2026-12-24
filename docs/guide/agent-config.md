@@ -2,7 +2,11 @@
 
 The files in `agents/` provide guidance. Cube policies and platform permissions still decide which data each person can access.
 
-The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Chat lists applicable workflows in the Skill menu. Query certification remains open.
+The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Chat lists applicable workflows in the Skill menu. Developers and administrators can receive up to three relevant certified examples that match their conditions and visible model members.
+
+## Certify a query
+
+As an administrator, inspect the converted Cube query in Chat and choose **Certify this answer**. Review the question and any filter values before selecting **Check and download**. A successful dry run produces a Markdown candidate. Remove sensitive values and review the example in git under `agents/certified_queries/`. The download leaves the running configuration unchanged. The API test suite dry-runs the bundled queries. Restart the agent after deploying reviewed files.
 
 ## Settings
 

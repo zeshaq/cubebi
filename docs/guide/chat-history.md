@@ -10,9 +10,13 @@ The platform processes questions in order within each conversation. It allows up
 
 ## Ask about a dashboard
 
-Choose **Ask AI** on a dashboard. Expand the preview to check the titles and control values. **Share titles and current controls with Anthropic** starts unchecked. Enable it to send the dashboard title, up to 40 readable chart titles and up to 20 current controls with each question in the panel. Long values are shortened to 120 characters. Switching conversations resets sharing.
+Choose **Ask AI** on a dashboard. Expand the preview to check the titles and control values. **Share titles, visible fields and current controls with Anthropic** starts unchecked. Enable it to send the dashboard title, up to 40 readable chart titles with up to eight public fields per chart and up to 20 current controls with each question in the panel. Long values are shortened to 120 characters. Switching conversations resets sharing.
 
 A filter value can identify a person or customer. Only share values you are allowed to send. The snapshot excludes tile rows and saved queries. The agent can still query data according to your role. The snapshot itself is temporary, but an answer may quote it and will remain in your history.
+
+With sharing on, choose **Summarize dashboard** or select a tile and choose **Explain tile** or **Why did this change?** Review the draft question and comparison dates before sending. Query access depends on your role. Check the analysis against the original tile because saved calculations and filters may differ.
+
+For a suggested filter, time grain or cross-filter, review the proposal and choose **Apply to this view** to preview it. Reload or leave the dashboard to drop the preview. It changes neither the saved dashboard nor its shared URL.
 
 ## Start with a question or skill
 
