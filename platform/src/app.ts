@@ -38,6 +38,7 @@ import { registerPerformance } from './routes/performance.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerDownloads, checkRender } from './routes/downloads.js';
 import { registerReports } from './routes/reports.js';
+import { registerAlerts } from './routes/alerts.js';
 import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
@@ -152,6 +153,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
+  registerAlerts(app, pool, onRefused);
   registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(

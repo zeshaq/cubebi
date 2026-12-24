@@ -16,6 +16,8 @@ export const AUDIT_ACTIONS = [
   'report.delete',
   'report.move',
   'report.grant',
+  'alert.create',
+  'alert.delete',
   'folder.create',
   'folder.update',
   'folder.delete',

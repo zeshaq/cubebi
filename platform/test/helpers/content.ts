@@ -5,6 +5,7 @@ import { AUDIT_SQL } from '../../src/audit.js';
 import { ACCESS_SQL, type ContentKind, type GrantRow, type Level } from '../../src/contentAccess.js';
 import { LINK_SQL } from '../../src/routes/dashboardLinks.js';
 import { PRESET_SQL } from '../../src/routes/presets.js';
+import { ALERT_SQL } from '../../src/routes/alerts.js';
 import { DASHBOARD_SQL } from '../../src/routes/dashboards.js';
 import { FOLDER_SQL, type FolderRow } from '../../src/routes/folders.js';
 import { GRANT_SQL } from '../../src/routes/grants.js';
@@ -180,7 +181,11 @@ export class World {
         return reply(this.dashboards.filter((d) => String(d.id) === a));
       case LINK_SQL.set:
         return reply([{ slug: b }]);
+      case ALERT_SQL.insert:
+      case ALERT_SQL.delete:
+        return reply([{ id: ID, measure: 'made.up', rule: { kind: 'unusual' } }]);
       case PRESET_SQL.count:
+      case ALERT_SQL.count:
         return reply([{ count: 0 }]);
       case PRESET_SQL.list:
       case PRESET_SQL.one:

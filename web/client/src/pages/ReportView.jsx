@@ -1,3 +1,4 @@
+import ReportAlerts from '../components/ReportAlerts.jsx';
 import DownloadButtons from '../components/DownloadButtons.jsx';
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
@@ -124,6 +125,7 @@ export default function ReportView({ id, paper = false }) {
         onFilter={pick => { setPicks(old => [...old, pick]); setDrill(null); }}
         onDrill={() => setDrill({ ...drill, open: true })} />}
       {drill?.open && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
+      {!paper && <ReportAlerts key={id} reportId={id} />}
       <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
