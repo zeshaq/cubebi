@@ -15,7 +15,7 @@ export function chatExplore(sql, query, chartType) {
 
 let pending;
 export function stageChatDraft(session, draft) {
-  const hash = '#/explore?draft=' + crypto.randomUUID();
+  const hash = '#/explore?draft=' + crypto.getRandomValues(new Uint32Array(4)).join('-');
   pending = { hash, session, draft };
   return hash;
 }

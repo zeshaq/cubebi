@@ -95,3 +95,10 @@ test('ties converted fields to the same SQL in the same turn even with two queri
   assert.equal(second.chartType, null);
   assert.equal(resultCards([...calls, user('new'), ...chart])[0].chartType, null);
 });
+
+test('unnamed live results pair by SQL and a later invalid conversion clears stale fields', () => {
+  const result = data => ({ kind: 'tool_result', payload: { input: {sql: 'SELECT 1'}, result: data } });
+  const live = [result({rows}), result({chartType:'bar', query:{measures:['sales.revenue']}})];
+  assert.equal(resultCards(live)[0].chartType, 'bar');
+  assert.equal(resultCards([...live, result({chartType:'table', query:null})])[0].query, undefined);
+});
