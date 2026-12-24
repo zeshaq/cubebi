@@ -24,8 +24,8 @@ export default function AiCheck() {
     try {
       const result = await api.post('/api/admin/ai/check', {});
       setAnswer(result.answer);
-    } catch {
-      setError('AI check failed. Check the configuration and provider usage before retrying. A request may already have been billed.');
+    } catch (error) {
+      setError(error.status === 429 ? error.message : 'AI check failed. Check the configuration and provider usage before retrying. A request may already have been billed.');
     } finally {
       setBusy(false);
     }

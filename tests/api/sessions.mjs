@@ -201,6 +201,7 @@ async function main() {
       ['PUT', '/api/dashboards/0/items/0', {}], ['DELETE', '/api/dashboards/0/items/0'],
       ['GET', '/api/query-performance'], ['GET', '/api/admin/jobs'],
       ['GET', '/api/chat/status'], ['DELETE', '/api/threads', {}], ['POST', '/api/threads/0/run', {}],
+      ['GET', '/api/admin/ai/usage'],
       ['GET', '/api/threads'],
       ['POST', '/api/threads', {}],
       ['GET', '/api/threads/0'],

@@ -61,7 +61,7 @@ test('viewer cannot invoke SQL or writes, and batches over four are refused befo
   }
 });
 
-test('internal /turn authenticates, limits input, hides failures and propagates disconnect', async t => {
+test('internal /turn authenticates, limits input, hides failures and propagates disconnect', {timeout:10000}, async t => {
   let aborted!: () => void;
   const stopped = new Promise<void>(resolve => { aborted = resolve; });
   const server = createServer('fixture',async()=>'',async(input,signal,send)=>{
