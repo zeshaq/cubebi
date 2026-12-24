@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
+import ContextMeter from '../components/ContextMeter.jsx';
 import ChatResult from '../components/ChatResult.jsx';
 import { historyCards } from '../components/chatHistory.js';
 import { readStream } from '../components/chatStream.js';
@@ -29,6 +30,7 @@ export default function Chat({ compact, retentionDays }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
+  const [context, setContext] = useState(null);
   const [cards, setCards] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -74,6 +76,7 @@ export default function Chat({ compact, retentionDays }) {
   function reset() {
     setId('');
     setCards([]);
+    setContext(null);
     setDraft('');
     setError('');
   }
@@ -88,6 +91,7 @@ export default function Chat({ compact, retentionDays }) {
         signal.throwIfAborted();
         messages.push(...page.messages);
         after = page.next;
+        if (!after) setContext(page.context ?? null);
       } while (after);
       setId(value);
       setDraft('');
@@ -131,6 +135,7 @@ export default function Chat({ compact, retentionDays }) {
           turn.push({ kind: 'tool_result', payload: { callId: e.id, result: e.result, isError: e.isError } });
           setBusy('Thinking…');
         } else if (e.t === 'end') {
+          setContext(e.context ?? null);
           if (e.outcome !== 'done') setError(limits[e.code] || 'The answer could not be completed.');
           return;
         } else {
@@ -177,6 +182,7 @@ export default function Chat({ compact, retentionDays }) {
     </div>
     <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>
+    <ContextMeter context={context} />
     <form onSubmit={send}>
       <textarea aria-label="Question" placeholder="Ask about your data…" rows={3} maxLength={16384}
         value={draft} disabled={!!busy} onChange={e => setDraft(e.target.value)} />

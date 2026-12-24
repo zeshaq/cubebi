@@ -1,6 +1,7 @@
 import type { Express, Response } from 'express';
 import type pg from 'pg';
 import { actorOf } from '../audit.js';
+import { readChatHistory } from '../chatHistory.js';
 import { ChatQueue } from '../chatQueue.js';
 import { clearThreads } from '../chatRetention.js';
 import { chatIdentity, runChat } from '../chatRun.js';
@@ -162,6 +163,10 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
         .filter((r) => r.message_id !== null)
         .map((r) => ({ id: r.message_id, kind: r.kind, payload: r.payload, created_at: r.sent }));
       res.json({
+        context:
+          rows.length > pageSize
+            ? undefined
+            : (await readChatHistory(pool, threadId, sub, JSON.stringify(chatIdentity(res)))).meter(),
         thread: { id: threadId, title, created_at, updated_at },
         messages,
         next: rows.length > pageSize ? messages.at(-1)?.id : null,

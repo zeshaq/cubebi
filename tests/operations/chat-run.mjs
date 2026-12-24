@@ -70,6 +70,8 @@ try{
  assert.equal(stream[5].id,'__state__');
  assert.equal(stream[6].id,'__usage__');
  assert.equal(stream[6].usage.totalTokens,70);
+ assert.equal(stream[6].context.omitted,0);
+ assert.equal(stream[6].context.usedBytes,Buffer.byteLength(JSON.stringify([{role:'user',content:'first'},{role:'assistant',content:'ok'}])));
  assert.equal((await read(second)).at(-1).outcome,'done');
  assert.equal(requests[1].messages.at(-1).content[0].tool_use_id,'one');
  assert.deepEqual(requests[2].messages.map(m=>m.content),['first','ok','second']);
@@ -77,6 +79,7 @@ try{
  assert.equal((await send('POST',path+'/run',{text:'try'},'runner','admin')).status,404);
  const saved=await (await send('GET',path)).json();
  assert.doesNotMatch(JSON.stringify(saved),/private/);
+ assert.equal(stream[6].messageId,saved.messages[3].id);
  assert.deepEqual(saved.messages.map(m=>m.kind),['user','tool_call','tool_result','assistant','user','assistant']);
  limits(0,100);
  assert.equal((await read(await run('blocked'))).at(-1).code,'user_day');
@@ -91,6 +94,18 @@ try{
  await aborted.promise;
  assert.equal((await read(await run('again'))).at(-1).outcome,'done');
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM model_calls WHERE user_sub='runner' AND status='failed'")).rows[0].n,1);
+ await pool.query(`INSERT INTO chat_messages(thread_id,kind,payload)
+ SELECT $1,CASE WHEN n%2=1 THEN 'user' ELSE 'assistant' END,
+ jsonb_build_object('text','recent-'||n||'-'||repeat('文',2000)) FROM generate_series(1,70) n`,[path.slice(1)]);
+ const end=(await read(await run('long'))).at(-1);
+ assert.equal(end.outcome,'done');
+ assert.ok(end.context.omitted>60);
+ assert.ok(end.context.usedBytes<=49152);
+ assert.ok(JSON.stringify(requests.at(-1).messages).includes('recent-70-'));
+ assert.ok(Buffer.byteLength(JSON.stringify(requests.at(-1).messages.slice(0,-1)))<=49152);
+ const page=await (await send('GET',path)).json();
+ const last=await (await send('GET',path+'?after='+page.next)).json();
+ assert.deepEqual(last.context,end.context);
  assert.equal((await send('DELETE','',{})).status,400);
  assert.equal((await send('DELETE','',{confirm:true})).status,204);
  assert.equal((await send('GET',path)).status,404);

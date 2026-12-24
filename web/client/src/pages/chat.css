@@ -36,3 +36,6 @@
   .chat-result-table-wrap { max-height: 50dvh; }
 }
 .chat-result-chart { overflow-x: auto; flex: none; }
+
+.chat-context { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.chat-context meter { flex: 1 0 70px; max-width: 140px; }

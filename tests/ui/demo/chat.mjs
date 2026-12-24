@@ -7,7 +7,7 @@ const events = [
   { t: 'result', id: 'one', name: 'query', result: { rows: [{ region: 'East', sales: '56' }, { region: 'West', sales: '78' }], truncated: true } },
   { t: 'tool', id: 'two', name: 'to_chart' },
   { t: 'result', id: 'two', name: 'to_chart', result: { chartType: 'bar', query: {} } },
-  { t: 'delta', text: 'West leads.' }, { t: 'end', outcome: 'done' },
+  { t: 'delta', text: 'West leads.' }, { t: 'end', outcome: 'done', context: { usedBytes: 6254, maxBytes: 49152, omitted: 12 } },
 ];
 let deleted = false;
 export function chatFixture(req, res, path) {
@@ -43,6 +43,7 @@ export async function chatJourney(page, api) {
   await page.click('.chat button', 'Send');
   await page.waitFor(() => document.querySelector('.chat-assistant')?.innerText.includes('West leads.'), 'chat answer');
   assert.equal(await page.count('.chat-result-bar'), 2);
+  await page.waitFor(() => document.querySelector('.chat meter')?.value === 6254, 'history context meter');
   assert.equal(await page.count('.chat tbody tr'), 2);
   assert.ok(!await page.eval(() => document.body.innerText.includes('Discard this')));
   await page.fill('.chat textarea', 'Follow up');
