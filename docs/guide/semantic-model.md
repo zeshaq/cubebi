@@ -30,6 +30,27 @@ who sees which of its rows and which measures are masked. The two view files are
   and `customers_count` (buying customers), by `created_at`, `channel`, `status`, `country`, `city` and `segment`.
   Nothing in it is masked.
 
+## Data model page
+
+Developers and Admins can open **Data model** (`#/model`) to search for a view or member by name or description.
+Choose a member type to narrow the results. Expand a member's usage to open a saved report or a published
+dashboard that includes it. You need access to both the report and the dashboard for a dashboard link to appear.
+
+The list counts direct member references in saved Cube queries, including filters and sort fields.
+It excludes Semantic SQL, unsaved queries, dashboard-only controls and unpublished changes.
+An empty list means you have no matching reports in this scope.
+
+For source tables and lineage, follow **DataMesh catalogue** if your operator has configured it.
+The link opens the catalogue without sending your search term or report details. The operator can set a public
+HTTPS address when building the proxy, for example:
+
+```sh
+docker compose build --build-arg VITE_DATAMESH_CATALOGUE_URL=https://catalogue.example.org/ proxy
+```
+
+Keep the build argument in your build process. Rebuilding without it removes the link. Never include credentials
+or tokens in this address. Everyone who downloads the client can read it.
+
 ## Who sees what
 
 Each view decides this from two things in the person's token: their groups and their country. How they get there is in

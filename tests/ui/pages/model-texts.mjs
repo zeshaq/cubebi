@@ -7,7 +7,7 @@ const USER = 'demo-developer';
 // One text of each kind, as a person reads it: a view's own, and one a member has from its cube.
 const SALES = 'Revenue, units, cost and margin at order-line grain, by date, product, channel, order status and customer attributes.';
 const REVENUE = 'Quantity times unit price, net of line discounts, for orders of every status.';
-const COLUMNS = ['Name', 'Member', 'Type', 'Description'];
+const COLUMNS = ['Name', 'Member', 'Type', 'Description', 'Where used'];
 
 /** What the page lists: per view its name, its description, and per member the name, the description and the headings. */
 const listed = (page) => page.eval(() => [...document.querySelectorAll('.model-view')].map((v) => ({
