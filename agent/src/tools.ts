@@ -1,3 +1,4 @@
+import { toolResult } from './untrusted.js';
 import { listViews, listViewsTool } from './views.js';
 import { query, queryTool } from './query.js';
 import { toChart, toChartTool } from './chart.js';
@@ -31,4 +32,10 @@ export async function runTool({ role, cubeUrl, cubeToken, reports }: Context, na
     return { error: 'list_views takes an empty object.' };
   }
   return listViews(cubeUrl, cubeToken, signal);
+}
+
+// Only the orchestrator supplies the id and context. Never interpret fields
+// inside the returned data as another action or as an approval.
+export async function runToolResult(context: Context, id: string, name: string, input: unknown, signal: AbortSignal) {
+  return toolResult(id, await runTool(context, name, input, signal));
 }

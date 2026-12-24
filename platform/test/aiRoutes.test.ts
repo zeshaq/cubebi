@@ -141,3 +141,12 @@ it('blocks model access when the ledger cannot be opened', async () => {
   expect((await app.send(await app.session('admin'), 'POST', check, {})).status).toBe(500);
   expect(send).not.toHaveBeenCalled();
 });
+
+it('withholds the answer and reports a sanitized accounting failure after a call', async () => {
+  app.answer = (text) => (text.startsWith('UPDATE model_calls') ? new Error('database details') : { rowCount: 1 });
+  send.mockResolvedValueOnce(Response.json({ answer: 'partial', usage }));
+  const result = await app.send(await app.session('admin'), 'POST', check, {});
+  expect(result.status).toBe(503);
+  expect(JSON.stringify(result.body)).not.toMatch(/database details|partial/);
+  expect(send).toHaveBeenCalledTimes(1);
+});

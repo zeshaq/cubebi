@@ -11251,3 +11251,9 @@ the disabled state and explicit activation. The outbound proxy, usage accounting
 Built on [PR 117](https://github.com/zeshaq/cubebi/pull/117). Verified quarterly selection, cross-filter replay and linked detail navigation in two browser layouts. Deleted a dashboard and its report in a disposable database, then restored the published content from the file with fresh IDs.
 
 The [agent tools](/guide/agent-tools) now support bounded, cancellable Semantic SQL and chart conversion. All ten identity cases matched direct Cube results on the sample warehouse. The administrator diagnostic remains metadata-only. Chat and saving reports from the agent remain open.
+
+## 2026-12-24 — Chat storage and model calls
+
+Built on [PR 118](https://github.com/zeshaq/cubebi/pull/118). Migrations 0024 and 0025 add private threads, messages and model accounting. Tested concurrent appends and cascading deletion in PostgreSQL, including owner isolation. The [agent configuration](/guide/agent-config) loader uses yaml 2.9.1 (ISC), pinned by the agent lockfile. Configuration validation runs before the enabled agent starts.
+
+Tested [report reads and approved saves](/guide/agent-tools) using two synthetic users and the platform API. Simulated Messages responses exercised text streaming, refusal, fallback usage and hostile catalogue content. The [AI check](/guide/ai-check) stays optional. The user-facing chat stream, budget limits and egress proxy remain open.

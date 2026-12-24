@@ -1,5 +1,5 @@
 import { requestModel, type Usage } from './model.js';
-import { dataPolicy, toolResult } from './untrusted.js';
+import { toolResult } from './untrusted.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { listViews, listViewsTool } from './views.js';
 
@@ -21,7 +21,7 @@ export async function check(client: Anthropic, cubeToken: string, signal: AbortS
   const catalogue = await listViews('http://cube:4000', cubeToken, signal);
   const content = await requestModel(client, 'check', {
     tools: [listViewsTool],
-    system: dataPolicy + ' Return plain text only.',
+    system: 'Return plain text only.',
     messages: [
       { role: 'user', content: 'Suggest one short question about a visible measure. Do not answer it. If none is visible, say so.' },
       { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_catalogue', name: listViewsTool.name, input: {} }] },

@@ -25,7 +25,7 @@ export default function AiCheck() {
       const result = await api.post('/api/admin/ai/check', {});
       setAnswer(result.answer);
     } catch {
-      setError('AI check failed. Check the agent configuration and try again.');
+      setError('AI check failed. Check the configuration and provider usage before retrying. A request may already have been billed.');
     } finally {
       setBusy(false);
     }

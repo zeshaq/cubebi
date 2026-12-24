@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The chat interface is still in development.
+
 - Add local Semantic SQL and chart conversion tools for the future chat service. The admin AI check remains metadata-only.
 
 - Administrators can opt into an AI connection check that suggests a question from visible model metadata. The feature is disabled by default.

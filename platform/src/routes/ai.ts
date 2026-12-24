@@ -23,7 +23,7 @@ async function checkAi(
   finish: Awaited<ReturnType<typeof beginCall>>,
 ): Promise<string> {
   let usage: ReturnType<typeof parseUsage> = null;
-  let success = false;
+  let answer: string | undefined;
   try {
     const response = await fetch('http://agent:8080/check', {
       method: 'POST',
@@ -46,15 +46,19 @@ async function checkAi(
         result.answer.trim() &&
         Buffer.byteLength(result.answer) <= 16 * 1024
       ) {
-        success = true;
-        return result.answer;
+        answer = result.answer;
       }
     }
   } catch {
     // Neither request credentials nor upstream error details belong in the response or logs.
-  } finally {
-    await finish(usage, success);
   }
+  try {
+    await finish(usage, answer !== undefined);
+  } catch {
+    // The pending row remains for reconciliation. A retry could incur another charge.
+    throw new HttpError(503, 'Could not record AI usage. Check the call before retrying.');
+  }
+  if (answer !== undefined) return answer;
   throw new HttpError(502, 'AI check unavailable');
 }
 

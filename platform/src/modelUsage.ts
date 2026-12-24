@@ -37,6 +37,7 @@ function attempt(raw: unknown) {
   )
     return null;
   const opus = model === 'claude-opus-5-5' || model === 'claude-opus-5-6';
+  // Cache reads are 5% of standard input for these three models.
   const base =
     4000 * inputTokens +
     20000 * outputTokens +

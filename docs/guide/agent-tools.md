@@ -1,6 +1,6 @@
 # Agent tools
 
-These local TypeScript functions are available for the future chat service. The [AI check](/guide/ai-check) still sends only catalogue metadata and a fixed prompt. It does not offer SQL or chart tools. No tool here saves a report.
+These local TypeScript functions are available for the future chat service. The [AI check](/guide/ai-check) still sends only catalogue metadata and a fixed prompt. It does not offer SQL or chart tools. The report tools require a session-bound host and are unavailable in the diagnostic.
 
 The caller supplies the effective role, Cube URL and short-lived signed Cube token separately from the model input. The dispatcher checks the role on every invocation. Cube applies the caller's data policies.
 
@@ -9,6 +9,15 @@ The caller supplies the effective role, Cube URL and short-lived signed Cube tok
 | `list_views` | Viewer, Explorer, Developer, Admin | `{}` | `GET /cubejs-api/v1/meta` |
 | `query` | Developer, Admin | One `sql` string | `POST /cubejs-api/v1/cubesql` |
 | `to_chart` | Developer, Admin | One `sql` string | `POST /cubejs-api/v1/convert-query` |
+
+## Report tools
+
+A host can bind these tools to the current platform session. The report API rechecks the caller's permissions.
+
+- `get_report` takes an integer `id`. It returns the accessible report definition. SQL reports require Developer or Admin access.
+- `save_report` takes `name`, `folderId`, `queryJson` and `chartType`. Supply the editable query as a JSON string and choose table, line, bar or KPI. A Viewer cannot save. The host must obtain [explicit approval](/guide/agent-safety) before writing.
+
+A null folder ID creates a private report at Home. For a folder, the tool checks access before approval and moves the new report after creation. The report then inherits destination permissions. If the move fails, check the returned report ID. If the save cannot be confirmed, check Reports before trying again.
 
 ## From a question to a chart
 

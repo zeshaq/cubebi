@@ -1,3 +1,4 @@
+import { dataPolicy } from './untrusted.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { BetaMessage, BetaMessageParam, BetaStopReason, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages';
 
@@ -11,7 +12,7 @@ export function settings(route: Route) {
     fallbacks: 'default' as const,
     thinking: { type: 'adaptive' as const },
     output_config: { effort: route === 'analysis' ? 'high' as const : 'medium' as const },
-    max_tokens: route === 'check' ? 1024 : 16000,
+    max_tokens: route === 'check' ? 4096 : 16000,
   };
 }
 
@@ -66,7 +67,7 @@ export async function requestModel(client: Anthropic, route: Route, prompt: Prom
   record: (usage: Usage) => void, emit?: (event: Delta) => void) {
   signal.throwIfAborted();
   const start = performance.now();
-  const params = { ...prompt, ...settings(route) };
+  const params = { ...prompt, system: dataPolicy + ' ' + prompt.system, ...settings(route) };
   let result: BetaMessage;
   if (route === 'check') {
     result = await client.beta.messages.create({ ...params, tool_choice: { type: 'none' } }, { signal });
