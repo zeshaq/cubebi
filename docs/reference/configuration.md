@@ -70,7 +70,7 @@ checks `util.inspect` and `JSON.stringify`). The platform asks the identity prov
 | `AI_ENABLED` | `false` | Optional [AI check](/guide/ai-check) overlay only. Defaults to false. Only the exact value `true` enables it. |
 | `CUBEBI_AI_ROW_CAP` | `100` | [Rows per AI query](/guide/ai-and-your-data#row-limits) in the AI overlay. Set both services to the same integer from 1 to 100. Empty or missing defaults to 100. |
 | `AI_AGENT_SECRET` | empty | Shared credential of at least 32 printable ASCII characters without spaces. A missing or invalid value disables the check. |
-| `ANTHROPIC_API_KEY` | agent | Provider key for the optional AI check and Chat. Required for the agent to start when enabled. |
+| `ANTHROPIC_API_KEY` | empty | Provider key for the optional AI check and Chat. Required for the agent to start when enabled. |
 | `CUBEBI_LINK_HOSTS` | empty | Public destinations for model links: at most 50 host names (a port only for a non-standard port), each with a dot, valid labels, no IP-like trailing numeric label, not `*.localhost`, not a name in `CUBEBI_ALLOWED_HOSTS`; duplicates are dropped. Not a `.env.example` key: set it in `.env` by hand |
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
