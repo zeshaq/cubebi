@@ -1,26 +1,30 @@
 import { listViews, listViewsTool } from './views.js';
 import { query, queryTool } from './query.js';
 import { toChart, toChartTool } from './chart.js';
+import { getReport, getReportTool, saveReport, saveReportTool, type ReportHost } from './reports.js';
 
 // Context comes from the caller's authenticated session. Only name and
 // input come from a tool request. Never merge model arguments into context.
-type Context = Readonly<{ role: string; cubeUrl: string; cubeToken: string }>;
+type Context = Readonly<{ role: string; cubeUrl: string; cubeToken: string; reports?: ReportHost }>;
 
-export function toolsFor(role: string) {
-  switch (role) {
-    case 'admin':
-    case 'developer': return [listViewsTool, queryTool, toChartTool];
-    case 'viewer':
-    case 'explorer': return [listViewsTool];
-    default: return [];
-  }
+export function toolsFor(role: string, reports?: ReportHost) {
+  if (!['admin', 'developer', 'explorer', 'viewer'].includes(role)) return [];
+  const sql = role === 'admin' || role === 'developer';
+  return [
+    listViewsTool,
+    ...(sql ? [queryTool, toChartTool] : []),
+    ...(reports ? [getReportTool] : []),
+    ...(reports?.approve && role !== 'viewer' ? [saveReportTool] : []),
+  ];
 }
 
-export async function runTool({ role, cubeUrl, cubeToken }: Context, name: string, input: unknown, signal: AbortSignal) {
+export async function runTool({ role, cubeUrl, cubeToken, reports }: Context, name: string, input: unknown, signal: AbortSignal) {
   signal.throwIfAborted();
-  if (!toolsFor(role).some(tool => tool.name === name) || !cubeToken.trim() || !cubeUrl.trim()) {
+  if (!toolsFor(role, reports).some(tool => tool.name === name) || !cubeToken.trim() || !cubeUrl.trim()) {
     return { error: 'Tool unavailable for this session.' };
   }
+  if (reports && name === 'get_report') return getReport(reports, input, signal);
+  if (reports && name === 'save_report') return saveReport(reports, input, signal);
   if (name === 'query') return query(cubeUrl, cubeToken, input, signal);
   if (name === 'to_chart') return toChart(cubeUrl, cubeToken, input, signal);
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length) {
