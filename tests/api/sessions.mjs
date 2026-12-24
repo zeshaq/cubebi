@@ -191,6 +191,7 @@ async function main() {
       ['POST', '/api/reports/0/download', {}], ['POST', '/api/dashboards/0/download', {}],
       ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
       ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],
+      ['POST', '/api/workbooks/0/duplicate', {}],
       ['GET', '/api/folders/0/grants'], ['PUT', '/api/folders/0/grants', {}],
       ['GET', '/api/people'],
       ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],

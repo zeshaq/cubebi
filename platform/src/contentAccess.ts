@@ -486,6 +486,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.report}`, { needs: 'edit', on: 'report' }],
   [`DELETE ${PATHS.report}`, { needs: 'full', on: 'report' }],
   ...both(PATHS.folders, 'list'),
+  [`POST ${PATHS.duplicateWorkbook}`, { needs: 'view', on: 'folder' }],
   [`POST ${PATHS.folders}`, 'create'],
   [`PUT ${PATHS.folder}`, { needs: 'edit', on: 'folder' }],
   [`DELETE ${PATHS.folder}`, { needs: 'full', on: 'folder' }],
