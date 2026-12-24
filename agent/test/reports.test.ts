@@ -45,7 +45,7 @@ test('read only a matching report and omit owner, grant, and error details', asy
     { id: 4, name: row.name, query, queryKind: 'json', viz: row.viz });
   for (const response of [Response.json({ ...row, id: 5 }), Response.json({ ...row, query_kind: 'sql', query: null }),
     new Response('private', { status: 403 }), new Response('private', { status: 404 }),
-    Response.json({ ...row, description: 'x'.repeat(65536) })]) {
+    Response.json({ ...row, description: 'x'.repeat(1024 * 1024) })]) {
     const result = await run({ request: async () => response }, 'get_report', { id: 4 });
     expectError(result);
     assert.doesNotMatch(JSON.stringify(result), /private/);
@@ -106,4 +106,51 @@ test('check the folder before approval, then let the platform recheck at placeme
       else assert.deepEqual(result, { id: 4, folderId: 9 });
     }
   }
+});
+
+test('a SQL response cannot bypass the effective role even if the host omitted redaction', async () => {
+  const request = async () => Response.json({ ...row, query_kind: 'sql', query: { sql: 'SELECT secret' } });
+  for (const role of ['viewer', 'explorer']) {
+    const answer = await run({ request }, 'get_report', { id: 4 }, role);
+    expectError(answer);
+    assert.doesNotMatch(JSON.stringify(answer), /secret/);
+  }
+  for (const role of ['developer', 'admin']) {
+    const answer = await run({ request }, 'get_report', { id: 4 }, role);
+    assert.match(JSON.stringify(answer), /SELECT secret/);
+  }
+});
+
+test('a full-size chart can be read with its enclosing metadata', async () => {
+  const large = { ...row, query: { ...query, filters: [
+    { member: 'sales.city', operator: 'equals', values: ['x'.repeat(65375)] },
+  ] } };
+  assert.ok(JSON.stringify(large.query).length <= 65536 && JSON.stringify(large).length > 65536);
+  const result = await run({ request: async () => Response.json(large) }, 'get_report', { id: 4 });
+  assert.ok(result && typeof result === 'object' && 'query' in result);
+  assert.deepEqual(result.query, large.query);
+});
+
+test('distinguish a failed approval, a lost create response and a cancelled folder move', async () => {
+  const before = await run({
+    request: async () => assert.fail('no request permitted'),
+    approve: async () => { throw new Error('private'); },
+  }, 'save_report', proposed);
+  assert.deepEqual(before, { error: 'Report not saved. Check the destination and approval.' });
+  const approve = async () => true;
+  const lost = new AbortController();
+  const unknown = await run({ approve, request: async () => { lost.abort(); throw new Error('private'); } },
+    'save_report', proposed, 'developer', lost.signal);
+  assert.deepEqual(unknown, { error: 'Could not confirm save. Check Reports before retrying.' });
+  const cancelled = new AbortController();
+  const calls: string[] = [];
+  const request: ReportHost['request'] = async method => {
+    calls.push(method);
+    if (method === 'GET') return Response.json([{ id: 9, access: 'edit' }]);
+    cancelled.abort();
+    return Response.json(row, { status: 201 });
+  };
+  const saved = await run({ approve, request }, 'save_report', { ...proposed, folderId: 9 }, 'developer', cancelled.signal);
+  assert.deepEqual(calls, ['GET', 'POST']);
+  assert.deepEqual(saved, { id: 4, error: 'Report created. Check its location before continuing.' });
 });

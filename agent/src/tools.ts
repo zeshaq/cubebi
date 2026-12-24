@@ -23,7 +23,7 @@ export async function runTool({ role, cubeUrl, cubeToken, reports }: Context, na
   if (!toolsFor(role, reports).some(tool => tool.name === name) || !cubeToken.trim() || !cubeUrl.trim()) {
     return { error: 'Tool unavailable for this session.' };
   }
-  if (reports && name === 'get_report') return getReport(reports, input, signal);
+  if (reports && name === 'get_report') return getReport(reports, input, signal, role);
   if (reports && name === 'save_report') return saveReport(reports, input, signal);
   if (name === 'query') return query(cubeUrl, cubeToken, input, signal);
   if (name === 'to_chart') return toChart(cubeUrl, cubeToken, input, signal);
