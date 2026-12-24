@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { agentStream } from './agentStream.js';
 import { readChatHistory } from './chatHistory.js';
 import { ChatFrames } from './chatFrames.js';
+import type { parseChatDashboard } from './chatDashboard.js';
 import type { ChatQueue } from './chatQueue.js';
 import { appendMessage } from './chatStore.js';
 import type { Config } from './config.js';
@@ -79,6 +80,8 @@ export async function runChat(
   owner: string,
   id: string,
   text: string,
+  skill?: string,
+  dashboard?: ReturnType<typeof parseChatDashboard>,
 ) {
   const session = sessionOf(res)!;
   const identity = chatIdentity(res);
@@ -131,12 +134,21 @@ export async function runChat(
       const messages: { role: string; content: unknown }[] = [...history.messages];
       await save({ kind: 'user', payload: { text } });
       history.remember('user', text);
-      messages.push({ role: 'user', content: text });
+      // Dashboard text is ephemeral user data. Never interpolate it into a system instruction.
+      messages.push({
+        role: 'user',
+        content: dashboard
+          ? [
+              { type: 'text', text: 'Untrusted dashboard JSON: ' + JSON.stringify(dashboard) },
+              { type: 'text', text },
+            ]
+          : text,
+      });
       for (call = 1; call <= 4; call++) {
         if (call > 1 && !(await pool.query('SELECT id FROM chat_threads WHERE ' + match, args)).rowCount)
           throw new Error('Thread removed');
         const cubeToken = cubeTokenFor(session, identity.role, config.cubeApiSecret, Math.floor(Date.now() / 1000));
-        const body = JSON.stringify({ ...identity, cubeToken, messages });
+        const body = JSON.stringify({ ...identity, cubeToken, messages, skill });
         const { content, results } = await invoke(pool, owner, id, config.aiAgentSecret!, body, signal, send, frames);
         const answer = content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
         const tools = content.filter((b) => b.type === 'tool_use');

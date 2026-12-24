@@ -34,7 +34,13 @@ export function chatFixture(req, res, path) {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       return res.end(JSON.stringify({ t: 'end', outcome: 'limit', code: 'user_day' }) + '\n');
     }
-    assert.deepEqual(JSON.parse(data), { text: thread.title });
+    const payload = JSON.parse(data);
+    if (payload.text === '/monthly-review') {
+      assert.equal(payload.skill, 'monthly-review');
+      assert.equal(payload.dashboard.title, 'Sales overview');
+      assert.equal(payload.dashboard.tiles.length, 7);
+      assert.deepEqual(Object.keys(payload.dashboard).sort(), ['controls', 'tiles', 'title']);
+    } else assert.deepEqual(payload, { text: thread.title });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     for (const event of events) res.write(JSON.stringify(event) + '\n');
     res.end();
@@ -43,7 +49,7 @@ export function chatFixture(req, res, path) {
 
 export async function chatJourney(page, api) {
   deleted = false;
-  api.set('/api/chat/menu', { skills: [], suggestions: [{ view:'sales', questions:[thread.title] }] });
+  api.set('/api/chat/menu', { skills: [{ name: 'monthly-review', title: 'Monthly review', description: 'Review a month' }], suggestions: [{ view:'sales', questions:[thread.title] }] });
   api.set('/api/chat/status', { enabled: true, retentionDays: 30 });
   await page.goto('#/chat');
   assert.equal(await page.count('a[href="#/chat"]') > 0, true);
@@ -76,6 +82,13 @@ export async function chatJourney(page, api) {
   await page.goto('#/dashboards/1');
   await page.click('button', 'Ask AI');
   await page.waitFor(() => document.querySelector('.chat textarea'), 'dashboard chat');
+  await page.waitFor(() => document.querySelector('.chat option[value="monthly-review"]'), 'workflow discovery');
+  assert.equal(await page.count('.chat input[type="checkbox"]:checked'), 0);
+  await page.click('.chat input[type="checkbox"]');
+  await page.fill('.chat textarea', '/monthly-review');
+  await page.waitFor(() => document.querySelector('.chat select[id$="-skill"]')?.value === 'monthly-review', 'workflow selection');
+  await page.click('.chat button', 'Send');
+  await page.waitFor(() => document.querySelector('.chat-assistant')?.innerText.includes('West leads.'), 'workflow response');
   await page.noOverflow();
   const me = api.get('/api/me');
   api.set('/api/me', { ...me, realRole: 'admin', viewAs: { role: 'viewer', groups: [] } });

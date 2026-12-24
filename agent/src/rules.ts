@@ -29,11 +29,15 @@ function matches(condition: unknown, groups: Set<string>, country: string | null
 }
 
 // Conditions choose prompt text only. Cube still enforces data access.
-export function selectRules(config: Pick<Config, 'rules'>, identity: Identity) {
+export function applicableItems(items: Rule[], identity: Identity) {
   const groups = new Set(texts(identity.groups) ? identity.groups : []);
   const country = typeof identity.country === 'string' ? identity.country : null;
-  const applicable = config.rules.filter(({ header: { conditions } }) => conditions === undefined ||
+  return items.filter(({ header: { conditions } }) => conditions === undefined ||
     (Array.isArray(conditions) && conditions.every(condition => matches(condition, groups, country))));
+}
+
+export function selectRules(config: Pick<Config, 'rules'>, identity: Identity) {
+  const applicable = applicableItems(config.rules, identity);
   const always = applicable.filter(rule => rule.header.type === 'always');
   const requested = applicable.filter(rule => rule.header.type === 'agent_requested');
   return { always, requested };

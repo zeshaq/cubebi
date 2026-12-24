@@ -3975,6 +3975,7 @@ echo "Access controls"
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
   'GET /api/chat/status -'
+  'GET /api/chat/menu -'
   'DELETE /api/threads {}'
   'POST /api/threads/0/run {}'
   'GET /api/threads -'

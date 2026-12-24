@@ -4,6 +4,8 @@ import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import ContextMeter from '../components/ContextMeter.jsx';
 import AnswerFeedback from '../components/AnswerFeedback.jsx';
+import ChatSkills from '../components/ChatSkills.jsx';
+import { chatSlash } from '../components/chatSlash.js';
 import ChatResult from '../components/ChatResult.jsx';
 import { historyCards } from '../components/chatHistory.js';
 import { readStream } from '../components/chatStream.js';
@@ -29,14 +31,7 @@ const Card = memo(function Card({ card, threadId }) {
   </article>;
 });
 
-export default function Chat({ compact, retentionDays }) {
-  const [menu, setMenu] = useState({ suggestions: [] });
-  useEffect(() => {
-    const request = new AbortController();
-    api.get('/api/chat/menu', { signal: request.signal, cancelOnAbort: true })
-      .then(result => { if (!request.signal.aborted) setMenu(result); }).catch(() => {});
-    return () => request.abort();
-  }, []);
+export default function Chat({ compact, retentionDays, dashboard }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
@@ -46,6 +41,16 @@ export default function Chat({ compact, retentionDays }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [menu, setMenu] = useState({ skills: [], suggestions: [] });
+  const [shareDashboard, setShareDashboard] = useState(false);
+  const slash = chatSlash(draft.trimStart(), menu.skills);
+  useEffect(() => {
+    const request = new AbortController();
+    api.get('/api/chat/menu', { signal: request.signal, cancelOnAbort: true }).then(data => {
+      if (!request.signal.aborted && Array.isArray(data?.skills) && Array.isArray(data?.suggestions)) setMenu(data);
+    }).catch(() => {}); // Chat still works without discovery.
+    return () => request.abort();
+  }, []);
   const active = useRef(null);
   const log = useRef(null);
 
@@ -85,6 +90,7 @@ export default function Chat({ compact, retentionDays }) {
 
   function reset() {
     setId('');
+    setShareDashboard(false);
     setCards([]);
     setContext(null);
     setDraft('');
@@ -104,6 +110,7 @@ export default function Chat({ compact, retentionDays }) {
         if (!after) setContext(page.context ?? null);
       } while (after);
       setId(value);
+      setShareDashboard(false);
       setDraft('');
       setCards(historyCards(messages));
     });
@@ -113,6 +120,10 @@ export default function Chat({ compact, retentionDays }) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    if (slash && !slash.selected) {
+      setError('Choose an available skill or remove the initial slash.');
+      return;
+    }
     perform('Thinking…', async signal => {
       let thread = id;
       if (!thread) {
@@ -122,7 +133,10 @@ export default function Chat({ compact, retentionDays }) {
         setThreads(previous => [created, ...previous]);
         setId(thread);
       }
-      const body = await api.post('/api/threads/' + thread + '/run', { text }, { signal, stream: true });
+      const payload = { text };
+      if (slash) payload.skill = slash.selected;
+      if (dashboard && shareDashboard) payload.dashboard = dashboard;
+      const body = await api.post('/api/threads/' + thread + '/run', payload, { signal, stream: true });
       signal.throwIfAborted();
       setDraft('');
       const prefix = [...cards, { kind: 'user', text }];
@@ -207,6 +221,19 @@ export default function Chat({ compact, retentionDays }) {
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>
     <ContextMeter context={context} />
     <form onSubmit={send}>
+      {dashboard && <div className="small">
+        <label><input type="checkbox" checked={shareDashboard} disabled={!!busy}
+          onChange={e => setShareDashboard(e.target.checked)} /> Share titles and current controls with Anthropic</label>
+        <details>
+          <summary>{dashboard.title} · {dashboard.tiles.length} tiles · {dashboard.controls.length} controls</summary>
+          <div>{dashboard.tiles.join(' · ')}</div>
+          {dashboard.controls.map(({ label, value }, index) => <div key={index}>{label} · {value}</div>)}
+          <small>Up to 40 tiles and 20 controls. Long labels and values are shortened.</small>
+        </details>
+      </div>}
+      <ChatSkills skills={slash && !slash.selected && slash.matches.length ? slash.matches : menu.skills}
+        selected={slash?.selected} disabled={!!busy}
+        onChange={name => setDraft((name ? '/' + name + ' ' : '') + (slash ? slash.rest : draft))} />
       <textarea aria-label="Question" placeholder="Ask about your data…" rows={3} maxLength={16384}
         value={draft} disabled={!!busy} onChange={e => setDraft(e.target.value)} />
       <div className="chat-actions">
