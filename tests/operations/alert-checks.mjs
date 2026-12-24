@@ -49,13 +49,20 @@ try {
     return response.json();
   };
   const level = await create({kind:'level', is:'above', line:10});
+  await assert.rejects(pool.query("UPDATE report_alerts SET earlier='[[1]]' WHERE report_id=$1", [id]), { code: '23514' });
   assert.equal((await post(level, {}, 'other')).status, 404);
   for (const [n, fired] of [[9,false],[12,true],[13,false],[null,false],[11,false],[8,false],[15,true]]) {
     assert.equal((await check(level, n)).fired, fired);
   }
   const unusual = await create({kind:'unusual'});
-  for (let i=0; i<8; i++) assert.equal((await check(unusual, 10)).reason, 'too-few-values');
-  assert.equal((await check(unusual, 11)).fired, true);
+  for (const n of [100, 102, null, 98, 101, 99, 103, 97, 100]) {
+    assert.equal((await check(unusual, n)).reason, n === null ? 'no-rows' : 'too-few-values');
+  }
+  const outlier = await check(unusual, 104.6);
+  assert.equal(outlier.fired, true);
+  assert.deepEqual(outlier.numbers, {
+    period: null, value: 104.6, earlier: 8, median: 100, mad: 1.5, low: 95.5, high: 104.5,
+  });
   for (let i=0; i<30; i++) await check(unusual, i);
   const saved = async () => (await pool.query(
     'SELECT earlier FROM report_alerts WHERE report_id=$1 AND id=$2',[id,unusual.split('/')[1]])).rows[0].earlier;
