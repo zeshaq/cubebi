@@ -651,6 +651,11 @@ enables cross-filtering. Existing dashboards keep their settings. The browser ch
 opens the underlying orders and returns to the selected measure. CI checks the queries for another tile and the detail
 rows. The full-stack dashboard check on a fresh copy uses the same keyboard sequence.
 
+At both widths, a second dashboard fixture combines a country control, a time-grain switcher and a product cross-filter.
+Chromium leaves the dashboard and opens its copied address. CI verifies the restored quarterly query contains both
+filters. It then follows the model's category link to Sales overview and checks the category in the destination query.
+The link lookup and Cube responses are synthetic.
+
 The desktop light and narrow dark runs check names and roles in Chromium’s accessibility tree and sample visible
 text contrast on Home, Dashboards, Sales overview, Saved reports, Top products and Explore. The contrast probe
 requires 4.5:1 for normal text and 3:1 for large text. It skips drawings, image backgrounds, translucent text and
@@ -667,3 +672,9 @@ To decode the current reference, run
 ```sh
 node -e "process.stdout.write(Buffer.from(require('./tests/ui/demo/sales-overview.json').png, 'base64'))" > sales-overview.png
 ```
+
+## Agent tool access matrix
+
+Run `npm ci && npm test` in `agent/` for the offline tests. The additional `agent/test/access.mjs` integration test needs an isolated sample Cube with a loopback endpoint. Set `CUBE_URL` and `CUBEJS_API_SECRET` in the test process only, using the disposable instance's settings. Run `node agent/test/access.mjs` from the repository root after building the agent.
+
+The test reuses the ten Phase 1 identity cases. It compares the agent's city-level results with the same identity's direct Cube response, checks country restrictions and cost masking, and checks visible members against metadata. Hidden cubes and identity changes must be refused. The deployed agent has no signing secret.

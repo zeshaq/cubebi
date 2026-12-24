@@ -11245,3 +11245,9 @@ Implemented the first [agent diagnostic](/guide/ai-check) under [ADR 0011](/deci
 The local service runs the catalogue tool before a single fixed Messages request. Migration 0023 adds the audit action.
 Tested against isolated Cube and PostgreSQL, using a simulated provider response. Desktop and narrow-screen tests covered
 the disabled state and explicit activation. The outbound proxy, usage accounting, query tool and chat remain open.
+
+## 2026-12-24 — Dashboard verification and governed SQL tools
+
+Built on [PR 117](https://github.com/zeshaq/cubebi/pull/117). Verified quarterly selection, cross-filter replay and linked detail navigation in two browser layouts. Deleted a dashboard and its report in a disposable database, then restored the published content from the file with fresh IDs.
+
+The [agent tools](/guide/agent-tools) now support bounded, cancellable Semantic SQL and chart conversion. All ten identity cases matched direct Cube results on the sample warehouse. The administrator diagnostic remains metadata-only. Chat and saving reports from the agent remain open.
