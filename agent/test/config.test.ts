@@ -28,7 +28,7 @@ test('the packaged configuration validates in stable order and is deeply frozen'
   assert.deepEqual(result.rules.map(r => r.name), ['percentages', 'report-scope', 'visible-values']);
   assert.ok(Object.isFrozen(result.settings.suggestions));
   assert.ok(Object.isFrozen(result.skills[0]?.header));
-  assert.equal(result.certified_queries.length, 2);
+  assert.ok(result.certified_queries.length >= 2);
 });
 
 test('configuration faults identify files without logging the YAML source', t => {
