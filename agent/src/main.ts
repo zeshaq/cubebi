@@ -8,5 +8,5 @@ if (AI_ENABLED !== 'true') {
   throw new Error('Missing or invalid AI configuration');
 } else {
   const client = clientFor(ANTHROPIC_API_KEY);
-  createServer(AI_AGENT_SECRET, (token, signal) => check(client, token, signal)).listen(8080, '0.0.0.0');
+  createServer(AI_AGENT_SECRET, (token, signal, record) => check(client, token, signal, record)).listen(8080, '0.0.0.0');
 }

@@ -1,3 +1,4 @@
+import { beginCall, parseUsage } from '../modelUsage.js';
 import express, { type Express, type Response } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
@@ -16,7 +17,13 @@ function administrator(res: Response) {
   return session;
 }
 
-async function checkAi(secret: string, cubeToken: string): Promise<string> {
+async function checkAi(
+  secret: string,
+  cubeToken: string,
+  finish: Awaited<ReturnType<typeof beginCall>>,
+): Promise<string> {
+  let usage: ReturnType<typeof parseUsage> = null;
+  let success = false;
   try {
     const response = await fetch('http://agent:8080/check', {
       method: 'POST',
@@ -25,21 +32,28 @@ async function checkAi(secret: string, cubeToken: string): Promise<string> {
       headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
       body: JSON.stringify({ cubeToken }),
     });
-    if (!response.ok) await response.body?.cancel();
+    if (!response.ok && response.status !== 502) await response.body?.cancel();
     else {
       const result = await boundedJson(response, 64 * 1024);
+      if (result && typeof result === 'object' && 'usage' in result) usage = parseUsage(result.usage);
       if (
+        response.ok &&
+        usage?.reason === 'end_turn' &&
         result &&
         typeof result === 'object' &&
         'answer' in result &&
         typeof result.answer === 'string' &&
         result.answer.trim() &&
         Buffer.byteLength(result.answer) <= 16 * 1024
-      )
+      ) {
+        success = true;
         return result.answer;
+      }
     }
   } catch {
     // Neither request credentials nor upstream error details belong in the response or logs.
+  } finally {
+    await finish(usage, success);
   }
   throw new HttpError(502, 'AI check unavailable');
 }
@@ -67,7 +81,8 @@ export function registerAi(app: Express, pool: pg.Pool, { aiAgentSecret, cubeApi
       // Commit the attempt before contacting the agent, including when the provider later fails.
       await writeRecord(pool, { actor: actorOf(res), action: 'ai.check', detail: {} });
       const token = cubeTokenFor(session, 'admin', cubeApiSecret, Math.floor(Date.now() / 1000));
-      res.json({ answer: await checkAi(aiAgentSecret, token) });
+      const finish = await beginCall(pool, session.userSub, null, 'check');
+      res.json({ answer: await checkAi(aiAgentSecret, token, finish) });
     }),
   );
 }
