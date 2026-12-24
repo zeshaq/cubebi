@@ -58,7 +58,7 @@ export default async function reports(t) {
     const page = await t.page('demo-explorer');
     await page.goto('#/reports');
     t.equal(await page.texts('.list-main strong'), REPORTS, 'the reports');
-    await tabOrder(t, page, 'demo-explorer', ['Preview schedule', 'New report', ...REPORTS.flatMap((c) => [link(c), 'View report', 'Delete'])]);
+    await tabOrder(t, page, 'demo-explorer', ['Preview schedule', 'New report', ...REPORTS.flatMap((c) => [link(c), 'View report', 'Duplicate', 'Delete'])]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'list');

@@ -138,7 +138,7 @@ function AlertEditor({ reportId }) {
 export default function ReportAlerts({ reportId }) {
   const [opened, setOpened] = useState(false);
   return (
-    <details className="card" onToggle={e => { setOpened(e.currentTarget.open); }}>
+    <details className="card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
       <summary style={{ cursor: 'pointer' }}>Alerts</summary>
       {opened && <AlertEditor key={reportId} reportId={reportId} />}
     </details>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, can, viewOf } from '../api.js';
+import { api, can, currentMe, viewOf } from '../api.js';
 import { VIZ_TYPES } from '../components/Chart.jsx';
-import { isSqlReport, reportHref } from '../components/reportQuery.js';
+import WorkbookAction from '../components/WorkbookAction.jsx';
+import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
 import { mayManage } from '../components/sharing/contentAccess.js';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
@@ -23,6 +24,8 @@ export function describeReport(report) {
 // New report or Delete (plan 1.5 package 1).
 export default function Reports() {
   const writes = can('content.write');
+  const [action, setAction] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [preview, setPreview] = useState(false);
   const [reports, setReports] = useState(null);
   const [error, setError] = useState(null);
@@ -45,6 +48,9 @@ export default function Reports() {
   return (
     <div className="page">
       <PageHeader title="Saved reports" controls={writes && <Button onClick={() => setPreview(true)}>Preview schedule</Button>} primary={writes && <Button variant="primary" href="#/explore">New report</Button>} />
+      {action && <WorkbookAction action={action} close={() => setAction(null)}
+        onCreated={info => { setAction(null); setNotice(info); load(); }} />}
+      {notice && <p role="status"><a href={notice.href}>{notice.label}</a></p>}
       {writes && preview && <SchedulePreview onClose={() => setPreview(false)} />}
       {error && (isRoleRefusal(error.message)
         ? <NoAccess compact />
@@ -54,12 +60,14 @@ export default function Reports() {
       {reports?.length === 0 && <EmptyState message={writes ? 'No saved reports yet. Build one in Explore.' : 'No saved reports yet.'} />}
       <div className="list">
         {reports?.map((c) => (
-          <div key={c.id} className="list-row">
+          <div key={c.id} className="list-row saved-report-row">
             <a href={reportHref(c, writes)} className="list-main" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <strong>{c.name}</strong>
               <span className="muted small">{describeReport(c)} · updated {new Date(c.updated_at).toLocaleString()}</span>
             </a>
             {writes && !isSqlReport(c) && <Button href={`#/reports/${c.id}`}>View report</Button>}
+            {writes && !currentMe()?.viewAs && mayRun(c, can) &&
+              <Button onClick={() => { setNotice(null); setAction({ kind: 'report', source: c }); }}>Duplicate</Button>}
             {writes && mayManage(c) && <Button variant="link-danger" onClick={() => remove(c)}>Delete</Button>}
           </div>
         ))}

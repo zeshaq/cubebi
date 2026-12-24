@@ -1,7 +1,8 @@
 // Period labels are in the saved query's wall clock. Converting them to a
 // browser Date would move some days to a different date.
 const format = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 12 });
-const number = value => format.format(value);
+const integer = new Intl.NumberFormat("en-US");
+const number = value => (Number.isInteger(value) ? integer : format).format(value);
 const reasons = {
   'no-rows': 'No rows for this check.',
   'not-a-number': 'No numeric value is available.',

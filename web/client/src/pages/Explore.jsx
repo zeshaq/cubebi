@@ -1,4 +1,4 @@
-import { draftRequest } from '../components/dashboard/draftRequests.js';
+import { addToDraft } from '../components/workbookActions.js';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
 import CalculatedFields from '../components/result/CalculatedFields.jsx';
@@ -10,7 +10,7 @@ import { settingsOf } from '../components/charts/registry.js';
 import ChartStyle from '../components/charts/ChartStyle.jsx';
 import TableSettings from '../components/table/TableSettings.jsx';
 import Chart, { DataTable, VIZ_TYPES, describe } from '../components/Chart.jsx';
-import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
+import { deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
   OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, keptAsStored, limitField,
   matchesSearch, memberKind, newBody, noValue, normalize, queryToStore, removeFilter, resultShown, saveAction, saveBody,
@@ -677,12 +677,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     addingRef.current = true;
     setAdding(true);
     try {
-      const path = `/api/dashboards/${target.id}`;
-      const latest = await api.get(path + '/draft');
-      const request = draftRequest(Number(target.id), latest.revision, {
-        method: 'POST', path: path + '/items', body: { report_id: saved.id, width: addWidth(saved) },
-      });
-      await api.put(request.path, request.body);
+      await addToDraft(api, Number(target.id), saved);
       if (!alive.current) return;
       setAddError(null);
       setAddTarget('');

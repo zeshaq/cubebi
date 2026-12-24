@@ -63,7 +63,7 @@ test('every create of the app takes its body from createBody()', () => {
   const read = (f) => readFileSync(new URL(f, SRC), 'utf8');
   const creates = readdirSync(SRC, { recursive: true }).filter((f) => /\.jsx?$/.test(f))
     .flatMap((f) => [...read(f).matchAll(/api\.post\(\s*['"`]\/api\/(reports|dashboards|folders)['"`]\s*,\s*([^\n]*)/g)].map((m) => [f, m[1], m[2].startsWith('createBody(')]));
-  assert.deepEqual(creates.sort(), [['components/explore/SqlWorkspace.jsx', 'reports', true], ['pages/Dashboards.jsx', 'dashboards', true], ['pages/Explore.jsx', 'reports', true]]);
+  assert.deepEqual(creates.sort(), [['components/WorkbookAction.jsx', 'reports', true], ['components/explore/SqlWorkspace.jsx', 'reports', true], ['pages/Dashboards.jsx', 'dashboards', true], ['pages/Explore.jsx', 'reports', true]]);
   assert.match(read('components/folders.js'), /path: PATHS\.folder, body: createBody\(/);
 });
 
