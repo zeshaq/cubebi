@@ -167,3 +167,22 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   assert.ok((await Promise.all(pending)).every(response=>response.ok));
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
 });
+
+test('chat cache prefix is identical across questions and excludes private context', async () => {
+  const prefixes:string[]=[];
+  const handler=createTurn(clientFor('fixture',async (_url,init)=>{
+    const request=JSON.parse(String(init?.body));
+    const prefix=JSON.stringify([request.tools,request.system[0]]);
+    prefixes.push(prefix);
+    assert.deepEqual(request.system[0].cache_control,{type:'ephemeral'});
+    assert.equal(JSON.stringify(request).match(/"cache_control":/g)?.length,1);
+    assert.doesNotMatch(prefix,/private-token|confidential|Sensitive rule|group-a/);
+    assert.equal(JSON.stringify(request.system).includes('Sensitive rule'),prefixes.length===1);
+    return stream([]);
+  }),{...config,rules:[{name:'scoped',body:'Sensitive rule',header:{type:'always',conditions:[{group:'group-a'}]}}]});
+  for(const groups of [['group-a'],[]]){
+    await handler({...body,groups,messages:[{role:'user',content:'confidential '+prefixes.length}]},AbortSignal.timeout(3000),()=>{});
+  }
+  assert.equal(prefixes.length,2);
+  assert.equal(prefixes[0],prefixes[1]);
+});

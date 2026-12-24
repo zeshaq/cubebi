@@ -60,14 +60,21 @@ export function usageOf(message: BetaMessage, durationMs: number): Usage {
   };
 }
 
-type Prompt = { system: string; messages: BetaMessageParam[]; tools: BetaTool[] };
+type Prompt = { system: string; guidance?: string; messages: BetaMessageParam[]; tools: BetaTool[] };
 type Delta = { type: 'text'; text: string } | { type: 'reset' };
 
 export async function requestModel(client: Anthropic, route: Route, prompt: Prompt, signal: AbortSignal,
   record: (usage: Usage) => void, emit?: (event: Delta) => void) {
   signal.throwIfAborted();
   const start = performance.now();
-  const params = { ...prompt, system: dataPolicy + ' ' + prompt.system, ...settings(route) };
+  // The provider includes tools preceding this breakpoint. Catalogue text,
+  // scope-dependent rules, selected workflows and history stay after it.
+  const prefix = dataPolicy + ' ' + prompt.system;
+  const system = route === 'chat' ? [
+    { type:'text' as const, text:prefix, cache_control:{type:'ephemeral' as const} },
+    ...(prompt.guidance ? [{type:'text' as const, text:prompt.guidance}] : []),
+  ] : prefix;
+  const params = { tools:prompt.tools, messages:prompt.messages, system, ...settings(route) };
   let result: BetaMessage;
   if (route === 'check') {
     result = await client.beta.messages.create({ ...params, tool_choice: { type: 'none' } }, { signal });

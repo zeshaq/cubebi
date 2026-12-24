@@ -71,7 +71,8 @@ export function createTurn(client: Anthropic, config: Config): Handler {
     let stop: string | undefined;
     const prompt = {
       tools,
-      system: instructions + '\n' + systemRules(selection) + (skill ? '\nSelected workflow:\n' + skill.body : ''),
+      system: instructions,
+      guidance: systemRules(selection) + (skill ? '\nSelected workflow:\n' + skill.body : ''),
       messages: withGuidance(messages, selection.requested),
     };
     // Stay within the extra prompt bytes reserved by the platform's spend cap.

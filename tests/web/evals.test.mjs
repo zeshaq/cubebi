@@ -560,3 +560,12 @@ test('nothing in tests/evals/ opens a connection, starts a program or reads the 
 test('forbiddenValues flags a percent measure', () => {
   assert.deepEqual(forbiddenValues(RATE.results.seen_by.rows, RATE.results.persona.rows), [{ value: 41.2837, percent: true }]);
 });
+
+test('copy runner verifies all four agents and catches invalid truths', async () => {
+  const { checkTruth } = await import('../operations/evals/truth.mjs');
+  for (const r of [...recorded,...unrecorded]) {
+    const q=byId.get(r.id);
+    checkTruth(q,r,personas.get(q.persona));
+    if (q.truth) assert.throws(() => checkTruth(q,{...r,unrestricted:{rows:[]}},personas.get(q.persona)));
+  }
+});
