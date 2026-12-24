@@ -4,6 +4,8 @@ A self-contained BI tool on [Cube](https://cube.dev): a semantic layer over Post
 pre-aggregations in Cube Store, and a web app for exploring data, saving reports and
 building dashboards.
 
+See the [development handoff](HANDOFF.md) for the December 2026 checkpoint and restart instructions.
+
 ## Isolation on this server
 
 Everything is namespaced so it can't collide with other projects here:
