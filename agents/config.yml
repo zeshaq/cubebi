@@ -1,0 +1,7 @@
+accessible_views: [sales, orders_overview]
+suggestions:
+  sales:
+    - How does revenue vary by city?
+    - How many units sold in each category?
+  orders_overview:
+    - How many orders came through each channel?

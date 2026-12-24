@@ -1,0 +1,45 @@
+# Agent configuration
+
+The files in `agents/` provide guidance. Cube policies and platform permissions still decide which data each person can access.
+
+The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Rule selection, query certification and slash commands are separate work.
+
+## Settings
+
+In `agents/config.yml`, list suggested views and up to four questions per view. Both settings are optional.
+
+```yaml
+accessible_views: [sales]
+suggestions:
+  sales:
+    - How does revenue vary by city?
+```
+
+## Rules, certified queries and skills
+
+Add one Markdown file per entry, directly under the corresponding folder. Begin each file with YAML between two lines containing `---`. Give each entry a unique `name` using lower-case letters, digits and hyphens.
+
+| Folder | Other frontmatter | Body |
+|---|---|---|
+| `rules/` | `type` of `always` or `agent_requested`. The latter requires a `description`. | Guidance text |
+| `certified_queries/` | `user_request`, optional `description` | One fenced `json` block containing a Cube query with measures or dimensions |
+| `skills/` | `title` and `description` | Workflow instructions |
+
+For example, `agents/rules/percentages.md` contains the following.
+
+```md
+---
+name: percentages
+type: agent_requested
+description: How to compare rates and margins across groups.
+---
+Request the percentage measure at the target grain. Do not average group percentages.
+```
+
+Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. This release checks the structure only.
+
+## Check a change
+
+Run `npm ci && npm test` in `agent/` to validate the repository configuration before deployment. Use regular UTF-8 files up to 16 KiB each, 100 files including settings, and 40 KiB total text for always rules. Avoid symlinks, aliases, custom tags and duplicate YAML keys.
+
+If the enabled agent cannot start, its log names the faulty files. Correct them on the host and restart the agent. The platform and dashboards can run independently. When AI is disabled the agent skips the folder entirely.
