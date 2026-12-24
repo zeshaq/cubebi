@@ -201,7 +201,7 @@ audit: audit.mjs
 view-as: view-as.mjs
 content: content.mjs content-data.mjs'
 # The modules the programs import; never run.
-API_LIBRARIES='lib.mjs access-lib.mjs'
+API_LIBRARIES='lib.mjs access-lib.mjs access-identities.mjs'
 SET_NAMES=()          # the sets, in the table's order
 PROGRAMS=()           # every program of the table
 declare -A SET_OF=()  # program -> its set

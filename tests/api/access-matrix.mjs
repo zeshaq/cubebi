@@ -39,6 +39,7 @@
 // that identity's expectations and compared with the identity's own proxy answers; after the stop, one request answers
 // as the test admin's own identity again (country B's rows, cost masked). The three token-only identities cannot be
 // expressed as a context. Its sign-ins, starts, stops and sign-outs leave audit rows too.
+import { accessIdentities } from './access-identities.mjs';
 import readline from 'node:readline';
 import { A, B, MASKED, cubeViaProxy, judgeNoValue, judgeRefusal, judgeRows, parseAnswer, sameAnswer } from './access-lib.mjs';
 import { logout, me, signIn, testUser } from './lib.mjs';
@@ -64,18 +65,7 @@ const decode = (b64) => Buffer.from(b64, 'base64').toString('utf8');
 
 // ---- Identities ---------------------------------------------------------------------------------------------------------
 // code, name, realm user (null: a token only), index in test-api.sh's identity table, scope, masked, groups in the session.
-const IDENTITIES = [
-  { code: 'FA', name: 'finance + country A', user: 5, direct: 0, scope: 'own', masked: false, groups: ['finance'] },
-  { code: 'A', name: 'country A without finance', user: 6, direct: 1, scope: 'own', masked: true, groups: [] },
-  { code: 'ALL', name: 'all-countries without finance', user: 7, direct: 2, scope: 'all', masked: true, groups: ['all-countries'] },
-  { code: 'ALLF', name: 'all-countries + finance', user: 8, direct: 3, scope: 'all', masked: false, groups: ['all-countries', 'finance'] },
-  { code: 'FN', name: 'finance without a country', user: 9, direct: 4, scope: 'none', masked: true, groups: ['finance'] },
-  { code: 'N', name: 'no group and no country', user: 10, direct: 5, scope: 'none', masked: true, groups: [] },
-  { code: 'G', name: 'country A + a made-up group', user: 11, direct: 6, scope: 'own', masked: true, groups: [GROUP] },
-  { code: 'NC', name: 'token without cubeCloud', user: null, direct: 7, scope: 'none', masked: true },
-  { code: 'GS', name: 'token whose groups is not a list', user: null, direct: 8, scope: 'none', masked: true },
-  { code: 'NG', name: 'token with a country and no groups claim', user: null, direct: 9, scope: 'none', masked: true },
-];
+const IDENTITIES = accessIdentities(GROUP);
 const CODES = IDENTITIES.map((i) => i.code);
 
 // ---- The database's side -------------------------------------------------------------------------------------------------
