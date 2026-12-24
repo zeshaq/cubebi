@@ -1,3 +1,4 @@
+import { reserve } from './spend.js';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 
@@ -94,14 +95,10 @@ export async function beginCall(
   userSub: string,
   threadId: string | null,
   route: 'check' | 'chat' | 'analysis',
+  inputBytes = 0,
 ) {
   const id = randomUUID();
-  await pool.query('INSERT INTO model_calls(id,user_sub,thread_id,route) VALUES ($1,$2,$3,$4)', [
-    id,
-    userSub,
-    threadId,
-    route,
-  ]);
+  await reserve(pool, id, userSub, threadId, route, inputBytes);
   const start = performance.now();
   return async (usage: ReturnType<typeof parseUsage>, success: boolean) => {
     const saved = await pool.query(

@@ -62,6 +62,7 @@ export const NAV = [
   { group: 'monitor', href: '#/queries', label: 'Query history', icon: 'history', needs: 'query-log.read', sections: ['queries'] },
   { group: 'monitor', href: '#/performance', label: 'Performance', icon: 'performance', needs: 'query-log.read', sections: ['performance'] },
   { group: 'monitor', href: '#/jobs', label: 'Jobs', icon: 'jobs', needs: 'admin', sections: ['jobs'] },
+  { group: 'monitor', href: '#/ai-usage', label: 'AI usage', icon: 'jobs', needs: 'admin', sections: ['ai-usage'] },
   { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },
   { group: 'manage', href: '#/people', label: 'People', icon: 'people', needs: 'admin', sections: ['people'] },
   { group: 'manage', href: '#/groups', label: 'Groups', icon: 'groups', needs: 'admin', sections: ['groups'] },

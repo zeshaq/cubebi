@@ -10,8 +10,10 @@ import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
 import { timeZoneList } from './timeZoneList.js';
 import { ROLE_ORDER, type Role } from './roles.js';
+import { parseSpendLimits, type SpendLimits } from './spend.js';
 
 export interface Config {
+  spendLimits?: SpendLimits;
   aiAgentSecret?: string;
   /** Port the HTTP server listens on inside the container. */
   port: number;
@@ -276,6 +278,9 @@ export function loadConfig(env: Env): Config {
   }
 
   return hideSecrets({
+    ...(env.CUBEBI_AI_LIMIT_USER_DAY_USD || env.CUBEBI_AI_LIMIT_MONTH_USD
+      ? { spendLimits: parseSpendLimits(env) }
+      : {}),
     aiAgentSecret:
       env.AI_ENABLED === 'true' && /^[!-~]{32,}$/.test(env.AI_AGENT_SECRET ?? '') ? env.AI_AGENT_SECRET : undefined,
     port,

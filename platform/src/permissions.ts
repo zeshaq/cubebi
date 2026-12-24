@@ -137,6 +137,7 @@ export const PATHS = {
   queryLog: '/api/query-log',
   auditLog: '/api/audit-log',
   adminJobs: '/api/admin/jobs',
+  adminAiUsage: '/api/admin/ai/usage',
   threads: '/api/threads',
   thread: '/api/threads/:id',
   threadMessages: '/api/threads/:id/messages',
@@ -234,6 +235,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   // The audit search (plan 1.7 package 2): an admin's, with the effective role, so refused under a lower role's context.
   ...read(PATHS.auditLog, 'admin'),
   ...read(PATHS.adminJobs, 'admin'),
+  ...read(PATHS.adminAiUsage, 'admin'),
   ...read(PATHS.threads, 'content.read'),
   ...read(PATHS.thread, 'content.read'),
   { method: 'POST', path: PATHS.threads, permission: 'content.read' },

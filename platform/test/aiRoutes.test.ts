@@ -26,7 +26,7 @@ beforeAll(() => app.start(undefined, secret));
 afterAll(() => app.stop());
 beforeEach(() => {
   app.reset();
-  app.answer = () => ({ rowCount: 1 });
+  app.answer = (text) => (text.includes('AS stamp') ? { rows: [{ reason: null }] } : { rowCount: 1 });
   send.mockReset();
   vi.stubGlobal('fetch', send);
 });
@@ -143,10 +143,19 @@ it('blocks model access when the ledger cannot be opened', async () => {
 });
 
 it('withholds the answer and reports a sanitized accounting failure after a call', async () => {
-  app.answer = (text) => (text.startsWith('UPDATE model_calls') ? new Error('database details') : { rowCount: 1 });
+  app.answer = (text) =>
+    text.startsWith('UPDATE model_calls') ? new Error('database details') : { rows: [{ reason: null }], rowCount: 1 };
   send.mockResolvedValueOnce(Response.json({ answer: 'partial', usage }));
   const result = await app.send(await app.session('admin'), 'POST', check, {});
   expect(result.status).toBe(503);
   expect(JSON.stringify(result.body)).not.toMatch(/database details|partial/);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('reports budget exhaustion before sending a request', async () => {
+  app.answer = (text) => (text.includes('AS stamp') ? { rows: [{ reason: 'day' }] } : { rowCount: 1 });
+  const reply = await app.send(await app.session('admin'), 'POST', check, {});
+  expect(reply.status).toBe(429);
+  expect(JSON.stringify(reply.body)).toContain('00:00 UTC');
+  expect(send).not.toHaveBeenCalled();
 });
