@@ -1,12 +1,35 @@
 # Chat and history
 
-With the [AI overlay](/guide/ai-check) enabled, open **Chat** or the chat panel on a dashboard. The panel does not automatically include tiles or filter values. Name the view, measure and time period in your question. For example, ask “Which sales measures are available?”
+With the [AI overlay](/guide/ai-check) enabled, open **Chat** or the chat panel on a dashboard. The panel lets you review and share dashboard context. Name the view, measure and time period in your question. For example, ask “Which sales measures are available?”
 
-Before sending, check that your organization permits sharing the question and results with Anthropic. Requests may include up to 12 recent text messages, guidance, catalogue metadata, SQL and up to 100 rows per query. Click **Stop** to interrupt a run. Completed calls and interrupted requests can incur charges.
+Before sending, check that your organization permits sharing the question and results with Anthropic. Requests may include a [compacted text history](/guide/chat-context) of up to 48 KiB, guidance, catalogue metadata, SQL and up to 100 rows per query. Click **Stop** to interrupt a run. Completed calls and interrupted requests can incur charges.
 
-All roles can ask about visible views. Developers and administrators can also ask for queries and preview tables and charts. Check the displayed series and source rows before using a chart. The preview chooses numeric values automatically. Chat cannot save a report or modify the dashboard.
+All roles can ask about visible views. Developers and administrators can also ask for queries and preview tables and charts. Check the displayed series and source rows before using a chart. The preview chooses numeric values automatically. Saving a report or changing a dashboard draft requires a separate confirmation.
 
 The platform processes questions in order within each conversation. It allows up to four model calls per question. A [budget limit](/guide/ai-usage) can stop a question before the next call. Start a new chat if your role, groups or country change. Old answers are unavailable under a different access context.
+
+## Ask about a dashboard
+
+Choose **Ask AI** on a dashboard. Expand the preview to check the titles and control values. **Share titles and current controls with Anthropic** starts unchecked. Enable it to send the dashboard title, up to 40 readable chart titles and up to 20 current controls with each question in the panel. Long values are shortened to 120 characters. Switching conversations resets sharing.
+
+A filter value can identify a person or customer. Only share values you are allowed to send. The snapshot excludes tile rows and saved queries. The agent can still query data according to your role. The snapshot itself is temporary, but an answer may quote it and will remain in your history.
+
+## Start with a question or skill
+
+Pick a suggestion from a visible view to fill the question box. Edit it before sending. For a repeatable workflow, choose **Skill** or type its slash command, for example `/compare-periods Compare revenue in May and June 2026`. The menu lists the skills available to your session. Skills provide instructions and leave your permissions unchanged.
+
+## Work with a query result
+
+Developers and administrators can use the following actions on results with Semantic SQL.
+
+- **Show SQL** displays the Semantic SQL. Cube compiles generated SQL on demand using your current access and model. The plan can differ from the original execution. Some statements cannot be converted and show only Semantic SQL.
+- **Open in Explore** starts an editable query or opens the SQL editor. The handoff stays in browser memory, so reloading the link cannot restore the draft.
+- **Save as report** lets you name and review a private report. Opening it runs the query again.
+- **Add to dashboard** puts the saved report in an editable dashboard draft. You can save a private report in the same dialog. Publishing the draft and granting report access are separate steps. If the draft update fails after saving the report, the report remains available.
+
+## Rate an answer
+
+Choose thumbs up or down and enter a reason of up to 500 characters. Save to record the rating locally for evaluation. A later rating replaces the previous one. The reason is excluded from model requests. Deleting the chat removes the ratings.
 
 ## Stored conversations
 

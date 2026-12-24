@@ -2,6 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
+import ContextMeter from '../components/ContextMeter.jsx';
+import AnswerFeedback from '../components/AnswerFeedback.jsx';
+import ChatSkills from '../components/ChatSkills.jsx';
+import { chatSlash } from '../components/chatSlash.js';
 import ChatResult from '../components/ChatResult.jsx';
 import { historyCards } from '../components/chatHistory.js';
 import { readStream } from '../components/chatStream.js';
@@ -15,25 +19,38 @@ const limits = {
   max_time: 'Time limit reached. Try a narrower question.',
 };
 
-const Card = memo(function Card({ card }) {
+const Card = memo(function Card({ card, threadId }) {
   if (card.kind === 'result') return <ChatResult {...card} />;
   if (card.kind === 'failure') return <div role="alert">{card.text}</div>;
   if (card.kind === 'tool') return <div className="small muted">Tool · {card.name}</div>;
   return <article className={'chat-' + card.kind}>
     <strong>{card.kind === 'user' ? 'You' : 'CubeBI'}</strong>
     <div>{card.text}</div>
+    {card.kind === 'assistant' && card.messageId && <AnswerFeedback
+      key={card.messageId} messageId={card.messageId} threadId={threadId} feedback={card.feedback} />}
   </article>;
 });
 
-export default function Chat({ compact, retentionDays }) {
+export default function Chat({ compact, retentionDays, dashboard }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
+  const [context, setContext] = useState(null);
   const [cards, setCards] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [menu, setMenu] = useState({ skills: [], suggestions: [] });
+  const [shareDashboard, setShareDashboard] = useState(false);
+  const slash = chatSlash(draft.trimStart(), menu.skills);
+  useEffect(() => {
+    const request = new AbortController();
+    api.get('/api/chat/menu', { signal: request.signal, cancelOnAbort: true }).then(data => {
+      if (!request.signal.aborted && Array.isArray(data?.skills) && Array.isArray(data?.suggestions)) setMenu(data);
+    }).catch(() => {}); // Chat still works without discovery.
+    return () => request.abort();
+  }, []);
   const active = useRef(null);
   const log = useRef(null);
 
@@ -73,7 +90,9 @@ export default function Chat({ compact, retentionDays }) {
 
   function reset() {
     setId('');
+    setShareDashboard(false);
     setCards([]);
+    setContext(null);
     setDraft('');
     setError('');
   }
@@ -88,8 +107,10 @@ export default function Chat({ compact, retentionDays }) {
         signal.throwIfAborted();
         messages.push(...page.messages);
         after = page.next;
+        if (!after) setContext(page.context ?? null);
       } while (after);
       setId(value);
+      setShareDashboard(false);
       setDraft('');
       setCards(historyCards(messages));
     });
@@ -99,6 +120,10 @@ export default function Chat({ compact, retentionDays }) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    if (slash && !slash.selected) {
+      setError('Choose an available skill or remove the initial slash.');
+      return;
+    }
     perform('Thinking…', async signal => {
       let thread = id;
       if (!thread) {
@@ -108,7 +133,10 @@ export default function Chat({ compact, retentionDays }) {
         setThreads(previous => [created, ...previous]);
         setId(thread);
       }
-      const body = await api.post('/api/threads/' + thread + '/run', { text }, { signal, stream: true });
+      const payload = { text };
+      if (slash) payload.skill = slash.selected;
+      if (dashboard && shareDashboard) payload.dashboard = dashboard;
+      const body = await api.post('/api/threads/' + thread + '/run', payload, { signal, stream: true });
       signal.throwIfAborted();
       setDraft('');
       const prefix = [...cards, { kind: 'user', text }];
@@ -121,16 +149,24 @@ export default function Chat({ compact, retentionDays }) {
         if (e.t === 'delta') {
           partial += e.text;
           setBusy('Answering…');
-        } else if (e.t === 'discard') partial = '';
+        } else if (e.t === 'message') {
+          if (e.hasTools) return;
+          partial = e.content;
+        }
+        else if (e.t === 'discard') partial = '';
         else if (e.t === 'tool') {
           if (partial) turn.push({ kind: 'assistant', payload: { text: partial } });
           partial = '';
           turn.push({ kind: 'tool_call', payload: { name: e.name, callId: e.id } });
           setBusy('Running ' + e.name + '…');
         } else if (e.t === 'result') {
-          turn.push({ kind: 'tool_result', payload: { callId: e.id, result: e.result, isError: e.isError } });
+          turn.push({ kind: 'tool_result', payload: { callId: e.id, input: e.input, result: e.result, isError: e.isError } });
           setBusy('Thinking…');
         } else if (e.t === 'end') {
+          setContext(e.context ?? null);
+          if (e.outcome === 'done' && partial && e.messageId) {
+            setCards([...completed, { kind: 'assistant', text: partial, messageId: e.messageId }]);
+          }
           if (e.outcome !== 'done') setError(limits[e.code] || 'The answer could not be completed.');
           return;
         } else {
@@ -173,11 +209,31 @@ export default function Chat({ compact, retentionDays }) {
     </div>
     <div ref={log} className="chat-log" role="log" aria-label="Messages">
       {!cards.length && !busy && <strong>Ask a question about your data</strong>}
-      {cards.map((card, i) => <Card key={i} card={card} />)}
+      {!cards.length && !busy && !draft && menu.suggestions?.map(group =>
+        <section className="chat-suggestions" key={group.view}>
+          <strong className="small muted">{group.view}</strong>
+          {group.questions.map((question, i) => <Button key={i} variant="link"
+            onClick={() => setDraft(question)}>{question}</Button>)}
+        </section>)}
+      {cards.map((card, i) => <Card key={id + "-" + i} card={card} threadId={id} />)}
     </div>
     <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>
+    <ContextMeter context={context} />
     <form onSubmit={send}>
+      {dashboard && <div className="small">
+        <label><input type="checkbox" checked={shareDashboard} disabled={!!busy}
+          onChange={e => setShareDashboard(e.target.checked)} /> Share titles and current controls with Anthropic</label>
+        <details>
+          <summary>{dashboard.title} · {dashboard.tiles.length} tiles · {dashboard.controls.length} controls</summary>
+          <div>{dashboard.tiles.join(' · ')}</div>
+          {dashboard.controls.map(({ label, value }, index) => <div key={index}>{label} · {value}</div>)}
+          <small>Up to 40 tiles and 20 controls. Long labels and values are shortened.</small>
+        </details>
+      </div>}
+      <ChatSkills skills={slash && !slash.selected && slash.matches.length ? slash.matches : menu.skills}
+        selected={slash?.selected} disabled={!!busy}
+        onChange={name => setDraft((name ? '/' + name + ' ' : '') + (slash ? slash.rest : draft))} />
       <textarea aria-label="Question" placeholder="Ask about your data…" rows={3} maxLength={16384}
         value={draft} disabled={!!busy} onChange={e => setDraft(e.target.value)} />
       <div className="chat-actions">

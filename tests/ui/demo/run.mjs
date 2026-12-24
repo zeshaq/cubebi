@@ -1,4 +1,4 @@
-import { chatFixture, chatJourney } from './chat.mjs';
+import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -322,6 +322,7 @@ try {
     api.set('/api/folders', []);
     api.set('/api/reports', reports);
     await chatJourney(page, api);
+    await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
   }
   assert.deepEqual(page.problems, []);

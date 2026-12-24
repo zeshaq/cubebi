@@ -2,11 +2,11 @@
 
 The files in `agents/` provide guidance. Cube policies and platform permissions still decide which data each person can access.
 
-The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Query certification and slash commands remain open.
+The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Chat lists applicable workflows in the Skill menu. Query certification remains open.
 
 ## Settings
 
-In `agents/config.yml`, list suggested views and up to four questions per view. Both settings are optional.
+In `agents/config.yml`, list suggested views and up to four questions per view. Both settings are optional. Suggestions are limited to views visible to the current user. If configured, `accessible_views` narrows that list further. Selecting a question fills the composer without making a model call.
 
 ```yaml
 accessible_views: [sales]
@@ -37,6 +37,10 @@ Request the percentage measure at the target grain. Do not average group percent
 ```
 
 Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. All entries must match. A groups list matches any listed group. Country values match exactly. Chat includes matching always rules immediately. For agent_requested rules it lists descriptions and loads the text only when the model requests a matching name through read_guidance. Keep secrets out of guidance. Conditions select prompt text and grant no data access.
+
+## Slash workflows
+
+A skill named `compare-periods` is available as `/compare-periods` when its conditions match the session. The platform checks the selected name and the agent checks it again before each call. The agent adds the matching file body to its instructions for that question. Keep secrets out of skill files. Changing a skill never grants data access.
 
 ## Check a change
 

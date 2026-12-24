@@ -1,6 +1,10 @@
 import type { Express, Response } from 'express';
 import type pg from 'pg';
 import { actorOf } from '../audit.js';
+import { readChatHistory } from '../chatHistory.js';
+import { saveFeedback } from '../chatFeedback.js';
+import { parseChatDashboard } from '../chatDashboard.js';
+import { chatMenu } from '../chatMenu.js';
 import { ChatQueue } from '../chatQueue.js';
 import { clearThreads } from '../chatRetention.js';
 import { chatIdentity, runChat } from '../chatRun.js';
@@ -22,6 +26,7 @@ interface ThreadDetail extends Thread {
   kind: string | null;
   payload: unknown;
   sent: Date | null;
+  feedback: { vote: string; reason: string } | null;
 }
 
 const pageSize = 50;
@@ -41,10 +46,10 @@ function required<T>(row: T | null | undefined): T {
   if (!row) throw new HttpError(404, 'Thread not found');
   return row;
 }
-function field(value: unknown, key: string, max: number) {
+function field(value: unknown, key: string, max: number, extras: string[] = []) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Expected a JSON object');
   const body = value as Body;
-  onlyKeys(body, [key]);
+  onlyKeys(body, [key, ...extras]);
   const text = requireLabel(body, key, max);
 
   if (/[\uD800-\uDFFF]/u.test(text)) throw new HttpError(400, 'Invalid text');
@@ -70,6 +75,14 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       retentionDays: config.chatRetentionDays ?? null,
     });
   });
+  app.get(
+    PATHS.chatMenu,
+    wrap(async (req, res) => {
+      owner(res);
+      onlyKeys(req.query, []);
+      res.json(await chatMenu(res, config));
+    }),
+  );
   app.delete(
     PATHS.threads,
     wrap(async (req, res) => {
@@ -84,15 +97,19 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
   app.post(
     PATHS.threadRun,
     wrap(async (req, res) => {
-      await runChat(
-        queue,
-        pool,
-        config,
-        res,
-        owner(res),
-        id(req.params.id).toLowerCase(),
-        field(req.body, 'text', 16384),
-      );
+      const sub = owner(res);
+      const threadId = id(req.params.id).toLowerCase();
+      const text = field(req.body, 'text', 16384, ['dashboard', 'skill']);
+      const { skill, dashboard } = req.body as Body;
+      const context = parseChatDashboard(dashboard);
+      if (
+        skill !== undefined &&
+        (typeof skill !== 'string' ||
+          !/^[a-z0-9-]+$/.test(skill) ||
+          !(await chatMenu(res, config, true)).skills.some((s) => s.name === skill))
+      )
+        throw new HttpError(400, 'Unknown workflow');
+      await runChat(queue, pool, config, res, sub, threadId, text, skill, context);
     }),
   );
   app.get(
@@ -151,8 +168,10 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       onlyKeys(req.query, ['after']);
       const { rows } = await pool.query<ThreadDetail>(
         `SELECT t.id,t.title,t.created_at,t.updated_at,
-     m.id::text AS message_id,m.kind,m.payload,m.created_at AS sent
+     m.id::text AS message_id,m.kind,m.payload,m.created_at AS sent,
+     CASE WHEN f.message_id IS NOT NULL THEN json_build_object('vote',f.vote,'reason',f.reason) END AS feedback
      FROM chat_threads t LEFT JOIN chat_messages m ON m.thread_id=t.id AND m.id>$3
+     LEFT JOIN chat_feedback f ON f.message_id=m.id
      WHERE t.owner_sub=$1 AND t.id=$2 AND (t.access_context IS NULL OR t.access_context=$5::jsonb) ORDER BY m.id LIMIT $4`,
         [sub, id(req.params.id), cursor(req.query.after), pageSize + 1, JSON.stringify(chatIdentity(res))],
       );
@@ -160,12 +179,37 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       const messages = rows
         .slice(0, pageSize)
         .filter((r) => r.message_id !== null)
-        .map((r) => ({ id: r.message_id, kind: r.kind, payload: r.payload, created_at: r.sent }));
+        .map((r) => ({
+          id: r.message_id,
+          kind: r.kind,
+          payload: r.payload,
+          created_at: r.sent,
+          ...(r.feedback && { feedback: r.feedback }),
+        }));
       res.json({
+        context:
+          rows.length > pageSize
+            ? undefined
+            : (await readChatHistory(pool, threadId, sub, JSON.stringify(chatIdentity(res)))).meter(),
         thread: { id: threadId, title, created_at, updated_at },
         messages,
         next: rows.length > pageSize ? messages.at(-1)?.id : null,
       });
+    }),
+  );
+  app.put(
+    PATHS.chatFeedback,
+    wrap(async (req, res) => {
+      const sub = owner(res);
+      await saveFeedback(
+        pool,
+        sub,
+        id(req.params.id),
+        cursor(req.params.messageId),
+        JSON.stringify(chatIdentity(res)),
+        req.body,
+      );
+      res.status(204).end();
     }),
   );
   app.post(

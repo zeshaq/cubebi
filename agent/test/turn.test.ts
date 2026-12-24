@@ -116,3 +116,54 @@ test('a refused provider response still emits usage and discards provisional tex
   await assert.rejects(handler(body,AbortSignal.timeout(3000),e=>events.push(e.t)));
   assert.deepEqual(events,['delta','usage','discard']);
 });
+
+test('an explicitly selected workflow must be visible on each turn', async () => {
+  const prompts:string[]=[];
+  const handler=createTurn(clientFor('fixture',async (_url,init)=>{
+    prompts.push(String(init?.body));
+    return stream([]);
+  }),{...config,skills:[{name:'compare',header:{conditions:[{group:'group-a'}]},body:'Confirm the fiscal year first.'}]});
+  const events:string[]=[];
+  const signal=AbortSignal.timeout(3000);
+  for(const turn of [{...body,skill:'other'},{...body,groups:[],skill:'compare'}]){
+    await handler(turn,signal,e=>events.push(e.t));
+  }
+  assert.deepEqual(events,['error','error']);
+  assert.equal(prompts.length,0);
+  await handler({...body,skill:'compare'},signal,()=>{});
+  await handler(body,signal,()=>{});
+  assert.match(prompts[0]!,/Confirm the fiscal year first/);
+  assert.doesNotMatch(prompts[1]!,/Confirm the fiscal year first/);
+});
+
+test('agent menu requires authentication and accepts no client-supplied workflow text', {timeout:6000}, async t => {
+  let release!:()=>void, ready!:()=>void, active=0;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{ready=resolve;});
+  const server = createServer('fixture',async()=>'',undefined, async identity=>{
+    if(!identity.skillsOnly){
+      if(++active===4)ready();
+      await gate;
+    }
+    return {skills:[], suggestions:[], selected:identity.skillsOnly};
+  });
+  server.listen(0,'127.0.0.1');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  await once(server,'listening');
+  const addr=server.address();
+  assert.ok(addr && typeof addr==='object');
+  const post=(payload:unknown,authorization='Bearer fixture')=>fetch('http://127.0.0.1:'+addr.port+'/menu',{
+    method:'POST',headers:{authorization,'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000),
+  });
+  const request={cubeToken:'fixture',role:'viewer',groups:[],country:null,skillsOnly:true};
+  assert.equal((await post(request,'Bearer invalid')).status,401);
+  assert.equal((await post({...request,skill:'injected'})).status,400);
+  assert.equal((await post({...request,groups:'bad'})).status,400);
+  const pending=Array.from({length:4},()=>post({...request,skillsOnly:false}));
+  try {
+    await started;
+    assert.equal((await post(request)).status,429);
+  } finally {release();}
+  assert.ok((await Promise.all(pending)).every(response=>response.ok));
+  assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
+});

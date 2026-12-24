@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Chat can use dashboard titles and current controls with permission. Add slash workflows, suggested questions, answer feedback and a history meter. Query results support SQL inspection, Explore, private reports and dashboard drafts.
+
 - Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The optional AI overlay now enables streaming chat for signed-in users and can send query rows to Anthropic. Review data sharing before enabling it.
 - Add a dashboard chat panel, conditional guidance, spending limits, administrator usage summaries, chat retention and bulk deletion.
 

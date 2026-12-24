@@ -56,6 +56,7 @@ import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
 import Chat from './Chat.jsx';
+import { chatDashboard } from '../components/chatDashboard.js';
 import SidePanel from '../ui/SidePanel.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import Toast from '../ui/Toast.jsx';
@@ -968,7 +969,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
     );
   };
 
-  const canChat = chat && !paper && !presenting && !isEditing && !panelOpen && !shareOpen && !history && !drill;
+  const canChat = chat && !accessLost && !address.loading && !paper && !presenting && !isEditing && !panelOpen && !shareOpen && !history && !drill;
   const showChat = Boolean(canChat && chatOpen);
   return (
     <div aria-busy={transition} inert={transition} className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || history || drill || showChat ? ' with-panel' : ''}`}>
@@ -1018,7 +1019,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         }] : []}
       />
       <SidePanel open={showChat} title="Chat" onClose={() => setChatOpen(false)}>
-        {showChat && <Chat compact retentionDays={chat.retentionDays} />}
+        {showChat && <Chat compact retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)} />}
       </SidePanel>
       {draftError && <p role="alert" className="draft-notice">{draftError}</p>}
       {!isEditing && writes && (d.unpublished || d.published_version === 0) && (

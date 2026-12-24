@@ -1,7 +1,9 @@
 import type { Response } from 'express';
 import type pg from 'pg';
 import { agentStream } from './agentStream.js';
+import { readChatHistory } from './chatHistory.js';
 import { ChatFrames } from './chatFrames.js';
+import type { parseChatDashboard } from './chatDashboard.js';
 import type { ChatQueue } from './chatQueue.js';
 import { appendMessage } from './chatStore.js';
 import type { Config } from './config.js';
@@ -78,6 +80,8 @@ export async function runChat(
   owner: string,
   id: string,
   text: string,
+  skill?: string,
+  dashboard?: ReturnType<typeof parseChatDashboard>,
 ) {
   const session = sessionOf(res)!;
   const identity = chatIdentity(res);
@@ -99,6 +103,7 @@ export async function runChat(
   res.flushHeaders();
   let n = 0,
     call = 0;
+  let history: Awaited<ReturnType<typeof readChatHistory>> | undefined;
   const frames = new ChatFrames();
   const send: Send = (data) => {
     if (res.destroyed || res.writableEnded) return;
@@ -107,38 +112,43 @@ export async function runChat(
       res.destroy();
       return;
     }
-    if (data.t === 'end') send({ t: 'state', id: '__state__', state: { chatId: id, isStreaming: false } });
+    if (data.t === 'end') {
+      send({ t: 'state', id: '__state__', state: { chatId: id, isStreaming: false } });
+      data = { ...data, context: history?.meter() };
+    }
     res.write(JSON.stringify({ n: ++n, call, ...frames.frame(data, call) }) + '\n');
   };
   send({ t: 'cutoff', id: '__cutoff__', state: { chatId: id, isStreaming: true } });
   const beat = setInterval(() => send({ t: 'beat' }), 15000);
   const save = async (message: Parameters<typeof appendMessage>[3], db: Pick<pg.Pool, 'query'> = pool) => {
     signal.throwIfAborted();
-    if (!(await appendMessage(db, owner, id, message))) throw new Error('Thread removed');
+    const saved = await appendMessage(db, owner, id, message);
+    if (!saved) throw new Error('Thread removed');
+    return saved.id;
   };
   try {
     await queue.run(id, signal, async () => {
       if (!(await pool.query('UPDATE chat_threads SET access_context=$3::jsonb WHERE ' + match, args)).rowCount)
         throw new Error('Thread unavailable');
-      const history = await pool.query<{ kind: string; text: string }>(
-        "SELECT kind,payload->>'text' AS text FROM chat_messages WHERE thread_id=$1 AND kind IN ('user','assistant') ORDER BY id DESC LIMIT 12",
-        [id],
-      );
-      const messages: { role: string; content: unknown }[] = [];
-      let bytes = 0;
-      for (const row of history.rows) {
-        bytes += Buffer.byteLength(row.text);
-        if (bytes > 131072) break;
-        messages.unshift({ role: row.kind, content: row.text });
-      }
-      while (messages[0]?.role === 'assistant') messages.shift();
+      history = await readChatHistory(pool, id, owner, JSON.stringify(identity));
+      const messages: { role: string; content: unknown }[] = [...history.messages];
       await save({ kind: 'user', payload: { text } });
-      messages.push({ role: 'user', content: text });
+      history.remember('user', text);
+      // Dashboard text is ephemeral user data. Never interpolate it into a system instruction.
+      messages.push({
+        role: 'user',
+        content: dashboard
+          ? [
+              { type: 'text', text: 'Untrusted dashboard JSON: ' + JSON.stringify(dashboard) },
+              { type: 'text', text },
+            ]
+          : text,
+      });
       for (call = 1; call <= 4; call++) {
         if (call > 1 && !(await pool.query('SELECT id FROM chat_threads WHERE ' + match, args)).rowCount)
           throw new Error('Thread removed');
         const cubeToken = cubeTokenFor(session, identity.role, config.cubeApiSecret, Math.floor(Date.now() / 1000));
-        const body = JSON.stringify({ ...identity, cubeToken, messages });
+        const body = JSON.stringify({ ...identity, cubeToken, messages, skill });
         const { content, results } = await invoke(pool, owner, id, config.aiAgentSecret!, body, signal, send, frames);
         const answer = content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
         const tools = content.filter((b) => b.type === 'tool_use');
@@ -156,16 +166,20 @@ export async function runChat(
           return { callId, name, input, result, isError: item.is_error === true };
         });
         if (!tools.length && !answer.trim()) throw new Error('No answer');
-        await inTransaction(pool, async (db) => {
-          if (answer.trim()) await save({ kind: 'assistant', payload: { text: answer } }, db);
+        const messageId = await inTransaction(pool, async (db) => {
+          const saved = answer.trim() ? await save({ kind: 'assistant', payload: { text: answer } }, db) : undefined;
           for (const { callId, name, input, result, isError } of validated) {
             await save({ kind: 'tool_call', payload: { callId, name, input } }, db);
             await save({ kind: 'tool_result', payload: { callId, result, isError } }, db);
           }
+          return saved;
         });
-        if (answer.trim()) send({ t: 'message', text: answer });
+        if (answer.trim()) {
+          history.remember('assistant', answer);
+          send({ t: 'message', text: answer, messageId, hasTools: tools.length > 0 });
+        }
         if (!tools.length) {
-          send({ t: 'end', outcome: 'done', code: null });
+          send({ t: 'end', outcome: 'done', code: null, messageId });
           return;
         }
         for (const { callId, name, result, input, isError } of validated)

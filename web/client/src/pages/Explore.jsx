@@ -1,3 +1,4 @@
+import { takeChatDraft } from '../components/chatExplore.js';
 import { addToDraft } from '../components/workbookActions.js';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
@@ -312,19 +313,20 @@ const ResultsTable = memo(DataTable);
 const ReportChart = memo(Chart);
 
 export default function Explore({ reportId, navigate, tellUnsaved }) {
+  const [chat] = useState(() => !reportId && can(SQL_PERMISSION) && takeChatDraft(currentMe(), window.location.hash));
   const [handed] = useState(() => takeHandoff(reportId));
   const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
   // The report as last loaded or saved (including its access); null for a new report.
-  const [workspace, setWorkspace] = useState(null);
+  const [workspace, setWorkspace] = useState(chat?.sql ? { sql: chat.sql } : null);
   const [conversion, setConversion] = useState('');
   const [saved, setSaved] = useState(handed?.saved || null);
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
-  const [viewName, setViewName] = useState(handed?.viewName || null);
-  const [q, setQ] = useState(handed?.q || emptyQuery());
+  const [viewName, setViewName] = useState(handed?.viewName || (chat?.q && viewOf(chat.q)) || null);
+  const [q, setQ] = useState(handed?.q || chat?.q || emptyQuery());
   const [result, setResult] = useState(() => resultOptions(handed?.saved?.viz));
   const [options, setOptions] = useState(handed?.saved?.viz?.options);
-  const [type, setType] = useState(handed?.type || 'bar');
+  const [type, setType] = useState(handed?.type || chat?.type || 'bar');
   const [name, setName] = useState(handed?.saved?.name || '');
   const [tab, setTab] = useState(handed?.tab || (reportId ? 'chart' : 'results'));
   const [designTab, setDesignTab] = useState(handed?.designTab || 'fields');

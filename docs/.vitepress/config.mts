@@ -133,6 +133,7 @@ export default defineConfig({
           { text: 'Workbooks', link: '/guide/workbooks' },
           { text: 'Report alerts', link: '/guide/report-alerts' },
           { text: 'Chat and history', link: '/guide/chat-history' },
+          { text: 'Conversation context', link: '/guide/chat-context' },
           { text: 'AI usage', link: '/guide/ai-usage' },
           { text: 'AI check', link: '/guide/ai-check' },
           { text: 'Agent tools', link: '/guide/agent-tools' },
