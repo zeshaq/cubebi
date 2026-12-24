@@ -6,6 +6,7 @@ import Dialog from '../ui/Dialog.jsx';
 import { createBody, mayEdit } from './sharing/contentAccess.js';
 import { addToDraft } from './workbookActions.js';
 import { chatExplore, stageChatDraft } from './chatExplore.js';
+import CertifyAnswer from './CertifyAnswer.jsx';
 import ChatSql from './ChatSql.jsx';
 
 export default function ChatActions({ sql, query, chartType }) {
@@ -74,6 +75,7 @@ export default function ChatActions({ sql, query, chartType }) {
   }
   return <>
     <ChatSql sql={sql} query={query} />
+    {query && can('admin') && <CertifyAnswer query={query} />}
     {can('content.write') && draft && <>
       <div className="chat-actions">
         <Button onClick={() => { window.location.hash = stageChatDraft(currentMe(), draft); }}>Open in Explore</Button>

@@ -115,6 +115,7 @@ export async function chatActionsJourney(page, api, copies) {
   await page.fill('.chat textarea', thread.title);
   await page.click('.chat button', 'Send');
   await page.waitFor(() => !!document.querySelector('.chat-result-panel .chat-sql'), 'SQL disclosure');
+  assert.equal(await page.count('.chat-certify'), 0);
   await page.click('.chat-sql summary', 'Show SQL');
   await page.waitFor(() => document.querySelector('.chat-sql')?.innerText.includes('SELECT generated_plan'), 'current generated SQL');
   assert.equal(await page.eval(() => document.querySelector('.chat-sql pre').innerText), input.sql);
@@ -137,6 +138,27 @@ export async function chatActionsJourney(page, api, copies) {
   await page.waitFor(() => !!document.querySelector('.explore'), 'chat draft in Explore');
   assert.ok(await page.eval(() => /^#\/explore\?draft=[a-f0-9-]+$/.test(location.hash)));
   assert.equal(copies.length, before);
+  api.set('/api/me', { ...me, role: 'admin', permissions: [...me.permissions, 'cube.semantic-sql', 'cube.sql', 'content.write', 'admin'] });
+  api.set('/cubejs-api/v1/dry-run', { normalizedQueries: [query] });
+  await page.goto('#/chat');
+  await page.fill('.chat textarea', thread.title);
+  await page.click('.chat button', 'Send');
+  await page.waitFor(() => document.querySelector('.chat-certify'), 'administrator certification');
+  await page.click('.chat-certify button', 'Certify this answer');
+  await page.fill('dialog[open] input[placeholder="sales-by-region"]', 'revenue-per-category');
+  await page.fill('dialog[open] input[maxlength="500"]', 'Revenue per category?');
+  await page.eval(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return click.call(this);
+      document.body.dataset.candidate = this.download;
+      HTMLAnchorElement.prototype.click = click;
+    };
+  });
+  await page.click('dialog[open] button', 'Check and download');
+  await page.waitFor(() => document.body.dataset.candidate === 'revenue-per-category.md', 'checked example downloaded');
+  assert.equal(copies.length, before);
+  api.delete('/cubejs-api/v1/dry-run');
   api.set('/api/me', me);
   api.set('/api/dashboards', dashboards);
   api.set('/api/chat/status', { enabled: false });

@@ -3,6 +3,7 @@ import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } fro
 import type { Config } from './config.js';
 import { requestModel, type Usage } from './model.js';
 import { guidanceTool, readRule, selectRules, systemRules, withGuidance } from './rules.js';
+import { groundedMessages } from './examples.js';
 import { visibleSkills } from './skills.js';
 import { runToolResult, toolsFor } from './tools.js';
 import { toolResult } from './untrusted.js';
@@ -69,13 +70,18 @@ export function createTurn(client: Anthropic, config: Config): Handler {
     const tools = [...toolsFor(role), ...(selection.requested.length ? [guidanceTool] : [])];
     const context = { role, cubeToken, cubeUrl: 'http://cube:4000' };
     let stop: string | undefined;
+    const grounded = await groundedMessages(messages, config, turn, signal);
     const prompt = {
       tools,
       system: instructions + '\n' + systemRules(selection) + (skill ? '\nSelected workflow:\n' + skill.body : ''),
-      messages: withGuidance(messages, selection.requested),
+      messages: withGuidance(grounded, selection.requested),
     };
     // Stay within the extra prompt bytes reserved by the platform's spend cap.
-    if (Buffer.byteLength(JSON.stringify(prompt)) - Buffer.byteLength(JSON.stringify(messages)) > 63 * 1024) {
+    const budget = Buffer.byteLength(JSON.stringify(messages)) + 63 * 1024;
+    if (grounded !== messages && Buffer.byteLength(JSON.stringify(prompt)) > budget) {
+      prompt.messages = withGuidance(messages, selection.requested);
+    }
+    if (Buffer.byteLength(JSON.stringify(prompt)) > budget) {
       return send({ t:'error', code:'guidance_too_large' });
     }
     const content = await requestModel(client, 'chat', prompt, signal, usage => {

@@ -614,8 +614,9 @@ echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 wi
 # tests retain the deliberate concurrent/racing cases.
 rc=0
 if selected '*.test.mjs'; then
+  certified="$(realpath -e -- "$(dirname "$0")/../agents/certified_queries")" || refuse 'Missing certified query directory'
   docker run --rm --name "$CONTAINER" --network host --read-only --user node \
-    -v "$tests_dir:/tests/api:ro" -w /tests \
+    -v "$tests_dir:/tests/api:ro" -v "$certified:/agents/certified_queries:ro" -w /tests \
     -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
     -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
     -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \

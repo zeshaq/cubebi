@@ -167,3 +167,32 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   assert.ok((await Promise.all(pending)).every(response=>response.ok));
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
 });
+
+test('certified examples go to the model as transient data only for visible members',async t=>{
+  const visible={public:true,isVisible:true};
+  const queries=[{name:'reviewed-example',header:{user_request:'Revenue by city?'},body:
+    '```json\n{"measures":["sales.revenue"],"dimensions":["sales.city"]}\n```'}];
+  let expose=true;
+  t.mock.method(globalThis,'fetch',async (url:URL, init:RequestInit)=>{
+    assert.equal(String(url),'http://cube:4000/cubejs-api/v1/meta');
+    assert.equal(new Headers(init.headers).get('authorization'),body.cubeToken);
+    return Response.json({cubes:[{...visible,type:'view',name:'sales',measures:[{...visible,name:'sales.revenue'}],
+      dimensions:expose?[{...visible,name:'sales.city'}]:[]}]});
+  });
+  const prompts:{system:unknown;messages:unknown}[]=[];
+  const client=clientFor('fixture',async (_,init)=>{
+    prompts.push(JSON.parse(String(init?.body)));
+    return stream([]);
+  });
+  const handler=createTurn(client,{...config,certified_queries:queries});
+  const events:unknown[]=[];
+  for (const enabled of [true,false]){
+    expose=enabled;
+    await handler({...body,role:'developer',messages:[{role:'user',content:'Revenue by city?'}]},
+      AbortSignal.timeout(3000),event=>events.push(event));
+  }
+  assert.match(JSON.stringify(prompts[0]?.messages),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(prompts[0]?.system),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(prompts[1]),/reviewed-example/);
+  assert.doesNotMatch(JSON.stringify(events),/reviewed-example/);
+});
