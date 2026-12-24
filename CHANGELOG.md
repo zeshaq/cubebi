@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Document [known limitations](docs/guide/limitations.md) and their follow-ups. Preview evaluation costs and rehearse grading with offline fixtures. Route the optional development agent through a restricted HTTPS relay. Base services still have outbound access.
+
 - Preview suggested dashboard changes, summarize a dashboard and investigate tile changes in Chat. Administrators can export certified query candidates and configure how many rows each result shares with AI.
 
 - Chat can use dashboard titles and current controls with permission. Add slash workflows, suggested questions, answer feedback and a history meter. Query results support SQL inspection, Explore, private reports and dashboard drafts.
@@ -67,6 +69,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 Initial release notes for the `phase-0` tag: a working single-user BI tool on Cube Core (Phase 0, M0 Foundations, complete 2026-12-02).
 
 ### Added
+
+- Document [known limitations](docs/guide/limitations.md) and their follow-ups. Preview evaluation costs and rehearse grading with offline fixtures. Route the optional development agent through a restricted HTTPS relay. Base services still have outbound access.
 
 - Compose stack: Postgres (warehouse + `bi_app`), Cube, Cube Store and web app, isolated under the `cubebi-` prefix on `10.246.10.0/24` (0.1.1–0.1.4).
 - Sample retail warehouse seeded reproducibly from an anchor date (0.1.3, 0.7.6).

@@ -11271,3 +11271,11 @@ Built on [PR 120](https://github.com/zeshaq/cubebi/pull/120). Added optional das
 ## 2026-12-24 — Dashboard analysis and certified examples
 
 Building on [chat actions](https://github.com/zeshaq/cubebi/pull/121), added temporary dashboard proposals, analysis prompts, scoped examples, certification downloads and AI row controls. Verified 52 reference questions on a seeded copy with 67 distinct loads. Provider cache hits and model quality still need live verification.
+
+## 2026-12-25 · Evaluation rehearsal, agent relay and known limitations
+
+Reviewed twelve drafts from the [December checkpoint](https://github.com/zeshaq/cubebi/pull/123) with eight advisory reviews. The workflow now continues from draft delivery through review, tests and integration without a separate prompt. The [limitations register](/guide/limitations) links gaps to their sources and follow-ups (1.8.9).
+
+The offline runner uses 24 fixture questions, estimates the full 52-question set, stops on insufficient simulated budget and rejects paid requests. Tests cover malformed judge output, exact refusal failures and streamed chat. Live scoring through the copy remains open under 3.6.2. No application provider calls were made.
+
+On Docker 29.3.1 an internal-only bridge broke loopback publication. The base network therefore stays unchanged. On an isolated copy the agent reached a Cube stand-in, had no default route and could tunnel to a simulated provider through the relay. A foreign CONNECT was refused. Restricting the other services while retaining host access remains open under 3.1.2.

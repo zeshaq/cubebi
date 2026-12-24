@@ -1,6 +1,9 @@
 # Optional development overlay. The base stack never receives the provider key.
 services:
+  cube:
+    networks: [cubebi-net, agent-local]
   platform:
+    networks: [cubebi-net, agent-local]
     environment:
       CUBEBI_AI_CHAT_RETENTION_DAYS: ${CUBEBI_AI_CHAT_RETENTION_DAYS:-}
       AI_ENABLED: ${AI_ENABLED:-false}
@@ -9,6 +12,7 @@ services:
       CUBEBI_AI_LIMIT_USER_DAY_USD: ${CUBEBI_AI_LIMIT_USER_DAY_USD:-2}
       CUBEBI_AI_LIMIT_MONTH_USD: ${CUBEBI_AI_LIMIT_MONTH_USD:-25}
   agent:
+    depends_on: [egress, cube]
     image: cubebi-agent:local
     build:
       context: ./agent
@@ -17,6 +21,10 @@ services:
       AI_ENABLED: ${AI_ENABLED:-false}
       CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
+      # Node 22.23 fetch uses the dedicated CONNECT relay for provider requests.
+      NODE_USE_ENV_PROXY: "1"
+      HTTPS_PROXY: http://egress:8080
+      NO_PROXY: cube
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - type: bind
@@ -25,10 +33,39 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks: [cubebi-net]
+    networks: [agent-local, agent-link]
     init: true
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     pids_limit: 64
+  # Only this keyless relay has a route off the internal networks.
+  egress:
+    image: cubebi-egress:local
+    build:
+      context: ./egress
+      provenance: disabled=true
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 32
+    networks: [agent-link, uplink]
+networks:
+  agent-local:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CUBEBI_AGENT_LOCAL_SUBNET:-10.246.30.0/28}
+  agent-link:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${CUBEBI_AGENT_LINK_SUBNET:-10.246.30.16/28}
+  uplink:
+    ipam:
+      config:
+        - subnet: ${CUBEBI_UPLINK_SUBNET:-10.246.30.32/28}

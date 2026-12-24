@@ -318,8 +318,7 @@ they are named here by number. The other items are the invariants the decision r
 
 These are gaps in the controls above that a decision record, a roadmap task or the configuration reference already
 records, each with the task that would close it, or "no roadmap task". The list is not complete: other recorded
-limitations (about `.env` and backups, restores and roll-backs, and narrower cases) are left to the known-limitations
-page of task 1.8.9, which is the full list.
+limitations (about `.env` and backups, restores and roll-backs, and narrower cases) appear in [Known limitations](/guide/limitations).
 Further hardening (a threat model, container hardening, dependency scanning, secret rotation and an independent
 review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
 

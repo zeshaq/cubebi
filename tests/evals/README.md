@@ -7,6 +7,10 @@ Everything here is offline: no model, no stack, no key, no package. `tests/web/e
 node --test tests/web/evals.test.mjs
 ```
 
+Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview prices all questions using assumed token counts and up to twelve answering calls plus one judge call per repetition. It is an estimate, not a spending ceiling. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
+
+Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 5` to try a simulated budget stop. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
+
 The separate integration check verified 52 questions with 67 distinct loads on the seeded sample copy. This validates expected results and refusals. It does not measure model quality. From the matching checkout with a seeded slot 0 rehearsal running, use
 
 ```sh
