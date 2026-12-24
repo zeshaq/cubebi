@@ -68,6 +68,8 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'report.move': { actor: ACTOR, action: 'report.move', objectId: 7, detail: MOVED },
   'report.grant': { actor: ACTOR, action: 'report.grant', objectId: 7, detail: GRANTED },
+  'alert.create': { actor: ACTOR, action: 'alert.create', objectId: 7, detail: { alert_id: 8 } },
+  'alert.delete': { actor: ACTOR, action: 'alert.delete', objectId: 7, detail: { alert_id: 8 } },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
   'folder.update': { actor: ACTOR, action: 'folder.update', objectId: 5 },
   'folder.delete': { actor: ACTOR, action: 'folder.delete', objectId: 5 },
@@ -128,12 +130,12 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0014 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0020 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0014_download_audit.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0020_report_alerts.sql', import.meta.url), 'utf8');
     const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
     const objects =
@@ -145,6 +147,7 @@ describe('the lists', () => {
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
       [...AUDIT_ACTIONS].filter(
         (a) =>
+          !a.startsWith('alert.') &&
           !a.startsWith('dashboard.preset.') &&
           !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
       ),
@@ -156,6 +159,7 @@ describe('the lists', () => {
     const old = AUDIT_ACTIONS.filter(
       (a) =>
         !/\.(move|grant)$/.test(a) &&
+        !a.startsWith('alert.') &&
         !a.startsWith('dashboard.preset.') &&
         !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
     );
@@ -228,6 +232,8 @@ describe('auditRecord: every action and its detail keys', () => {
       'report.delete': 'ok report cascaded_items',
       'report.move': 'ok report from_folder_id,to_folder_id',
       'report.grant': 'ok report principal_type,principal,level,previous_level',
+      'alert.create': 'ok report alert_id',
+      'alert.delete': 'ok report alert_id',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',
       'folder.delete': 'ok folder ',

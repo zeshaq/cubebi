@@ -14,6 +14,7 @@ import type pg from 'pg';
 import { auditLog, refusalRecorder, type AuditLog } from './audit.js';
 import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
+import { contentApproval } from './contentApproval.js';
 import { cookieNames } from './cookies.js';
 import { registerCubeProxy } from './cubeProxy.js';
 import { PATHS, requirePermission, ROUTE_TABLE } from './permissions.js';
@@ -38,6 +39,7 @@ import { registerPerformance } from './routes/performance.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerDownloads, checkRender } from './routes/downloads.js';
 import { registerReports } from './routes/reports.js';
+import { registerAlerts } from './routes/alerts.js';
 import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
@@ -82,7 +84,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
 
   // Default deny before the body parser: an unauthenticated malformed or oversized body is still 401. Logout is the
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
-  app.use(requireSession(checker, cookies));
+  const approval = contentApproval(checker, () => clock.now());
+  app.use(approval.authenticate(requireSession(checker, cookies)));
   app.use(defaultDeny);
   app.use(checkRender);
   // These answers name people. Cover failures before the route, including parser errors.
@@ -104,7 +107,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   );
   const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
   app.use((req, res, next) => {
-    if (req.method === 'POST' && req.path === '/internal/query-log') {
+    if (approval.isCli(req) || (req.method === 'POST' && req.path === '/internal/query-log')) {
       next();
       return;
     }
@@ -133,6 +136,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     onRefused,
     (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config),
     config.timeZones,
+    approval.matches,
   );
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
@@ -146,12 +150,14 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
   // permission that depends on the kind of query, so they are given the same refusal hook.
+  app.post(PATHS.contentApprove, approval.issue);
   registerJobs(app, pool);
   registerInbox(app, pool);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
+  registerAlerts(app, pool, onRefused);
   registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(

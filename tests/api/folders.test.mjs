@@ -235,3 +235,26 @@ test('filing a report while the folder is deleted: the folder stays with it, or 
     assert.equal((await api('PUT', `/api/reports/${report.id}`, { folder_id: null })).status, 200);
   }
 });
+
+test('a workbook holds only reports, orders current membership and refuses stale changes', async t => {
+  const o = objects(t);
+  const parent = await o.folder();
+  const book = await o.folder({ workbook: true, parent_id: parent.id });
+  assert.equal(book.workbook, true);
+  const nested = await api('POST', '/api/folders', { name: uniqueName('nested'), parent_id: book.id });
+  o.adoptFolder(nested);
+  assert.equal(nested.status, 409);
+  const board = await o.dashboard();
+  assert.equal((await api('PUT', '/api/dashboards/' + board.id, { folder_id: book.id })).status, 409);
+  const ids = [(await o.report()).id, (await o.report()).id];
+  for (const id of ids) assert.equal((await api('PUT', '/api/reports/' + id, { folder_id: book.id })).status, 200);
+  assert.equal((await remove(book.id)).status, 409);
+  assert.equal((await change(book.id, { tabs: [ids[0], ids[0]] })).status, 400);
+  assert.equal((await change(book.id, { tabs: [ids[1], ids[0]] })).status, 200);
+  assert.deepEqual((await stored(book.id)).row.tabs, [ids[1], ids[0]]);
+  assert.equal((await api('PUT', '/api/reports/' + ids[1], { folder_id: null })).status, 200);
+  assert.equal((await change(book.id, { tabs: ids })).status, 409);
+  const { row } = await stored(book.id);
+  assert.deepEqual(row.tabs, [ids[0]]);
+  assert.ok(!('workbook_tabs' in row));
+});

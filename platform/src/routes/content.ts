@@ -154,6 +154,7 @@ export function registerContent(
   onRefused: RefusalHook,
   validate: LayoutCheck,
   timeZones: readonly string[],
+  matches: (request: express.Request, bytes: Buffer) => boolean,
 ) {
   app.get(
     PATHS.dashboardExport,
@@ -172,6 +173,7 @@ export function registerContent(
       if (req.query.mode !== 'copy' || Object.keys(req.query).length !== 1)
         throw new HttpError(400, 'Specify mode=copy only');
       if (!Buffer.isBuffer(req.body)) throw new HttpError(415, 'Expected a JSON dashboard file');
+      if (!matches(req, req.body)) throw new HttpError(401, 'File differs from approved import');
       const file = parseContent(req.body);
       if (!maySeeSql(who) && file.reports.some((r) => r.queryKind === 'sql')) throw new RoleRefused();
       const doc = acceptDashboard(file.dashboard.document, { timeZones });

@@ -11216,3 +11216,9 @@ Isolated PostgreSQL checks covered migrations through 0017, retries, recovery, r
 Built on [PR 113](https://github.com/zeshaq/cubebi/pull/113). [Query history](/guide/query-history) and [Performance](/guide/query-performance) share a permission and preserve large query IDs. [Cube events](/decisions/0074-query-metrics) supplied wait and cache data in isolated REST and SQL tests. Missing signals stay unknown. The [Jobs page](/guide/jobs) lists runs and schedules. Failed top-level runs notify the owner once. Production job handlers remain pending.
 
 The previous stack and restore checks expected only three folder references. The inbox introduced a fourth. Verified its delete action against PostgreSQL and updated the restore fixtures for migrations 0018 and 0019. Tested the new screens in isolated Chromium using fixtures and checked the real database with synthetic sessions.
+
+## 2026-12-24 — Workbooks, catalogue, alerts and CLI imports
+
+Built on [c0cbd4c](https://github.com/zeshaq/cubebi/commit/c0cbd4c). [Workbooks](/guide/workbooks) use the existing folder identity, grants, audit actions and move lock. Migration 0021 adds a tab order. Two competing moves into the last slot produced one success and one conflict. Deletion requires an empty workbook. This keeps the report ownership and inheritance rules in the 2.8 plan while avoiding a second grant implementation and bulk deletion.
+
+Migration 0020 stores [personal alert conditions](/guide/report-alerts). A revoked report no longer uses the owner's quota. Saved rules do not trigger checks yet. [Data model](/guide/semantic-model) can still show members when usage lookup fails. The [CLI](/reference/dashboard-format#portable-files) can create private copies after one browser approval. Tested with synthetic sessions, isolated PostgreSQL and a compiled CLI. Closing its input now returns an error. In-place updates remain open.

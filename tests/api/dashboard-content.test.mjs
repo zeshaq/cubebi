@@ -1,7 +1,8 @@
 // Dashboard content files (task 2.9.1, F1 and F4): export a published dashboard, apply it as a copy, and refuse a bad file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, objects, QUERY, useSession } from './lib.mjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { BASE, api, objects, QUERY, useSession } from './lib.mjs';
 
 useSession();
 
@@ -105,4 +106,27 @@ test('apply as a copy refuses invalid file content with 400 and creates nothing'
     assert.equal(typeof res.body.error, 'string');
     assert.ok(res.body.error.length > 0);
   }
+});
+
+test('a browser approval allows one cookie-free private copy through the proxy', async (t) => {
+  const o = objects(t);
+  const d = await o.dashboard({ everyone: null });
+  const file = (await api('GET', '/api/dashboards/' + d.id + '/export')).body;
+  const body = JSON.stringify(file);
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const verifier = randomBytes(32).toString('hex');
+  const digest = hash(body);
+  const approval = await api('POST', '/api/content/approve', { challenge: hash(verifier + ':' + digest) });
+  assert.equal(approval.status, 200);
+  assert.equal(approval.headers.get('cache-control'), 'no-store');
+  const authorization = 'Content ' + approval.body.code + '.' + verifier + '.' + digest;
+  const submit = () => fetch(BASE + '/api/content/apply?mode=copy', {
+    method: 'POST', redirect: 'error', headers: { ...FILE_TYPE, authorization }, body,
+  });
+  const first = await submit();
+  const copy = await first.json();
+  o.adoptDashboard({ status: first.status, body: copy });
+  assert.equal(first.status, 201);
+  assert.notEqual(copy.id, d.id);
+  assert.equal((await submit()).status, 401);
 });

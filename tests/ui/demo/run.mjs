@@ -9,6 +9,7 @@ import { checkContrast } from './contrast.mjs';
 import { Browser } from '../driver.mjs';
 import { cubes, dashboard, result } from './fixture.mjs';
 
+let alerts = [];
 const loads = [];
 const read = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
@@ -31,6 +32,20 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if(path.startsWith('/api/reports/7/alerts')){
+    if(req.method==='DELETE'){alerts=[];return res.writeHead(204).end()}
+    if(req.method==='POST'){
+      let data='';
+      req.on('data',d=>data+=d);
+      return req.on('end',()=>{
+        const item={id:15,...JSON.parse(data)};
+        alerts.push(item);
+        res.writeHead(201,{'content-type':'application/json'}).end(JSON.stringify(item));
+      });
+    }
+    return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({items:alerts,measures:['sales.revenue'],reason:null,viewAs:false}));
+  }
+
   if (path === '/api/inbox/read' && req.method === 'POST') {
     let data = '';
     req.on('data', chunk => { data += chunk; });
@@ -43,6 +58,7 @@ const server = createServer((req, res) => {
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (api.has(path) || path === '/cubejs-api/v1/load') {
     let body = api.get(path);
+    if (path === '/api/reports' && url.searchParams.get('usage') === '1') body = body.map(r => ({ ...r, dashboards: [{ id: 1, name: dashboard.name }] }));
     if (path === '/api/query-log') queryId = url.searchParams.get('id');
     if (path === '/api/query-performance') {
       const hours = Number(url.searchParams.get('hours'));
@@ -106,6 +122,17 @@ try {
       await checkContrast(page, title);
       assert.ok((await page.tabOrder()).length > 0);
     }
+    await page.click('details summary','Alerts');
+    await page.waitFor(()=>document.querySelector('form[aria-label="New alert"]'),'condition');
+    await checkContrast(page,'Alert editor');
+    assert.ok(await page.eval(()=>document.body.scrollWidth<=window.innerWidth));
+    await page.fill('form input[type=number]', '120');
+    await page.click('form button[type=submit]');
+    await page.waitFor(()=>document.body.innerText.includes('Above 120'),'condition saved');
+    assert.deepEqual(alerts, [{id:15,measure:'sales.revenue',rule:{kind:'level',is:'above',line:120}}]);
+    await page.click('details button','Remove alert 15 for sales.revenue');
+    await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
+    assert.deepEqual(alerts,[]);
     const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
     api.get('/api/inbox').items = [
       { ...shared, object: { kind: 'dashboard', name: dashboard.name, id: 1 } },
@@ -134,6 +161,18 @@ try {
     assert.equal(await page.count('.performance-page'), 0);
     me.permissions.push('query-log.read');
     me.role = 'developer';
+    me.permissions.push('cube.sql');
+    await page.goto('#/model');
+    await page.waitFor(() => document.querySelector('.model-view summary'), 'catalogue uses');
+    await checkContrast(page,"Full data model");
+    await page.fill('.model-filters input[type=search]', 'sales.revenue');
+    await page.waitFor(() => document.querySelectorAll('.model-view tbody tr').length === 1, 'member search');
+    await page.click('.model-view summary');
+    assert.ok(await page.count('.model-view details[open] a[href="#/dashboards/1"]'));
+    assert.ok(await page.count('.model-view details[open] a[href^="#/reports/"]'));
+    await checkContrast(page, 'Data model');
+    await page.noOverflow();
+    me.permissions.pop();
     await page.goto('#/performance');
     await page.waitFor(() => document.querySelector('.trend-bars'), 'performance');
     await checkContrast(page, 'Performance');
@@ -154,6 +193,24 @@ try {
     await checkContrast(page, 'Jobs');
     me.permissions.splice(-2);
     me.role = 'viewer';
+    const reports = api.get('/api/reports');
+    const pair = reports.slice(0, 2);
+    api.set('/api/folders', [{ id: 99, name: 'Sales workbook', children: [], parent_id: null,
+      workbook: true, tabs: pair.map(r => r.id), access: 'view' }]);
+    api.set('/api/reports', pair.map(r => ({ ...r, folder_id: 99 })));
+    await page.goto('#/home/99');
+    await page.waitFor(() => document.querySelector('.workbook h2'), 'first workbook report');
+    assert.equal(await page.text('.workbook h2'), pair[0].name);
+    await page.focus('.workbook-tabs button');
+    await page.press('ArrowRight');
+    await page.waitFor(() => document.querySelector('.workbook-tabs button:last-child[aria-pressed=true]') &&
+      document.querySelector('.workbook h2')?.innerText === document.querySelector('.workbook-tabs button:last-child').innerText, 'keyboard tab');
+    assert.equal(await page.text('.workbook h2'), pair[1].name);
+    await page.settled();
+    await checkContrast(page, 'Workbook');
+    assert.equal(await page.count('.workbook > .row button'), 0);
+    api.set('/api/folders', []);
+    api.set('/api/reports', reports);
     console.log(theme, width, 'passed');
   }
   assert.deepEqual(page.problems, []);

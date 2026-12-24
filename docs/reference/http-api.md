@@ -22,9 +22,11 @@ There is no API key. A caller signs in through the browser and then sends the se
 only and no client calls them for data: `GET /api/auth/login` sends it to the sign-in page, and `GET /api/auth/callback` is where it
 comes back. `POST /internal/query-log` is for Cube only, inside the stack's network; the proxy never passes it on.
 
+A one-use [browser approval](#portable-dashboard-files) lets the CLI submit a private dashboard copy on behalf of that live session. It sends a file-bound proof without cookies or browser headers.
+
 ### Requests that change something
 
-Every request but `GET`, `HEAD` and `OPTIONS` needs these headers, a Cube query sent with `POST` too:
+Every cookie-authenticated request but `GET`, `HEAD` and `OPTIONS` needs these headers, a Cube query sent with `POST` too:
 
 | Header | Value |
 |---|---|
@@ -140,6 +142,10 @@ Neither sign-out needs a body.
 ```
 
 ## Reports
+
+Developers and Admins can use `GET /api/reports?usage=1` for the catalogue. It returns accessible JSON reports with their IDs, names, queries and links to published dashboards the caller can open.
+
+For [report alerts](/guide/report-alerts), use `GET /api/reports/:id/alerts` to list your conditions and eligible measures. POST to the same path with `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":120}}` to save a condition (201). Delete your own condition with `DELETE /api/reports/:id/alerts/:alertId` (204). All three require view access. View-as sessions cannot write conditions.
 
 A report is a saved query and how to show it. Its query is of one of two kinds: `json`, a Cube query, or `sql`, a text in Semantic SQL
 ([Reports](/reference/configuration#reports)).
@@ -311,9 +317,43 @@ The platform stores `date_range` and does nothing with it. The client puts it in
   An editor receives 409 if there is no published version or the content cannot be represented.
 - `POST /api/content/apply?mode=copy` accepts the file itself as `application/json` or
   `application/vnd.cubebi.dashboard+json`. Send UTF-8 without a byte order mark, up to 1,000,000 bytes
-  and 500 reports. Requires `content.write` and the usual CSRF protection. A successful transaction returns
-  201 with `{ "id": 42 }` for a new private dashboard draft. All included reports are new private copies.
-  Invalid references, extra definitions and unknown modes are refused.
+  and 500 reports. Requires `content.write`. Browser imports and approvals require the usual session and CSRF protection. A successful transaction returns 201 with `{ "id": 42 }` for a new private
+  dashboard draft. All included reports are new private copies. Invalid references, extra
+  definitions and unknown modes are refused. It never overwrites existing content.
+
+  The command-line form uses browser approval instead of a session cookie or CSRF token:
+
+  ```sh
+  node platform/dist/contentTool.js apply --copy content/sales-overview.json http://127.0.0.1:18450
+  ```
+
+  The base address must be `https`, or `http` on a loopback address. The CLI generates a random
+  verifier of 32 bytes, in hex, for the exact file bytes, and computes
+
+  ```text
+  challenge = sha256Hex(verifier + ':' + sha256Hex(bytes))
+  ```
+
+  It prints an approval address of the form `/#/apply/<challenge>`. In a signed-in browser,
+  enter the 12 characters after Compare in the terminal on the approval
+  page before approving. Only approve an import you started.
+
+  | Request | Permission | Answer |
+  |---|---|---|
+  | `POST /api/content/approve` | `content.write`, with no view-as context active | 200 with `{ "code": "…" }` |
+
+  The JSON body is `{ "challenge": "…" }`. The `code` is 32 lowercase hex characters, is
+  one-use and expires after 60 seconds. The user enters the code in the CLI, which then sends
+  the exact file bytes to `POST /api/content/apply?mode=copy` with
+
+  ```http
+  Authorization: Content <code>.<verifier>.<digest>
+  ```
+
+  The digest is `sha256Hex(bytes)`. The approval is local to one platform process and lost on restart.
+  Route both requests to that process. Sending cookies or an Origin header with this proof fails.
+  At apply time the role, session and SQL permission are rechecked.
+  The CLI needs a person at the browser and saves no credentials.
 
 Both operations require `cube.semantic-sql` when the file contains SQL reports.
 
@@ -347,6 +387,8 @@ own `POST` or `PUT` it has the ids instead:
 ```
 
 ## Folders
+
+For a [workbook](/guide/workbooks), include `"workbook": true` when creating a folder. Move reports in with their existing `folder_id` field. A workbook holds up to 50 reports and rejects child folders and dashboards. Its `tabs` array lists the report IDs in order. To reorder, PUT only `{"tabs":[3,1,2]}` to the folder path with each current report ID once. A stale membership list returns 409.
 
 Folders keep reports and dashboards in order and pass their content grants to items inside them. Each person sees only the folders they may view. The rules are in [Folders](/reference/configuration#folders) and [Content permissions](#content-permissions).
 

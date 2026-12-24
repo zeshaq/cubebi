@@ -49,6 +49,8 @@ export const OWN_BRANCH = 'A folder cannot be moved into itself or a folder insi
 export const NOT_EMPTY = 'Folder is not empty (it may hold items you cannot see)';
 
 export interface FolderRow {
+  workbook_tabs?: number[] | null;
+  tabs?: number[] | null;
   id: number;
   name: string;
   parent_id: number | null;
@@ -60,7 +62,15 @@ export type FolderNode<T extends FolderRow = FolderRow> = T & { children: Folder
 
 /** The statements (the unit tests answer them in a stand-in client; scripts/test-migrations.sh runs a move's on Postgres). */
 export const FOLDER_SQL = {
-  list: 'SELECT * FROM folders ORDER BY lower(name), name, id',
+  // Never return historical IDs. Newly moved reports follow the ordered tabs.
+  list: `SELECT f.*, CASE WHEN workbook_tabs IS NOT NULL THEN ARRAY(
+     SELECT r.id FROM reports r WHERE r.folder_id=f.id
+     ORDER BY array_position(f.workbook_tabs,r.id), r.id
+   ) END AS tabs FROM folders f ORDER BY lower(name), name, id`,
+  workbook:
+    'INSERT INTO folders (name, parent_id, owner_sub, workbook_tabs) VALUES ($1,$2,$3,ARRAY[]::int[]) RETURNING *',
+  members: 'SELECT id FROM reports WHERE folder_id=$1 ORDER BY id FOR UPDATE',
+  reorder: 'UPDATE folders SET workbook_tabs=$2, updated_at=now() WHERE id=$1 RETURNING *',
   /**
    * First in every transaction that changes a folder, or whose body names the folder of a report or dashboard. It conflicts with
    * itself, not with reads.
@@ -142,7 +152,23 @@ async function checkPlace(db: pg.PoolClient, id: number | null, parentId: number
 }
 
 const FIELDS = ['name', 'parent_id'] as const;
-const CREATE_FIELDS = [...FIELDS, 'everyone'] as const;
+const CREATE_FIELDS = [...FIELDS, 'everyone', 'workbook'] as const;
+
+// Every principal granting view on the workbook grants at least view on
+// its reports. There is no deny grant (decide in contentAccess.ts).
+function present(row: FolderRow) {
+  const { workbook_tabs, tabs, ...folder } = row;
+  return workbook_tabs == null ? folder : { ...folder, workbook: true, ...(tabs && { tabs }) };
+}
+
+async function changed(db: pg.PoolClient, row: FolderRow) {
+  if (row.workbook_tabs == null) return present(row);
+  const { rows } = await db.query<{ id: number }>(
+    'SELECT id FROM reports WHERE folder_id=$1 ORDER BY array_position($2::int[],id), id',
+    [row.id, row.workbook_tabs],
+  );
+  return present({ ...row, tabs: rows.map((r) => r.id) });
+}
 
 export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
   app.get(
@@ -153,7 +179,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         folderTree(rows);
         const state = await loadContent(db, [], rows);
         const visible = rows.filter((f) => state.mayView(who, folderObject(f)));
-        return folderForest(visible.map((f) => shownFolder(state, who, f)));
+        return folderForest(visible.map((f) => shownFolder(state, who, present(f))));
       });
       res.json(tree);
     }),
@@ -166,6 +192,8 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
     contentRoute('POST', PATHS.folders, onRefused, async (req, res, who) => {
       const body = req.body as Body;
       onlyKeys(body, CREATE_FIELDS);
+      if (body.workbook !== undefined && typeof body.workbook !== 'boolean')
+        throw new HttpError(400, 'Expected workbook flag');
       const name = requireLabel(body, 'name', MAX_FOLDER_NAME);
       const parentId = referenceField(body, 'parent_id') ?? null;
       const everyone = everyoneField(body);
@@ -176,12 +204,19 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         await db.query(FOLDER_SQL.lock);
         const state = parentId === null ? new ContentState([], []) : await loadContent(db, []);
         state.requireDestination(who, parentId);
+        if (state.isWorkbook(parentId)) throw new HttpError(409, 'Workbooks hold reports only');
         await checkPlace(db, null, parentId);
-        const row = (await db.query<FolderRow>(FOLDER_SQL.insert, [name, parentId, actor.sub])).rows[0];
+        const row = (
+          await db.query<FolderRow>(body.workbook ? FOLDER_SQL.workbook : FOLDER_SQL.insert, [
+            name,
+            parentId,
+            actor.sub,
+          ])
+        ).rows[0];
         if (!row) throw new Error('folders: the insert answered no row');
         await writeRecord(db, { actor, action: 'folder.create', objectId: row.id });
         await initialAccess(db, actor, state, folderObject(row), who, everyone);
-        return shownFolder(state, who, row);
+        return shownFolder(state, who, await changed(db, row));
       });
       res.status(201).json(folder);
     }),
@@ -191,11 +226,21 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
     PATHS.folder,
     contentRoute('PUT', PATHS.folder, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
-      onlyKeys(body, [...FIELDS, 'access']);
+      const tabs = body.tabs;
+      onlyKeys(body, tabs === undefined ? [...FIELDS, 'access'] : ['tabs']);
+      if (
+        tabs !== undefined &&
+        (!Array.isArray(tabs) ||
+          tabs.length > 50 ||
+          new Set(tabs).size !== tabs.length ||
+          !tabs.every((id: unknown) => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))
+      )
+        throw new HttpError(400, 'Expected unique report IDs');
       const name = body.name === undefined ? null : requireLabel(body, 'name', MAX_FOLDER_NAME);
       const parentId = referenceField(body, 'parent_id');
       const adopt = useFolderAccess(body, parentId);
-      if (name === null && parentId === undefined) throw new HttpError(400, 'name or parent_id is required');
+      if (tabs === undefined && name === null && parentId === undefined)
+        throw new HttpError(400, 'name or parent_id is required');
       const id = parseDbId(req.params.id);
       const actor = actorOf(res);
       const folder = await inTransaction(pool, async (db) => {
@@ -205,6 +250,16 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         const object = folderObject(stored);
         const state = await loadContent(db, []);
         state.require(who, object, needs);
+        if (Array.isArray(tabs)) {
+          if (stored.workbook_tabs == null) throw new HttpError(409, 'This folder is not a workbook');
+          const { rows } = await db.query<{ id: number }>(FOLDER_SQL.members, [id]);
+          if (rows.length !== tabs.length || rows.some((r) => !tabs.includes(r.id)))
+            throw new HttpError(409, 'Workbook reports changed. Reload before ordering tabs.');
+          const row = (await db.query<FolderRow>(FOLDER_SQL.reorder, [id, tabs])).rows[0];
+          if (!row) throw new Error('Workbook disappeared');
+          await writeRecord(db, { actor, action: 'folder.update', objectId: id });
+          return shownFolder(state, who, await changed(db, row));
+        }
         const moved = parentId !== undefined && parentId !== stored.parent_id;
         if (moved) {
           requireMove(state, who, object, parentId);
@@ -216,7 +271,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (name !== null || !moved) await writeRecord(db, { actor, action: 'folder.update', objectId: id });
         if (parentId !== undefined && (moved || adopt))
           await recordMove(db, actor, state, object, parentId, who, adopt);
-        return shownFolder(state, who, row);
+        return shownFolder(state, who, await changed(db, row));
       });
       if (folder) res.json(folder);
       else res.status(404).json({ error: 'Not found' });

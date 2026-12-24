@@ -143,6 +143,7 @@ export interface ContentObject {
 }
 
 export interface FolderPlaceRow {
+  workbook?: boolean;
   name: string;
   id: number;
   parent_id: number | null;
@@ -174,7 +175,7 @@ export function folderObject(row: FolderPlaceRow): ContentObject {
 
 /** The statements (the unit tests answer them in a stand-in client; scripts/test-migrations.sh runs a move's on Postgres). */
 export const ACCESS_SQL = {
-  folders: 'SELECT id, name, parent_id, owner_sub FROM folders',
+  folders: 'SELECT id, name, parent_id, owner_sub, workbook_tabs IS NOT NULL AS workbook FROM folders',
   /** Every folder's grants, and those of the reports $1 and the dashboards $2: one statement for a list of any length. */
   grants:
     'SELECT folder_id, report_id, dashboard_id, principal_type, principal, level FROM content_grants ' +
@@ -253,6 +254,10 @@ export class ContentState {
 
   mayView(who: ContentIdentity, object: ContentObject): boolean {
     return this.level(who, object) !== null;
+  }
+
+  isWorkbook(id: number | null): boolean {
+    return id !== null && this.#folders.get(id)?.workbook === true;
   }
 
   /** Throws ContentRefused unless the person has at least this level on the object. */
@@ -425,6 +430,7 @@ export async function initialAccess(
 export function requireMove(state: ContentState, who: ContentIdentity, object: ContentObject, to: number | null): void {
   state.require(who, object, 'full');
   state.requireDestination(who, to);
+  if (object.kind !== 'report' && state.isWorkbook(to)) throw new HttpError(409, 'Workbooks hold reports only');
 }
 
 /** Record a move once and either adopt the destination's grants or preserve existing access. */
@@ -473,6 +479,9 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`POST ${PATHS.logoutEverywhere}`, NO_CONTENT],
   ...both(PATHS.reports, 'list'),
   ...both(PATHS.report, { needs: 'view', on: 'report' }),
+  ...both(PATHS.reportAlerts, { needs: 'view', on: 'report' }),
+  [`POST ${PATHS.reportAlerts}`, { needs: 'view', on: 'report' }],
+  [`DELETE ${PATHS.reportAlert}`, { needs: 'view', on: 'report' }],
   [`POST ${PATHS.reports}`, 'create'],
   [`PUT ${PATHS.report}`, { needs: 'edit', on: 'report' }],
   [`DELETE ${PATHS.report}`, { needs: 'full', on: 'report' }],
@@ -498,6 +507,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`POST ${PATHS.dashboardRestore}`, { needs: 'edit', on: 'dashboard' }],
   ...both(PATHS.dashboardExport, { needs: 'view', on: 'dashboard' }),
   [`POST ${PATHS.schedulePreview}`, { exempt: 'Calendar preview without stored content' }],
+  [`POST ${PATHS.contentApprove}`, { exempt: 'Approve a private import without reading any content' }],
   [`POST ${PATHS.contentApply}`, 'create'],
   ...both(PATHS.dashboardLink, { needs: 'view', on: 'dashboard' }),
   [`PUT ${PATHS.dashboardSlug}`, { needs: 'edit', on: 'dashboard' }],

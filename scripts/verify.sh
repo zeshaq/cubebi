@@ -602,6 +602,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
@@ -689,6 +690,7 @@ audit_log_checks() {
 FOLDERS_TABLE="bi_app;id integer not null default nextval('public.folders_id_seq'::regclass),name text not null"
 FOLDERS_TABLE+=",parent_id integer null,owner_sub text not null"
 FOLDERS_TABLE+=",created_at timestamp with time zone not null default now(),updated_at timestamp with time zone not null default now()"
+FOLDERS_TABLE+=",workbook_tabs integer[] null"
 FOLDERS_TABLE+=";folders_name_length_check CHECK ((char_length(name) <= 200))"
 FOLDERS_TABLE+=" ; folders_name_not_blank_check CHECK ((name ~ '\S'::text))"
 FOLDERS_TABLE+=" ; folders_not_own_parent_check CHECK ((parent_id <> id)) ; folders_pkey PRIMARY KEY (id)"
@@ -698,7 +700,7 @@ FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (par
 FOLDERS_PLACES+=" ; notices_folder_id_fkey on notices validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE SET NULL"
 FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
-FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
+FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migrations 0008 and 0021, and no unique constraint"
 FO_C2="reports and dashboards have folder_id (nullable), the three indexed content references restrict deletion and notices clear the reference (0008, 0017)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
 # audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
@@ -3980,10 +3982,12 @@ ACCESS_SPECS=(
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'GET /api/query-performance -'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
+  'GET /api/reports/0/alerts -' 'POST /api/reports/0/alerts {}' 'DELETE /api/reports/0/alerts/0 -'
   'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'
   'POST /api/schedules/preview {}'
   'GET /api/dashboards/0/export -' 'POST /api/content/apply {}'
+  'POST /api/content/approve {}'
   'GET /api/dashboard-links/verify-no-such-slug -' 'PUT /api/dashboards/0/slug {}'
   'GET /api/dashboards/0/presets -' 'POST /api/dashboards/0/presets {}' 'PUT /api/dashboards/0/presets/0 {}' 'DELETE /api/dashboards/0/presets/0 -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'

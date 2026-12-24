@@ -187,6 +187,7 @@ async function main() {
     await ask('expire', hashOf(expired));
     const harmless = [
       ['GET', '/api/dashboards/0/export'], ['POST', '/api/content/apply', {}],
+      ['POST', '/api/content/approve', {}],
       ['POST', '/api/reports/0/download', {}], ['POST', '/api/dashboards/0/download', {}],
       ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
       ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],

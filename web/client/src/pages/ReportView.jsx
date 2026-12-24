@@ -1,3 +1,4 @@
+import ReportAlerts from '../components/ReportAlerts.jsx';
 import DownloadButtons from '../components/DownloadButtons.jsx';
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
@@ -25,7 +26,7 @@ import { describeReport } from './Reports.jsx';
 // role when the report is Semantic SQL. Such a report is shown as a table; a role without cube.semantic-sql gets the
 // no-access state in its place, and nothing is asked of Cube (the server would refuse it).
 const CRUMBS = [{ label: 'Reports', href: '#/reports' }];
-export default function ReportView({ id, paper = false }) {
+export default function ReportView({ id, embedded = false, paper = false }) {
   const [picks, setPicks] = useState([]);
   const [drill, setDrill] = useState(null);
   const [report, setReport] = useState(null);
@@ -71,7 +72,8 @@ export default function ReportView({ id, paper = false }) {
   return (
     <div className={shareOpen || drill ? "page with-panel" : "page"}>
       <PageHeader
-        crumbs={paper ? [] : CRUMBS}
+        crumbs={paper || embedded ? [] : CRUMBS}
+        heading={embedded && <h2>{report.name}</h2>}
         primary={!paper && !picks.length && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
         title={report.name}
         controls={!paper && sql && allowed && can('content.write')
@@ -124,6 +126,7 @@ export default function ReportView({ id, paper = false }) {
         onFilter={pick => { setPicks(old => [...old, pick]); setDrill(null); }}
         onDrill={() => setDrill({ ...drill, open: true })} />}
       {drill?.open && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
+      {!paper && <ReportAlerts key={id} reportId={id} />}
       <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );

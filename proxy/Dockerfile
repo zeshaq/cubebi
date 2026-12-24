@@ -11,6 +11,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/client ./client
+ARG VITE_DATAMESH_CATALOGUE_URL
 RUN npm run build
 
 # Stage 2: the official Caddy image (2.11.9, Alpine), with the configuration and the built files only.

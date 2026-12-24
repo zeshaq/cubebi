@@ -1,3 +1,4 @@
+import Workbook from '../components/Workbook.jsx';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
 import { HOME, destinations, failure, inFolder, pathText, pathTo, placeOf, requestFor } from '../components/folders.js';
@@ -180,13 +181,13 @@ export default function Home({ id, navigate }) {
     if (document.activeElement === document.body) (newButton.current || homeButton.current)?.focus();
   }, [lists, ask.act]);
 
-  const open = (act, kind = 'folder', thing = null) => {
+  const open = (act, kind = 'folder', thing = null, workbook = false) => {
     if (ask.busy) return; // its request runs: the open panel shows it
     setShareTarget(null);
     setAsk((a) => {
       const opening = a.opening + 1; // counted, so that the panel takes the focus each time (its focusKey)
-      if (a.act === act && a.kind === kind && a.thing?.id === thing?.id) return { ...a, opening }; // open already: nothing typed is lost
-      return { ...CLOSED, act, kind, thing, folderId: here, name: act === 'rename' ? thing.name : '', place: thing ? placeOf(kind, thing) : HOME, opening };
+      if (Boolean(a.workbook) === workbook && a.act === act && a.kind === kind && a.thing?.id === thing?.id) return { ...a, opening }; // open already: nothing typed is lost
+      return { ...CLOSED, workbook, act, kind, thing, folderId: here, name: act === 'rename' ? thing.name : '', place: thing ? placeOf(kind, thing) : HOME, opening };
     });
   };
   const close = () => {
@@ -198,7 +199,7 @@ export default function Home({ id, navigate }) {
     ? (tree && pathTo(tree, thing.id)?.at(-1))
     : lists[`${kind}s`].rows?.find((row) => row.id === thing.id)) || thing;
   const about = ask.thing && newestOf(ask.kind, ask.thing);
-  const places = ask.act === 'move' && tree ? destinations(tree, strings.home, ask.kind === 'folder' ? about.id : null, mayEdit) : [];
+  const places = ask.act === 'move' && tree ? destinations(tree, strings.home, ask.kind === 'folder' ? about.id : null, f => mayEdit(f) && (ask.kind === 'report' || !f.workbook)) : [];
   // A place that has gone from the picker cannot be sent while the picker shows another: the thing's own place then, or Home.
   const place = [ask.place, about && placeOf(ask.kind, about), HOME].find((p) => places.some(({ value }) => value === p)) ?? HOME;
   const noPicker = ask.act === 'move' && !tree; // the folders could not be read again: nothing can be chosen, or sent
@@ -254,7 +255,7 @@ export default function Home({ id, navigate }) {
       return;
     }
     close();
-    setToast((t) => ({ id: t.id + 1, message: strings.done[act] }));
+    setToast((t) => ({ id: t.id + 1, message: ask.workbook ? 'Workbook created' : strings.done[act] }));
     read();
   };
   // What the open panel's fields hold. While its request runs nothing changes; the fields keep the focus.
@@ -281,7 +282,7 @@ export default function Home({ id, navigate }) {
   // The same key in both layouts below: the open panel stays the same one when the open folder turns out to be gone.
   const parts = (
     <Fragment key="parts">
-      <SidePanel open={Boolean(inPanel)} title={inPanel ? strings.panel[ask.act](about?.name) : ''} focusKey={ask.opening} onClose={cancel}>
+      <SidePanel open={Boolean(inPanel)} title={ask.workbook ? 'New workbook' : inPanel ? strings.panel[ask.act](about?.name) : ''} focusKey={ask.opening} onClose={cancel}>
         <form
           className="home-form"
           onSubmit={(e) => {
@@ -291,6 +292,7 @@ export default function Home({ id, navigate }) {
         >
           {inPanel && placeText() && <p className="muted small">{placeText()}</p>}
           {noPicker && <ListState name="folders" list={lists.folders} onRetry={() => read(['folders'])} />}
+          {ask.workbook && <p>Move saved reports here to make tabs. Sharing the workbook also shares its reports.</p>}
           {ask.act === 'move' ? tree && (
             <>
               <Field label={strings.destination}>
@@ -383,6 +385,7 @@ export default function Home({ id, navigate }) {
       <div key={f.id} className="list-row">
         <a href={`#/home/${f.id}`} className="list-main">
           <strong className="home-folder"><Icon name="folder" />{f.name}</strong>
+          {f.workbook && <span className="muted small">Workbook · {f.tabs.length} / 50</span>}
           {strings.holds(f) && <span className="muted small">{strings.holds(f)}</span>}
           {isOpenToEveryone(f) && <span className="muted small">{strings.openToEveryone}</span>}
         </a>
@@ -413,7 +416,7 @@ export default function Home({ id, navigate }) {
     ),
   };
   const empty = NAMES.every((name) => rows[name]?.length === 0);
-  const canCreate = writes && (!folder || mayEdit(folder));
+  const canCreate = !folder?.workbook && writes && (!folder || mayEdit(folder));
   const emptyText = canCreate ? strings.emptyFolderWrites : strings.emptyFolder;
   const updating = NAMES.some((name) => lists[name].loading && lists[name].rows);
   return (
@@ -421,12 +424,16 @@ export default function Home({ id, navigate }) {
       <PageHeader
         crumbs={folder ? [{ label: strings.home, href: '#/home' }, ...path.slice(0, -1).map((f) => ({ label: f.name, href: `#/home/${f.id}` }))] : []}
         title={folder ? folder.name : strings.home}
+        controls={canCreate && <Button onClick={() => open('create', 'folder', null, true)}>New workbook</Button>}
         primary={canCreate && <Button ref={newButton} variant="primary" onClick={() => open('create')}>{strings.newFolder}</Button>}
         more={writes && folder ? folderActions(folder) : []}
       />
-      <p className="muted small">{strings.intro}</p>
+      {folder?.workbook ? (
+        <Workbook folder={folder} reports={rows.reports} editable={writes && mayEdit(folder)}
+          reload={read} updating={updating} />
+      ) : <p className="muted small">{strings.intro}</p>}
       {updating && <div className="loading-bar" aria-label={strings.updating} />}
-      {empty && <EmptyState message={folder ? emptyText : strings.emptyHome} />}
+      {empty && !folder?.workbook && <EmptyState message={folder ? emptyText : strings.emptyHome} />}
       {NAMES.map((name) => (rows[name]?.length === 0 ? null : (
         <section key={name} className="home-list" data-list={name} aria-busy={lists[name].loading || undefined}>
           <h2>{strings[name]}</h2>

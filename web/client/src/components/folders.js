@@ -62,8 +62,8 @@ const PATHS = { folder: '/api/folders', dashboard: '/api/dashboards', report: '/
  * The one request of an action of the page, { method, path, body }; null when it would change nothing. A move sends the destination
  * and optionally adopts its access: the server then leaves the rest of the report or dashboard as it is stored now, whatever this page read.
  */
-export function requestFor({ act, kind, thing, folderId, name, place, accessChoice, accessMode }) {
-  if (act === 'create') return { method: 'POST', path: PATHS.folder, body: createBody({ name: name.trim(), parent_id: folderId }, accessChoice) };
+export function requestFor({ act, kind, thing, folderId, name, place, accessChoice, accessMode, workbook }) {
+  if (act === 'create') return { method: 'POST', path: PATHS.folder, body: createBody({ name: name.trim(), parent_id: folderId, ...(workbook ? { workbook: true } : {}) }, accessChoice) };
   const path = `${PATHS[kind]}/${thing.id}`;
   if (act === 'rename') return name.trim() === thing.name ? null : { method: 'PUT', path, body: { name: name.trim() } };
   if (act === 'delete') return { method: 'DELETE', path };

@@ -6,6 +6,10 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Create workbooks in Home, reorder report tabs and share them through folder permissions.
+- Save private report alert conditions. Evaluation and delivery are pending.
+- Find reports and published dashboards that use a model member. Optionally link to the DataMesh catalogue.
+- Import a dashboard file from the CLI as a private copy with a one-use browser approval.
 - Developers and Admins can filter query history and open a slow query from Performance. Migration 0018 adds queue wait and cache information where Cube reports it.
 - Admins can inspect job runs and schedules. With migration 0019 the worker tells owners about terminal failures in their inbox.
 - Inbox notifications for direct shares, with unread counts and access checks when opened.

@@ -21,6 +21,7 @@ function PageUnavailable() {
 
 const route = load => lazy(() => load().catch(() => ({ default: PageUnavailable })));
 
+const ApproveContent = route(() => import('./pages/ApproveContent.jsx'));
 const Explore = route(() => import('./pages/Explore.jsx'));
 const Inbox = route(() => import('./pages/Inbox.jsx'));
 const Home = route(() => import('./pages/Home.jsx'));
@@ -241,6 +242,7 @@ export default function App() {
 
   let page;
   if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} reportId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
+  else if (section === 'apply') page = can('content.write') ? <ApproveContent key={id} challenge={id} /> : <NotForRole />;
   else if (section === 'inbox') page = <Inbox />;
   else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
   else if (section === 'reports') page = <Reports />;
