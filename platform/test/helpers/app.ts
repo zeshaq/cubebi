@@ -55,7 +55,7 @@ export class TestApp {
     return this.store.get(sessionIdHash(s.value))!.row;
   }
 
-  async start(directoryFetch?: typeof fetch): Promise<void> {
+  async start(directoryFetch?: typeof fetch, aiSecret?: string): Promise<void> {
     const query = (text: string, values?: unknown[]): Promise<unknown> => {
       this.seen.push({ text, values });
       if ([SNAPSHOT, 'BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
@@ -67,6 +67,8 @@ export class TestApp {
     const db = { query, on: () => {}, off: () => {}, release: () => {} };
     const pool = { query, connect: () => Promise.resolve(db) } as unknown as pg.Pool;
     const config = loadConfig({
+      AI_ENABLED: aiSecret ? 'true' : 'false',
+      AI_AGENT_SECRET: aiSecret,
       CUBEJS_API_SECRET: 'made-up-cube-secret-for-content-tests',
       APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
       CUBEBI_PUBLIC_URL: PUBLIC,

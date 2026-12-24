@@ -72,6 +72,7 @@ describe('loadConfig', () => {
     expect(c.platformClientSecret).toBe(CLIENT_SECRET);
     // The client secret sent to the provider defaults to the Keycloak client's.
     expect(c.oidcClientSecret).toBe(CLIENT_SECRET);
+    expect(c.aiAgentSecret).toBeUndefined();
     expect(c.sessionKey.length).toBe(32);
   });
 
@@ -79,6 +80,7 @@ describe('loadConfig', () => {
     const c = loadConfig({ ...base, CUBEBI_INTERNAL_TOKEN: 'made-up-internal-token-0123456789' });
     expect(SECRET_CONFIG_FIELDS).toEqual([
       'cubeApiSecret',
+      'aiAgentSecret',
       'appDbUrl',
       'internalToken',
       'sessionKey',
@@ -352,4 +354,14 @@ it('shares the operator zone list with dashboard editors and rejects unsupported
   const load = () => loadConfig({ ...base, CUBEBI_TIME_ZONES: 'UTC,not-a-zone' });
   expect(load).toThrow(ConfigError);
   expect(load).toThrow(/^CUBEBI_TIME_ZONES requires UTC and at most 16 distinct time zone names$/);
+});
+
+it('requires an explicit AI switch and a usable private bearer credential', () => {
+  const token = 'x'.repeat(32);
+  const load = (AI_ENABLED: string, AI_AGENT_SECRET: string) => loadConfig({ ...base, AI_ENABLED, AI_AGENT_SECRET });
+  expect(load('true', token).aiAgentSecret).toBe(token);
+  expect(JSON.stringify(load('true', token))).not.toContain(token);
+  for (const flag of ['false', '1', 'TRUE', ' true', 'true ', '']) expect(load(flag, token).aiAgentSecret).toBeUndefined();
+  for (const value of ['', token.slice(1), token + ' ', token + '\n', token + 'à'])
+    expect(load('true', value).aiAgentSecret).toBeUndefined();
 });

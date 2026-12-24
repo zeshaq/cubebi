@@ -532,6 +532,8 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   ...both(PATHS.queryLog, { exempt: 'queries that were run, by the role alone; it names no saved content (ADR 0041)' }),
   ...both(PATHS.auditLog, { exempt: 'admins only, who have full access; it names content by id' }),
   ...both(PATHS.adminJobs, { exempt: 'Operational metadata only, no object names or content' }),
+  ...both(PATHS.adminAi, { exempt: 'Service configuration only' }),
+  [`POST ${PATHS.adminAiCheck}`, { exempt: 'Model catalogue as the signed-in admin, no saved content' }],
   ...both(PATHS.adminPeople, { exempt: 'Keycloak directory, no saved content' }),
   ...both(PATHS.adminPerson, { exempt: 'Keycloak directory, no saved content' }),
   ...both(PATHS.adminGroups, { exempt: 'Keycloak directory, no saved content' }),
