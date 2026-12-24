@@ -128,7 +128,7 @@ export default function Chat({ compact, retentionDays }) {
           turn.push({ kind: 'tool_call', payload: { name: e.name, callId: e.id } });
           setBusy('Running ' + e.name + '…');
         } else if (e.t === 'result') {
-          turn.push({ kind: 'tool_result', payload: { callId: e.id, result: e.result, isError: e.isError } });
+          turn.push({ kind: 'tool_result', payload: { callId: e.id, input: e.input, result: e.result, isError: e.isError } });
           setBusy('Thinking…');
         } else if (e.t === 'end') {
           if (e.outcome !== 'done') setError(limits[e.code] || 'The answer could not be completed.');

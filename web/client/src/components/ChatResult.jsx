@@ -1,3 +1,7 @@
+import { can } from '../api.js';
+import { SQL_PERMISSION } from './reportQuery.js';
+import ChatActions from './ChatActions.jsx';
+
 const MAX_ROWS = 100;
 const CHART_TYPES = new Set(['line', 'bar', 'kpi']);
 
@@ -130,7 +134,7 @@ function ChartPreview({ chartType, rows, columns }) {
   );
 }
 
-export default function ChatResult({ rows, truncated, chartType }) {
+export default function ChatResult({ rows, truncated, chartType, sql, query }) {
   const allRows = Array.isArray(rows) ? rows : [];
   const shown = allRows.slice(0, MAX_ROWS).map(row => (isRecord(row) ? row : { value: row }));
   const columns = columnsOf(shown);
@@ -171,6 +175,8 @@ export default function ChatResult({ rows, truncated, chartType }) {
           </div>
         </>
       )}
+      {sql && can(SQL_PERMISSION) && <ChatActions key={JSON.stringify([sql, query, chartType])}
+        sql={sql} query={query} chartType={chartType} />}
     </aside>
   );
 }
