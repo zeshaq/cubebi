@@ -10,7 +10,7 @@ const UID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FILE_TYPE = { 'Content-Type': 'application/vnd.cubebi.dashboard+json' };
 const applyCopy = (text) => api('POST', '/api/content/apply?mode=copy', text, FILE_TYPE);
 
-test('export returns an F1 file and applying it as a copy creates private unpublished copies', async (t) => {
+test('an exported F1 file restores deleted content as private unpublished copies', async (t) => {
   const o = objects(t);
   const d = await o.dashboard({ everyone: null, description: 'made by the API tests' });
   const c = await o.report({ everyone: null, description: 'made by the API tests', viz: { type: 'table' } });
@@ -51,6 +51,11 @@ test('export returns an F1 file and applying it as a copy creates private unpubl
   const update = await api('POST', '/api/content/apply?mode=update', file);
   assert.equal(update.status, 400);
   assert.equal((await api('GET', path + '/draft')).body.name, 'draft only');
+  // Prove the file is self-contained, including the report definition.
+  assert.equal((await api('DELETE', path)).status, 204);
+  assert.equal((await api('DELETE', '/api/reports/' + c.id)).status, 204);
+  assert.equal((await api('GET', path)).status, 404);
+  assert.equal((await api('GET', '/api/reports/' + c.id)).status, 404);
   const applied = await applyCopy(file);
   o.adoptDashboard(applied);
   assert.equal(applied.status, 201);
@@ -95,6 +100,11 @@ test('export returns an F1 file and applying it as a copy creates private unpubl
   assert.notEqual(roundTrip.body.dashboard.uid, file.dashboard.uid);
   assert.equal(roundTrip.body.dashboard.document.widgets[0].report, copy.uid);
   assert.equal(roundTrip.body.reports[0].uid, copy.uid);
+  const expected = structuredClone(file);
+  expected.dashboard.uid = roundTrip.body.dashboard.uid;
+  expected.reports[0].uid = copy.uid;
+  expected.dashboard.document.widgets[0].report = copy.uid;
+  assert.deepEqual(roundTrip.body, expected);
 });
 
 test('apply as a copy refuses invalid file content with 400 and creates nothing', async (t) => {

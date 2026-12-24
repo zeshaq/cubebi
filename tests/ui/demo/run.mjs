@@ -7,7 +7,8 @@ import { demoJourney } from './journey.mjs';
 import { visual } from './visual.mjs';
 import { checkContrast } from './contrast.mjs';
 import { Browser } from '../driver.mjs';
-import { cubes, dashboard, result } from './fixture.mjs';
+import { retailJourney } from './retail.mjs';
+import { cubes, dashboard, regional, result } from './fixture.mjs';
 
 let alerts = [];
 const aiChecks = [];
@@ -20,6 +21,8 @@ const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer'
 const api = new Map([
   ['/api/inbox/unread', { count: 0, viewAs: false }], ['/api/inbox', { items: [], viewAs: false }],
   ['/api/folders', []], ['/api/me', me], ['/api/dashboards', [dashboard]], ['/api/dashboards/1', dashboard],
+  ['/api/dashboards/2', regional], ['/api/dashboards/2/presets', []],
+  ['/api/dashboard-links/category-detail', { id: dashboard.id, name: dashboard.name }],
   ['/api/dashboards/1/presets', []], ['/api/reports', dashboard.items.map(t => t.report)],
   ['/cubejs-api/v1/meta', { cubes }],
 ]);
@@ -137,6 +140,7 @@ try {
     assert.ok(selected.some(q => q.dimensions?.includes('sales.category') && q.timeDimensions?.[0].dateRange === 'last 90 days'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.order_id') &&
       q.filters.some(f => f.member === 'sales.revenue' && f.operator === 'measureFilter')));
+    await retailJourney(page, loads);
     for (const [route, title] of [['home', 'Home'], ['dashboards', 'Dashboards'], ['reports', 'Saved reports'], ['reports/7', 'Top products']]) {
       if (width === 'desktop' && !route.includes('/')) {
         await page.focus('.rail a[href="#/' + route + '"]');
