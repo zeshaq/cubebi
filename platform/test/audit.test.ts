@@ -71,6 +71,7 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'alert.create': { actor: ACTOR, action: 'alert.create', objectId: 7, detail: { alert_id: 8 } },
   'alert.delete': { actor: ACTOR, action: 'alert.delete', objectId: 7, detail: { alert_id: 8 } },
   'alert.check': { actor: ACTOR, action: 'alert.check', objectId: 7, detail: { alert_id: 8 } },
+  'chat.delete-all': { actor: ACTOR, action: 'chat.delete-all', detail: { count: 0 } },
   'ai.check': { actor: ACTOR, action: 'ai.check', detail: {} },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
   'folder.update': { actor: ACTOR, action: 'folder.update', objectId: 5 },
@@ -132,12 +133,12 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0023 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0027 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0023_ai_check.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0027_chat_controls.sql', import.meta.url), 'utf8');
     const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
     const objects =
@@ -150,6 +151,7 @@ describe('the lists', () => {
       [...AUDIT_ACTIONS].filter(
         (a) =>
           a !== 'ai.check' &&
+          a !== 'chat.delete-all' &&
           !a.startsWith('alert.') &&
           !a.startsWith('dashboard.preset.') &&
           !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
@@ -163,6 +165,7 @@ describe('the lists', () => {
       (a) =>
         !/\.(move|grant)$/.test(a) &&
         a !== 'ai.check' &&
+        a !== 'chat.delete-all' &&
         !a.startsWith('alert.') &&
         !a.startsWith('dashboard.preset.') &&
         !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
@@ -240,6 +243,7 @@ describe('auditRecord: every action and its detail keys', () => {
       'alert.delete': 'ok report alert_id',
       'alert.check': 'ok report alert_id',
       'ai.check': 'ok - ',
+      'chat.delete-all': 'ok - count',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',
       'folder.delete': 'ok folder ',

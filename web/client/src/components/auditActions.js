@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = [
   'alert.delete',
   'alert.check',
   'ai.check',
+  'chat.delete-all',
   'folder.create',
   'folder.update',
   'folder.delete',

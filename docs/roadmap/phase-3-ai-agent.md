@@ -14,7 +14,7 @@ switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR
 
 ### 3.1 Agent service
 
-The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model adapter](/guide/agent-safety) supports streaming and usage accounting. The chat streaming endpoint, user interface and egress proxy remain open.
+The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model adapter](/guide/agent-safety) supports streaming and usage accounting. The [Chat page and dashboard panel](/guide/chat-history) stream answers. The outbound proxy and automatic dashboard context remain open.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ✅ |
-| 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ☐ |
+| 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ✅ |
 | 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ☐ |
 | 3.3.4 | Prompt caching: stable tool list, system prompt and model catalogue as the cached prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
 
@@ -48,7 +48,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.4.1 | Chat page and side panel: streaming text, progress of tool calls, result cards with table and chart | L | 3.3.2 | ☐ |
+| 3.4.1 | Chat page and side panel: streaming text, progress of tool calls, result cards with table and chart | L | 3.3.2 | ✅ |
 | 3.4.2 | From a result: open in Explore, save as report, add to dashboard | S | 3.4.1, 3.2.4 | ☐ |
 | 3.4.3 | Suggested questions per view; thumbs up/down with a reason, stored for the eval set | S | 3.4.1 | ☐ |
 | 3.4.4 | Show the SQL and the generated SQL behind every answer | S | 3.4.1 | ☐ |
@@ -58,7 +58,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.5.1 | `agents/` folder: `config.yml`, `rules/`, `certified_queries/`, `skills/`, following Cube Cloud's layout; loader with validation errors that name the file | M | 3.1.1 | ✅ |
-| 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ☐ |
+| 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ✅ |
 | 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
 | 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ☐ |
 | 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ✅ |
@@ -80,8 +80,8 @@ stack, and the runner and the judge are missing.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.7.1 | Per-user and global spend limits; a clear message when a limit is reached | S | 3.1.3 | ☐ |
-| 3.7.2 | Usage view for admins (tokens, cost, cache hit rate per user and per day) | S | 3.1.3 | ☐ |
+| 3.7.1 | Per-user and global spend limits; a clear message when a limit is reached | S | 3.1.3 | ✅ |
+| 3.7.2 | Usage view for admins (tokens, cost, cache hit rate per user and per day) | S | 3.1.3 | ✅ |
 | 3.7.3 | Measure a cheaper model for small tasks (titles, suggested questions); decide with the eval and cost numbers | S | 3.6.3 | ☐ |
 
 ### 3.8 Safety and governance
@@ -90,7 +90,7 @@ stack, and the runner and the judge are missing.
 |---|---|---|---|---|
 | 3.8.1 | Treat query results and model descriptions as untrusted input to the model; tests with hostile text in the data | M | 3.2.2 | ✅ |
 | 3.8.2 | Document exactly what leaves the host; an admin setting for the row cap; a banner that says when AI is on | S | 3.2.2 | ☐ |
-| 3.8.3 | Chat retention setting and a delete-all-my-chats action | S | 3.3.1 | ☐ |
+| 3.8.3 | Chat retention setting and a delete-all-my-chats action | S | 3.3.1 | ✅ |
 
 ### 3.9 Dashboard Agent
 

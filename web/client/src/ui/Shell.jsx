@@ -62,6 +62,7 @@ export const NAV = [
   { group: 'monitor', href: '#/queries', label: 'Query history', icon: 'history', needs: 'query-log.read', sections: ['queries'] },
   { group: 'monitor', href: '#/performance', label: 'Performance', icon: 'performance', needs: 'query-log.read', sections: ['performance'] },
   { group: 'monitor', href: '#/jobs', label: 'Jobs', icon: 'jobs', needs: 'admin', sections: ['jobs'] },
+  { group: 'monitor', href: '#/ai-usage', label: 'AI usage', icon: 'jobs', needs: 'admin', sections: ['ai-usage'] },
   { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },
   { group: 'manage', href: '#/people', label: 'People', icon: 'people', needs: 'admin', sections: ['people'] },
   { group: 'manage', href: '#/groups', label: 'Groups', icon: 'groups', needs: 'admin', sections: ['groups'] },
@@ -116,7 +117,7 @@ export function visibleGroups(allowed = can) {
     .filter(([, items]) => items.length > 0);
 }
 
-export default function Shell({ section, account, banner, context = '', waits = 0, children }) {
+export default function Shell({ chat, section, account, banner, context = '', waits = 0, children }) {
   const { count, viewAs } = useUnread();
   const unread = context || viewAs ? 0 : count;
   const narrow = useNarrow();
@@ -226,6 +227,9 @@ export default function Shell({ section, account, banner, context = '', waits = 
   const closeNavigation = () => setOverlay(false);
 
   const groups = visibleGroups();
+  if (chat) groups.find(([name]) => name === 'look')?.[1].push({
+    href: '#/chat', label: 'Chat', icon: 'chat', sections: ['chat'],
+  });
   const current = (item) => item.sections.includes(section);
   const link = (item) => {
     const isInbox = item.href === '#/inbox';

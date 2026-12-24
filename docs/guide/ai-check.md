@@ -10,7 +10,7 @@ CubeBI uses the administrator's signed Cube token locally to read metadata. The 
 
 ## Development setup
 
-AI is off by default. Keep it off in production while the egress proxy and spending limits are pending. This overlay permits direct outbound access and has no cost budget.
+AI is off by default. Keep it off in production until the egress proxy is ready. The overlay allows direct outbound access. Enabling it also enables [Chat](/guide/chat-history) for signed-in users. Unlike the diagnostic, a chat can send questions, recent conversation text, rule guidance, model metadata, generated SQL and query results to Anthropic. Review data sharing and [spending limits](/guide/ai-usage) before enabling it on a development copy.
 
 1. In the private `.env`, set `AI_ENABLED=true` and `ANTHROPIC_API_KEY` to the provider key. Set `AI_AGENT_SECRET` to a separate random secret of at least 32 printable ASCII characters without spaces. Generate one with `openssl rand -hex 32`.
 2. From the project root on the development host, run the following command.

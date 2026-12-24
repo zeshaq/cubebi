@@ -3,6 +3,7 @@
 // icon carries the name (see IconButton and requireLabel).
 
 const PATHS = {
+  chat: <path d="M2 2h12v9H8l-4 3v-3H2zM5 5h6M5 8h3" />,
   history: <path d="M2 3v3h3M2.2 6A6 6 0 1 1 2.7 11M8 4.5V8l2.5 1.5" />,
   performance: <path d="M1 8h3l2-5 3.5 10 2-5H15" />,
   jobs: <><rect x="2" y="3.5" width="12" height="10.5" rx="1.5" /><path d="M5 2v3m6-3v3M2 7h12m-9 3h2m2 0h2" /></>,

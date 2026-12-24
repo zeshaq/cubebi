@@ -1,3 +1,5 @@
+import { configureSpend } from '../spend.js';
+import { registerAiUsage } from './aiUsage.js';
 import { beginCall, parseUsage } from '../modelUsage.js';
 import express, { type Express, type Response } from 'express';
 import type pg from 'pg';
@@ -62,7 +64,10 @@ async function checkAi(
   throw new HttpError(502, 'AI check unavailable');
 }
 
-export function registerAi(app: Express, pool: pg.Pool, { aiAgentSecret, cubeApiSecret }: Config): void {
+export function registerAi(app: Express, pool: pg.Pool, config: Config): void {
+  const { aiAgentSecret, cubeApiSecret } = config;
+  configureSpend(pool, config.spendLimits);
+  registerAiUsage(app, pool, config);
   app.get(PATHS.adminAi, (_req, res) => {
     administrator(res);
     res.json({ enabled: Boolean(aiAgentSecret) });

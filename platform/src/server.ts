@@ -10,6 +10,7 @@ import { auditLog, viewAsEndRecorder } from './audit.js';
 import { consoleSink } from './authLog.js';
 import { ConfigError, loadConfig, type Config } from './config.js';
 import { createPool } from './db.js';
+import { purgeThreads } from './chatRetention.js';
 import { purgeNotices } from './notices.js';
 import { startSessionPurge } from './sessionStore.js';
 
@@ -43,6 +44,12 @@ function main(): void {
     );
   };
   clearNotices();
+  const clearThreads = () => {
+    if (config.chatRetentionDays)
+      void purgeThreads(pool, config.chatRetentionDays).catch(() => console.error('Chat cleanup failed'));
+  };
+  clearThreads();
+  const chatTimer = setInterval(clearThreads, 86400000).unref();
   const noticeTimer = setInterval(clearNotices, 600_000).unref();
 
   // Node runs as PID 1 in the container and ignores SIGTERM unless handled; without this, `docker stop` waits ten
@@ -51,6 +58,7 @@ function main(): void {
     process.on(signal, () => {
       setTimeout(() => process.exit(0), 5000).unref();
       clearInterval(noticeTimer);
+      clearInterval(chatTimer);
       stopPurge();
       server.close(() => {
         void pool.end().finally(() => process.exit(0));

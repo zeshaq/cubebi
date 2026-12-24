@@ -1,3 +1,4 @@
+import { chatFixture, chatJourney } from './chat.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -19,6 +20,7 @@ const copies = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
 const api = new Map([
+  ['/api/chat/status', { enabled: false }],
   ['/api/inbox/unread', { count: 0, viewAs: false }], ['/api/inbox', { items: [], viewAs: false }],
   ['/api/folders', []], ['/api/me', me], ['/api/dashboards', [dashboard]], ['/api/dashboards/1', dashboard],
   ['/api/dashboards/2', regional], ['/api/dashboards/2/presets', []],
@@ -31,6 +33,8 @@ for (const { report } of dashboard.items) api.set('/api/reports/' + report.id, r
 const record = {id:'9007199254740993',at:'2026-12-24T09:00:00Z',api_type:'rest',user_sub:'subject',username:'Ada',status:'success',event:'Load Request Success',request_id:'request-abcdef',db_type:'postgres',duration_ms:40,queue_wait_ms:0,cache_hit:false,used_pre_aggregations:true,query:{measures:['sales.revenue']},sql:'SELECT x FROM demo',error:null};
 let queryId;
 api.set('/api/query-log', [record]);
+api.set('/api/admin/ai/usage', { limits: {userDailyUsd:2,globalMonthlyUsd:25}, retentionDays:30,
+  items:[{day:'2026-12-23',user:'demo-user',calls:2,input:30,read:60,write:10,cost:0.000032,unknown:1}] });
 api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
   reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
 api.set('/api/admin/ai', { enabled: true });
@@ -39,6 +43,7 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path.startsWith('/api/threads')) return chatFixture(req, res, path);
   if (path === '/api/admin/ai/check' && req.method === 'POST') {
     let data = '';
     req.on('data', chunk => { data += chunk; });
@@ -236,6 +241,9 @@ try {
     await page.goto('#/jobs');
     await page.waitFor(() => document.body.innerText.includes('Report run #42'), 'job history');
     await checkContrast(page, 'Jobs');
+    await page.goto('#/ai-usage');
+    await page.waitFor(() => document.body.innerText.includes('demo-user') && document.body.innerText.includes('60%'), 'AI usage');
+    await checkContrast(page, 'AI usage');
     me.permissions.push('cube.sql');
     await page.goto('#/model');
     await page.waitFor(() => document.querySelector('.model-view summary'), 'AI off catalogue');
@@ -313,6 +321,7 @@ try {
     me.role = 'viewer';
     api.set('/api/folders', []);
     api.set('/api/reports', reports);
+    await chatJourney(page, api);
     console.log(theme, width, 'passed');
   }
   assert.deepEqual(page.problems, []);

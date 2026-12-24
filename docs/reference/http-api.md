@@ -523,7 +523,9 @@ Both routes require an administrator outside view-as mode. See the [AI check gui
 
 ## Chat threads
 
-Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. These routes store history without contacting a model.
+Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled` and `retentionDays` even when AI is disabled. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
+
+The run response uses newline-delimited JSON with a sequence number `n`, call number `call` and event type `t`. The first frame has ID `__cutoff__`. Append `delta.text`, reset partial text on `discard`, and pair `tool` and `result` by ID. Replace accumulated text with the final `message.content` for the same ID. Ignore heartbeat events (`beat`). The `__state__` summary excludes message history. The final `__usage__` frame includes reported token totals. This `end` event carries outcome `done`, `error` or `limit` and an optional code. Disconnect to cancel. The single platform process queues up to eight requests per thread including the active one. Each request has four minutes including queue time and at most four model calls.
 
 | Request | Result |
 |---|---|
@@ -532,6 +534,8 @@ Requires a signed-in owner outside view-as mode, with AI enabled. Write requests
 | `PUT /api/threads/:id` | Send the same shape to rename an owned thread. |
 | `GET /api/threads/:id?after=0` | Returns `thread`, up to 50 `messages` in ascending ID order and `next`. Use the returned string cursor without converting to a number. |
 | `POST /api/threads/:id/messages` | Send only `{"text":"Show sales by city"}`. Creates a user message (201) of up to 16,384 characters. Assistant messages and tool events are server-only writes. |
+| `POST /api/threads/:id/run` | Send only `{"text":"Show sales by city"}`. Stores the question and streams the response. |
+| `DELETE /api/threads` | Send `{"confirm":true}` to clear your chats (204). Accounting records remain. |
 | `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
 
 ## Admin directory

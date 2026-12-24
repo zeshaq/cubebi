@@ -1,3 +1,4 @@
+import { createTurn } from './turn.js';
 import { loadAgentConfig } from './config.js';
 import { check, clientFor } from './check.js';
 import { createServer } from './server.js';
@@ -14,5 +15,5 @@ if (AI_ENABLED !== 'true') {
     process.exit(1);
   }
   const client = clientFor(ANTHROPIC_API_KEY);
-  createServer(AI_AGENT_SECRET, (token, signal, record) => check(client, token, signal, record)).listen(8080, '0.0.0.0');
+  createServer(AI_AGENT_SECRET, (token, signal, record) => check(client, token, signal, record), createTurn(client, config)).listen(8080, '0.0.0.0');
 }

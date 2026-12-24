@@ -2,7 +2,7 @@
 
 The files in `agents/` provide guidance. Cube policies and platform permissions still decide which data each person can access.
 
-The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Rule selection, query certification and slash commands are separate work.
+The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Query certification and slash commands remain open.
 
 ## Settings
 
@@ -36,7 +36,7 @@ description: How to compare rates and margins across groups.
 Request the percentage measure at the target grain. Do not average group percentages.
 ```
 
-Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. This release checks the structure only.
+Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. All entries must match. A groups list matches any listed group. Country values match exactly. Chat includes matching always rules immediately. For agent_requested rules it lists descriptions and loads the text only when the model requests a matching name through read_guidance. Keep secrets out of guidance. Conditions select prompt text and grant no data access.
 
 ## Check a change
 

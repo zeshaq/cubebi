@@ -23,6 +23,7 @@ const route = load => lazy(() => load().catch(() => ({ default: PageUnavailable 
 
 const ApproveContent = route(() => import('./pages/ApproveContent.jsx'));
 const Explore = route(() => import('./pages/Explore.jsx'));
+const Chat = route(() => import('./pages/Chat.jsx'));
 const Inbox = route(() => import('./pages/Inbox.jsx'));
 const Home = route(() => import('./pages/Home.jsx'));
 const Dashboards = route(() => import('./pages/Dashboards.jsx'));
@@ -31,6 +32,7 @@ const Model = route(() => import('./pages/Model.jsx'));
 const Queries = route(() => import('./pages/Queries.jsx'));
 const Performance = route(() => import('./pages/Performance.jsx'));
 const Jobs = route(() => import('./pages/Jobs.jsx'));
+const AiUsage = route(() => import('./pages/AiUsage.jsx'));
 const AuditLog = route(() => import('./pages/AuditLog.jsx'));
 const People = route(() => import('./pages/People.jsx'));
 const Groups = route(() => import('./pages/Groups.jsx'));
@@ -189,6 +191,17 @@ export default function App() {
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [unsaved, tellUnsaved] = useUnsaved();
   const { latest, held } = useSessionInStep(user, unsaved);
+  const [status, setStatus] = useState(null);
+  const eligible = user && !held && !user.viewAs && !latest?.viewAs && can('content.read');
+  const chat = eligible && status?.user === user && status.enabled ? status : null;
+  useEffect(() => {
+    if (!eligible) return;
+    let live = true;
+    api.get('/api/chat/status').then(result => {
+      if (live) setStatus({ ...result, user });
+    }).catch(() => { if (live) setStatus({ user, enabled: false }); });
+    return () => { live = false; };
+  }, [user, eligible]);
 
   useEffect(() => {
     const retry = (event) => setRetryCount(event.detail.count);
@@ -243,6 +256,8 @@ export default function App() {
   let page;
   if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} reportId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
   else if (section === 'apply') page = can('content.write') ? <ApproveContent key={id} challenge={id} /> : <NotForRole />;
+  else if (section === 'chat') page = chat ? <Chat retentionDays={chat.retentionDays} />
+    : <div className="page">{eligible && status?.user !== user ? 'Checking chat availability…' : 'Chat is unavailable.'}</div>;
   else if (section === 'inbox') page = <Inbox />;
   else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
   else if (section === 'reports') page = <Reports />;
@@ -251,10 +266,11 @@ export default function App() {
   else if (section === 'queries') page = can('query-log.read') ? <Queries key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'performance') page = can('query-log.read') ? <Performance /> : <NotForRole />;
   else if (section === 'jobs') page = can('admin') ? <Jobs /> : <NotForRole />;
+  else if (section === 'ai-usage') page = can('admin') ? <AiUsage /> : <NotForRole />;
   else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'people') page = can('admin') ? <People key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'groups') page = can('admin') ? <Groups key={id || 'list'} id={id} /> : <NotForRole />;
-  else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
+  else if (section === 'dashboards' && id) page = <Dashboard chat={chat} key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
   else page = <Dashboards navigate={navigate} />;
 
   const onSignedOut = (everywhere = false) => {
@@ -286,6 +302,7 @@ export default function App() {
   return (
     <Shell
       section={section}
+      chat={!!chat}
       banner={(
         <>
           {context && <ViewAsBanner text={context} csrf={latest.csrfToken} unsaved={unsaved} />}

@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { clientFor } from '../src/check.js';
+import type { Config } from '../src/config.js';
+import { createServer } from '../src/server.js';
+import { createTurn, type Handler } from '../src/turn.js';
+
+const config: Config = {
+  state:'ready', settings:{}, certified_queries:[], skills:[],
+  rules:[{ name:'percentages', body:'Use two decimals.', header:{ type:'agent_requested', description:'Percent format' } }],
+};
+const body: Parameters<Handler>[0] = {
+  cubeToken:'private-token', role:'viewer', groups:['group-a'], country:null,
+  messages:[{ role:'user', content:'Test question' }],
+};
+
+function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_turn') {
+  const event = (type:string, data = {}) => 'event: ' + type + '\ndata: ' + JSON.stringify({type,...data}) + '\n\n';
+  const chunks = [event('message_start', {message:{ role:'assistant', content:[], usage:{input_tokens:3,output_tokens:0} }})];
+  for (const [index,name] of (names.length ? names : ['']).entries()) {
+    const content_block = name ? { type:'tool_use',name,id:'call'+index,input:{} } : { type:'text',text:'' };
+    const delta = name ? { type:'input_json_delta',partial_json:name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
+      : { type:'text_delta',text:'Answer' };
+    chunks.push(event('content_block_start',{index,content_block}),event('content_block_delta',{index,delta}),
+      event('content_block_stop',{index}));
+  }
+  chunks.push(event('message_delta',{delta:{stop_reason},usage:{output_tokens:5}}), event('message_stop'));
+  return new Response(chunks.join(''), { headers:{'content-type':'text/event-stream'} });
+}
+
+test('a single turn returns usage and private tool context, then replays approved guidance only to the model', async () => {
+  const prompts: string[] = [];
+  const handler = createTurn(clientFor('fixture', async (_url, init) => {
+    prompts.push(String(init?.body));
+    return stream(prompts.length === 1 ? ['read_guidance'] : []);
+  }), config);
+  const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+  const signal = AbortSignal.timeout(4000);
+  await handler(body,signal,e => events.push(e));
+  assert.deepEqual(events.map(e => e.t),['usage','tool','turn']);
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0]!,/Percent format/);
+  assert.doesNotMatch(prompts[0]!,/two decimals|private-token|group-a|save_report/);
+  const result = events.at(-1);
+  assert.ok(result?.t === 'turn');
+  assert.deepEqual(result.results,[{type:'tool_result',tool_use_id:'call0',content:'{"loaded":true}'}]);
+  await handler({...body, messages:[...body.messages,{role:'assistant',content:result.content},
+    {role:'user',content:result.results}]},signal,e=>events.push(e));
+  assert.deepEqual(events.slice(3).map(e=>e.t),['delta','usage','turn']);
+  assert.match(prompts[1]!,/two decimals/);
+  assert.doesNotMatch(JSON.stringify(events),/two decimals/);
+});
+
+test('viewer cannot invoke SQL or writes, and batches over four are refused before execution', async () => {
+  for (const names of [['query'],['save_report'],Array(5).fill('list_views')]) {
+    const handler = createTurn(clientFor('fixture',async()=>stream(names)),config);
+    const events:string[]=[];
+    await handler(body,AbortSignal.timeout(3000),e=>events.push(e.t));
+    assert.deepEqual(events,['usage','error']);
+  }
+});
+
+test('internal /turn authenticates, limits input, hides failures and propagates disconnect', {timeout:10000}, async t => {
+  let aborted!: () => void;
+  const stopped = new Promise<void>(resolve => { aborted = resolve; });
+  const server = createServer('fixture',async()=>'',async(input,signal,send)=>{
+    if (input.country === 'BD') {
+      await once(signal,'abort');
+      aborted();
+      return;
+    }
+    send({t:'delta',text:'hello'});
+    throw new Error(input.cubeToken);
+  });
+  server.listen(0,'127.0.0.1');
+  t.after(()=>{ server.closeAllConnections(); server.close(); });
+  await once(server,'listening');
+  const addr=server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const post=(data:unknown, authorization='Bearer fixture') => fetch('http://127.0.0.1:'+addr.port+'/turn',{
+    method:'POST',headers:{authorization,'content-type':'application/json'},body:JSON.stringify(data),
+    signal:AbortSignal.timeout(3000),
+  });
+  assert.equal((await post(body,'Bearer wrong')).status,401);
+  assert.equal((await post({...body,messages:[{role:'system',content:'inject'},...body.messages]})).status,400);
+  assert.equal((await post({...body,cubeToken:'x'.repeat(1024*1024)})).status,413);
+  const res=await post(body);
+  assert.equal(res.headers.get('content-type'),'application/x-ndjson');
+  assert.deepEqual((await res.text()).trim().split('\n').map(line=>JSON.parse(line)),
+    [{t:'delta',text:'hello'},{t:'error',code:'unavailable'}]);
+  const pending=await post({...body,country:'BD'});
+  await pending.body!.cancel();
+  await stopped;
+});
+
+test('list_views runs as the session user and carries structured results to the next turn', async t => {
+  const handler = createTurn(clientFor('fixture', async () => stream(['list_views'])),config);
+  let auth = '';
+  t.mock.method(globalThis,'fetch',async (_url:unknown, init:RequestInit)=>{
+    auth = new Headers(init.headers).get('authorization') ?? '';
+    return Response.json({cubes:[]});
+  });
+  const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+  await handler(body,AbortSignal.timeout(3000),e=>events.push(e));
+  assert.equal(auth, body.cubeToken);
+  const result = events.at(-1);
+  assert.ok(result?.t === 'turn');
+  assert.deepEqual(result.results,[{type:'tool_result',tool_use_id:'call0',content:'{"views":[]}'}]);
+  assert.doesNotMatch(JSON.stringify(events),/private-token/);
+});
+
+test('a refused provider response still emits usage and discards provisional text', async () => {
+  const handler = createTurn(clientFor('fixture',async()=>stream([],'refusal')),config);
+  const events:string[]=[];
+  await assert.rejects(handler(body,AbortSignal.timeout(3000),e=>events.push(e.t)));
+  assert.deepEqual(events,['delta','usage','discard']);
+});

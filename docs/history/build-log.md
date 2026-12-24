@@ -11257,3 +11257,9 @@ The [agent tools](/guide/agent-tools) now support bounded, cancellable Semantic 
 Built on [PR 118](https://github.com/zeshaq/cubebi/pull/118). Migrations 0024 and 0025 add private threads, messages and model accounting. Tested concurrent appends and cascading deletion in PostgreSQL, including owner isolation. The [agent configuration](/guide/agent-config) loader uses yaml 2.9.1 (ISC), pinned by the agent lockfile. Configuration validation runs before the enabled agent starts.
 
 Tested [report reads and approved saves](/guide/agent-tools) using two synthetic users and the platform API. Simulated Messages responses exercised text streaming, refusal, fallback usage and hostile catalogue content. The [AI check](/guide/ai-check) stays optional. The user-facing chat stream, budget limits and egress proxy remain open.
+
+## 2026-12-24 — Streaming chat and spending controls
+
+Built on [PR 119](https://github.com/zeshaq/cubebi/pull/119). Added streaming chat, a dashboard panel, conditional rule selection, usage reporting and migrations 0026 and 0027 for spending reservations and chat access. Review caught cancelled waiters occupying queue slots, skipped conversations after deletion and a misleading chart preview for numeric labels. Added a cancellation regression test and adjusted pagination and chart selection.
+
+Tested with disposable PostgreSQL, desktop and narrow browsers, and simulated provider responses. The single platform process owns the queue. The dashboard panel has no automatic tile context yet. Keep the optional AI overlay off in production pending outbound controls.

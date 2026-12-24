@@ -1,6 +1,6 @@
 # Agent tools
 
-These local TypeScript functions are available for the future chat service. The [AI check](/guide/ai-check) still sends only catalogue metadata and a fixed prompt. It does not offer SQL or chart tools. The report tools require a session-bound host and are unavailable in the diagnostic.
+Chat uses the read-only data tools and can request applicable guidance. Report tools are not connected to Chat. The [AI check](/guide/ai-check) still sends only catalogue metadata and a fixed prompt. It does not offer SQL or chart tools. The report tools require a session-bound host and are unavailable in the diagnostic.
 
 The caller supplies the effective role, Cube URL and short-lived signed Cube token separately from the model input. The dispatcher checks the role on every invocation. Cube applies the caller's data policies.
 
