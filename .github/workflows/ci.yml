@@ -101,6 +101,10 @@ jobs:
       - name: Install (npm ci)
         run: npm ci --no-audit --no-fund
 
+      - name: Optional agent tests (offline fixtures)
+        working-directory: agent
+        run: npm ci --no-audit --no-fund && npm test
+
       - name: Builder and test pool isolation
         run: python3 ../tests/builder_pool_test.py
 

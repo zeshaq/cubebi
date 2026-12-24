@@ -10,6 +10,7 @@ import { Browser } from '../driver.mjs';
 import { cubes, dashboard, result } from './fixture.mjs';
 
 let alerts = [];
+const aiChecks = [];
 let checked = 0;
 const loads = [];
 const read = [];
@@ -29,11 +30,20 @@ let queryId;
 api.set('/api/query-log', [record]);
 api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
   reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
+api.set('/api/admin/ai', { enabled: true });
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path === '/api/admin/ai/check' && req.method === 'POST') {
+    let data = '';
+    req.on('data', chunk => { data += chunk; });
+    return req.on('end', () => {
+      aiChecks.push(JSON.parse(data || '{}'));
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ answer: 'Revenue by region' }));
+    });
+  }
   if (path === '/api/reports/7/alerts/15/check' && req.method === 'POST') {
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       checkedAt: '2026-12-15T10:00:00Z', timeZone: 'UTC', answer: 'holds', fired: checked++ === 0,
@@ -190,6 +200,7 @@ try {
     me.permissions.push('query-log.read');
     me.role = 'developer';
     me.permissions.push('cube.sql');
+    const beforeModel = page.requests.length;
     await page.goto('#/model');
     await page.waitFor(() => document.querySelector('.model-view summary'), 'catalogue uses');
     await checkContrast(page,"Full data model");
@@ -199,6 +210,7 @@ try {
     assert.ok(await page.count('.model-view details[open] a[href="#/dashboards/1"]'));
     assert.ok(await page.count('.model-view details[open] a[href^="#/reports/"]'));
     await checkContrast(page, 'Data model');
+    assert.ok(!page.requests.slice(beforeModel).some(r => r.path === '/api/admin/ai'));
     await page.noOverflow();
     me.permissions.pop();
     await page.goto('#/performance');
@@ -215,10 +227,31 @@ try {
     assert.equal(queryId, record.id);
     await checkContrast(page, 'Query history');
     me.permissions.push('admin');
+    api.set('/api/admin/ai', { enabled: false });
     me.role = 'admin';
     await page.goto('#/jobs');
     await page.waitFor(() => document.body.innerText.includes('Report run #42'), 'job history');
     await checkContrast(page, 'Jobs');
+    me.permissions.push('cube.sql');
+    await page.goto('#/model');
+    await page.waitFor(() => document.querySelector('.model-view summary'), 'AI off catalogue');
+    assert.equal(await page.count('[aria-label="AI connection"]'), 0);
+    api.set('/api/admin/ai', { enabled: true });
+    await page.goto('#/jobs');
+    const aiGets = page.requests.filter(r => r.method === 'GET' && r.path === '/api/admin/ai').length;
+    const aiPosts = page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length;
+    const aiChecksBefore = aiChecks.length;
+    await page.goto('#/model');
+    await page.waitFor(() => [...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Check AI'), 'AI check');
+    assert.ok(page.requests.filter(r => r.method === 'GET' && r.path === '/api/admin/ai' && r.status === 200).length > aiGets, 'AI status loaded');
+    assert.equal(page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length, aiPosts, 'no automatic AI check');
+    assert.equal(aiChecks.length, aiChecksBefore);
+    await page.click('button', 'Check AI');
+    await page.waitFor(() => document.body.innerText.includes('Revenue by region'), 'AI answer');
+    assert.deepEqual(aiChecks.slice(aiChecksBefore), [{}]);
+    assert.equal(page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length, aiPosts + 1);
+    assert.ok(await page.eval(() => [...document.querySelectorAll('body *')].some(e => e.childElementCount === 0 && e.textContent.trim() === 'Revenue by region')), 'plain text AI answer');
+    me.permissions.pop();
     me.permissions.splice(-2);
     me.role = 'viewer';
     const reports = api.get('/api/reports');
