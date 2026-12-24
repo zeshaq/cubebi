@@ -21,7 +21,7 @@ async function tabTo(page, selector) {
   assert.fail('Tab did not reach ' + selector);
 }
 
-export async function demoJourney(page) {
+export async function demoJourney(page, since = 0) {
   await tabTo(page, '.page-actions select');
   await page.press('Home');
   for (let i = 0; i < 3; i++) await page.press('ArrowDown');
@@ -52,5 +52,5 @@ export async function demoJourney(page) {
   await page.waitFor(() => !document.querySelector('.side-panel'), 'panel dismissal');
   await page.waitFor(() => document.activeElement.closest('.drill-cell'), 'focus returns to the measure');
   assert.equal(await page.active(), opener);
-  assert.equal(page.requests.filter(r => r.method === 'PUT').length, 0);
+  assert.equal(page.requests.slice(since).filter(r => r.method === 'PUT').length, 0);
 }

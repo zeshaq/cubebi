@@ -40,6 +40,8 @@ import { registerQueryLog } from './routes/queryLog.js';
 import { registerDownloads, checkRender } from './routes/downloads.js';
 import { registerReports } from './routes/reports.js';
 import { registerAlerts } from './routes/alerts.js';
+import { alertLoader } from './alerts/load.js';
+import type { AlertLoad } from './alerts/check.js';
 import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
@@ -52,6 +54,7 @@ import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sess
  */
 export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit' | 'cookies'>> & {
   directoryFetch?: typeof fetch;
+  alertLoad?: AlertLoad;
   oidc?: Oidc;
   audit?: Pick<AuditLog, 'after'>;
 };
@@ -157,7 +160,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
-  registerAlerts(app, pool, onRefused);
+  registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config));
   registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(

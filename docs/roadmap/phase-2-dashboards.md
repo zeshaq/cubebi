@@ -109,7 +109,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.8.1 | Workbook: a named container with report tabs, living in a folder with permissions | M | 1.6.3 | ✅ |
-| 2.8.2 | Duplicate a workbook or report; "add to dashboard" from a workbook | S | 2.8.1 | ☐ |
+| 2.8.2 | Duplicate a workbook or report; "add to dashboard" from a workbook | S | 2.8.1 | ✅ |
 
 ### 2.9 Dashboards as code
 

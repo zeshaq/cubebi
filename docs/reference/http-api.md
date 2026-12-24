@@ -147,6 +147,10 @@ Developers and Admins can use `GET /api/reports?usage=1` for the catalogue. It r
 
 For [report alerts](/guide/report-alerts), use `GET /api/reports/:id/alerts` to list your conditions and eligible measures. POST to the same path with `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":120}}` to save a condition (201). Delete your own condition with `DELETE /api/reports/:id/alerts/:alertId` (204). All three require view access. View-as sessions cannot write conditions.
 
+Use `POST /api/reports/:id/alerts/:alertId/check` with `{}` to check your own condition. This requires report access and permission to query Cube outside view-as mode. Only eligible saved Cube queries qualify. Semantic SQL is unsupported.
+
+The response includes `checkedAt`, `timeZone`, `answer` (`holds`, `holds-not` or `no-data`), `numbers`, a reason when data is missing and `fired`. Only a new match sets `fired` to true. The check updates the baseline without sending a message. The audit entry identifies the report and alert without recording the result values. If another check wins a concurrent update (409), refresh before retrying.
+
 A report is a saved query and how to show it. Its query is of one of two kinds: `json`, a Cube query, or `sql`, a text in Semantic SQL
 ([Reports](/reference/configuration#reports)).
 
@@ -398,6 +402,7 @@ Folders keep reports and dashboards in order and pass their content grants to it
 | `POST /api/folders` | `content.write` | 201 with the new folder. 404 `Referenced item not found` when `parent_id` names no folder |
 | `PUT /api/folders/:id` | `content.write` | 200 with the changed folder. 404 `Not found` when there is no such folder, 404 `Referenced item not found` when `parent_id` names none |
 | `DELETE /api/folders/:id` | `content.write` | 204, also when there was no such folder. 409 while a folder, a report or a dashboard is in it |
+| `POST /api/workbooks/:id/duplicate` | `content.write` | 201 with the new workbook. See [Duplicate a workbook](#duplicate-a-workbook) |
 
 There is no `GET` for one folder, and the tree does not hold what is in the folders: the lists of reports and dashboards do, by their `folder_id`.
 
@@ -407,9 +412,11 @@ There is no `GET` for one folder, and the tree does not hold what is in the fold
 |---|---|---|---|
 | `name` | text, not blank, at most 200 characters. Space at its ends is taken off. Two folders may have the same name, also in the same place | 400 | The name stays |
 | `parent_id` | id of the folder it goes into, or null for none | null | The folder stays where it is |
-| `everyone` | `view`, `edit`, `full` or null | null at Home (private); refused inside a folder | Not used on an update |
+| `everyone` | `view`, `edit`, `full` or null | null at Home (private), refused inside a folder | Not used on an update |
+| `workbook` | boolean | false | Cannot change |
+| `tabs` | report IDs in order | Not accepted on creation | Order stays unchanged |
 
-A `PUT` needs `name` or `parent_id`. `access: "folder"` is allowed with a non-null `parent_id`. On a `PUT` the body is checked before the id. The `:id` of these paths is digits only, without a sign, a space or
+A `PUT` needs `name` or `parent_id` unless reordering workbook tabs. `access: "folder"` is allowed with a non-null `parent_id`. On a `PUT` the body is checked before the id. The `:id` of these paths is digits only, without a sign, a space or
 a leading zero; any other is 400 `bad id`.
 
 The texts of a folder, beside the shared ones:
@@ -457,6 +464,16 @@ At every level the folders are ordered by name, without regard to capitals ([the
   }
 ]
 ```
+
+### Duplicate a workbook
+
+`POST /api/workbooks/:id/duplicate` copies each current tab into a new workbook in one transaction. Send a trimmed, nonblank `name` of at most 200 characters and optionally a `parent_id`. Without a parent the copy is private at Home. A copy inside a folder inherits the destination’s permissions. Grants and alerts stay with the originals, as do existing dashboard links.
+
+The caller needs `content.write`, `view` on the source workbook, `edit` on the destination folder and `cube.semantic-sql` if any report uses Semantic SQL. Missing permission returns 403 without creating anything. A missing workbook or destination returns 404. View-as, a workbook as destination or a move beyond the folder depth limit returns 409.
+
+A successful request returns 201 with the new folder, including `workbook: true` and `tabs` with the new report IDs in order. Each report starts at version 1 with a new UUID and belongs to the caller.
+
+To duplicate a single report, read it and create a copy with `POST /api/reports`.
 
 ### Put something in a folder
 

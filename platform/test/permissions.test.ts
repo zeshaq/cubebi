@@ -219,6 +219,13 @@ describe('the table against the routes', () => {
     ]);
   });
 
+  it('only content writers can duplicate a workbook', () => {
+    expect(PATHS.duplicateWorkbook).toBe('/api/workbooks/:id/duplicate');
+    expect(
+      ROUTE_TABLE.filter((e) => e.path === PATHS.duplicateWorkbook).map((e) => `${e.method} ${e.path} ${e.permission}`),
+    ).toEqual([`POST ${PATHS.duplicateWorkbook} content.write`]);
+  });
+
   it('dashboard draft history is written with content.write throughout', () => {
     expect(PATHS.dashboardDraft).toBe('/api/dashboards/:id/draft');
     expect(PATHS.dashboardVersions).toBe('/api/dashboards/:id/versions');
@@ -768,6 +775,13 @@ describe('the gate, for each role', () => {
       permission: 'content.write',
       reaches: 'db',
     },
+    {
+      method: 'POST',
+      path: '/api/workbooks/1/duplicate',
+      body: { name: 'Copy' },
+      permission: 'content.write',
+      reaches: 'db',
+    },
     { method: 'PUT', path: '/api/folders/1', body: { parent_id: null }, permission: 'content.write', reaches: 'db' },
     { method: 'DELETE', path: '/api/folders/1', permission: 'content.write', reaches: 'db' },
     { method: 'PUT', path: '/api/dashboards/1', body: { folder_id: 1 }, permission: 'content.write', reaches: 'db' },
@@ -883,6 +897,7 @@ describe('the gate, for each role', () => {
       reaches: 'db',
     },
     { method: 'DELETE', path: '/api/reports/1/alerts/1', permission: 'content.read', reaches: 'db' },
+    { method: 'POST', path: '/api/reports/1/alerts/1/check', body: {}, permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     {
       method: 'POST',

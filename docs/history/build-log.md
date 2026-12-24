@@ -11222,3 +11222,9 @@ The previous stack and restore checks expected only three folder references. The
 Built on [c0cbd4c](https://github.com/zeshaq/cubebi/commit/c0cbd4c). [Workbooks](/guide/workbooks) use the existing folder identity, grants, audit actions and move lock. Migration 0021 adds a tab order. Two competing moves into the last slot produced one success and one conflict. Deletion requires an empty workbook. This keeps the report ownership and inheritance rules in the 2.8 plan while avoiding a second grant implementation and bulk deletion.
 
 Migration 0020 stores [personal alert conditions](/guide/report-alerts). A revoked report no longer uses the owner's quota. Saved rules do not trigger checks yet. [Data model](/guide/semantic-model) can still show members when usage lookup fails. The [CLI](/reference/dashboard-format#portable-files) can create private copies after one browser approval. Tested with synthetic sessions, isolated PostgreSQL and a compiled CLI. Closing its input now returns an error. In-place updates remain open.
+
+## 2026-12-24 — Workbook copies and manual alert checks
+
+Built on [875e0c7](https://github.com/zeshaq/cubebi/commit/875e0c7). Copying a [workbook](/guide/workbooks) preserves tab order and creates independent reports in one transaction. Existing dashboard tiles still point to the originals. Tested four simultaneous copies of a 50-tab workbook against PostgreSQL and verified rollback on an audit failure.
+
+Migration 0022 keeps the state and recent readings for [manual checks](/guide/report-alerts). Tested a synthetic session against Cube and PostgreSQL, including masked measures and repeated matches. Separate tests covered concurrent checks, revoked access and recovery after a match. Scheduling, notifications and a browsable history remain open.

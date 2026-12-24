@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import Button from '../ui/Button.jsx';
+import AlertResult from './AlertResult.jsx';
 import Field from '../ui/Field.jsx';
 
 const reasons = {
@@ -30,6 +31,8 @@ function AlertEditor({ reportId }) {
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(null);
+  const [results, setResults] = useState({});
   const [condition, setCondition] = useState('above');
   const [measure, setMeasure] = useState('');
   const [value, setValue] = useState('');
@@ -45,6 +48,23 @@ function AlertEditor({ reportId }) {
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [path, retry]);
+
+  async function check(id) {
+    if (busy) return;
+    setBusy(true);
+    setChecking(id);
+    setResults(old => ({ ...old, [id]: null }));
+    setError('');
+    try {
+      const result = await api.post(path + '/' + id + '/check', {});
+      setResults(old => ({ ...old, [id]: result }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setChecking(null);
+      setBusy(false);
+    }
+  }
 
   async function save(id) {
     if (busy) return;
@@ -73,7 +93,7 @@ function AlertEditor({ reportId }) {
   if (data.viewAs) return <p>End view as to manage your alerts.</p>;
   return (
     <>
-      <p>Alerts use the saved report, without temporary filters. Only you see your conditions. Checks and notifications are not active yet.</p>
+      <p>Alerts use the saved report, without temporary filters. Only you see your conditions. Choose Check now to evaluate a condition. Checks are manual and send no notifications.</p>
       {data.measures.length ? (
         <form aria-label="New alert" className="audit-filters" onSubmit={e => { e.preventDefault(); save(); }}>
           <Field label="Measure">
@@ -98,9 +118,17 @@ function AlertEditor({ reportId }) {
       {error && <p role="alert">{error}</p>}
       <p role="status">{data.items.length} saved on this report</p>
       {data.items.map(({ id, measure: name, rule }) => (
-        <div key={id} className="row">
-          <span style={{ overflowWrap: 'anywhere' }}>{name} · {describe(rule)}{!data.measures.includes(name) && ' · No longer available'}</span>
-          <Button variant="link-danger" disabled={busy} aria-label={`Remove alert ${id} for ${name}`} onClick={() => save(id)}>Remove</Button>
+        <div key={id}>
+          <div className="row">
+            <span style={{ overflowWrap: 'anywhere' }}>{name} · {describe(rule)}{!data.measures.includes(name) && ' · No longer available'}</span>
+            {data.measures.includes(name) && (
+              <Button disabled={busy} aria-label={`Check now for ${name}, alert ${id}`} onClick={() => check(id)}>
+                {checking === id ? 'Checking…' : 'Check now'}
+              </Button>
+            )}
+            <Button variant="link-danger" disabled={busy} aria-label={`Remove alert ${id} for ${name}`} onClick={() => save(id)}>Remove</Button>
+          </div>
+          {results[id] && <AlertResult result={results[id]} />}
         </div>
       ))}
     </>
@@ -112,7 +140,7 @@ export default function ReportAlerts({ reportId }) {
   return (
     <details className="card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
       <summary style={{ cursor: 'pointer' }}>Alerts</summary>
-      {opened && <AlertEditor reportId={reportId} />}
+      {opened && <AlertEditor key={reportId} reportId={reportId} />}
     </details>
   );
 }

@@ -1,5 +1,5 @@
 // Can a report be watched by an alert, and with which Cube query? (Plan 4.4, package 2; tasks 4.5.1 and 4.5.2.) Pure
-// functions: no database, no clock, no network. Saved alerts use alertTarget. Query execution comes later.
+// functions: no database, no clock, no network. Saved alerts use alertTarget. Manual checks run the planned query in alerts/check.ts.
 //
 // - alertTarget reads a report and gives what an alert needs to know about it, or the one reason why it cannot be watched
 //   (D-4.5-d: at first only one plain Cube query without a splitting dimension).

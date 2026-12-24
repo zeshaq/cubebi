@@ -155,6 +155,13 @@ export class World {
       case GRANT_SQL.folder:
       case FOLDER_SQL.one:
         return reply(one(this.folders, a));
+      case FOLDER_SQL.workbook: {
+        const id = Math.max(0, ...this.folders.map((f) => f.id)) + 1;
+        this.folder(id, b as number | null, c as string);
+        return change(this.folders, id, { name: a as string, workbook_tabs: [] });
+      }
+      case FOLDER_SQL.reorder:
+        return change(this.folders, a, { workbook_tabs: b as number[] });
       case FOLDER_SQL.insert:
         return reply([{ id: ID, name: a, parent_id: b, owner_sub: c, created_at: 't1', updated_at: 't2' }]);
       case FOLDER_SQL.update:
@@ -190,6 +197,19 @@ export class World {
         return reply(this.dashboards.filter((d) => String(d.id) === a));
       case LINK_SQL.set:
         return reply([{ slug: b }]);
+      case ALERT_SQL.check:
+        return reply([
+          {
+            measure: 'made.up',
+            rule: { kind: 'level', is: 'above', line: 0 },
+            generation: 0,
+            earlier: [],
+            check_state: null,
+            basis: null,
+          },
+        ]);
+      case ALERT_SQL.save:
+        return reply([{ id: ID }]);
       case ALERT_SQL.insert:
       case ALERT_SQL.delete:
         return reply([{ id: ID, measure: 'made.up', rule: { kind: 'unusual' } }]);

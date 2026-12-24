@@ -191,6 +191,7 @@ async function main() {
       ['POST', '/api/reports/0/download', {}], ['POST', '/api/dashboards/0/download', {}],
       ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
       ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],
+      ['POST', '/api/workbooks/0/duplicate', {}],
       ['GET', '/api/folders/0/grants'], ['PUT', '/api/folders/0/grants', {}],
       ['GET', '/api/people'],
       ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
@@ -199,6 +200,7 @@ async function main() {
       ['DELETE', '/api/dashboards/0'], ['POST', '/api/dashboards/0/items', {}],
       ['PUT', '/api/dashboards/0/items/0', {}], ['DELETE', '/api/dashboards/0/items/0'],
       ['GET', '/api/query-performance'], ['GET', '/api/admin/jobs'],
+      ['POST', '/api/reports/0/alerts/0/check', {}],
       ['PUT', '/api/dashboards/0/order', {}], ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'],
       ['GET', '/cubejs-api/v1/load'], ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
     ];
