@@ -155,6 +155,24 @@ try {
     me.permissions.splice(-2);
     me.role = 'viewer';
     console.log(theme, width, 'passed');
+    const reports = api.get('/api/reports');
+    const pair = reports.slice(0, 2);
+    api.set('/api/folders', [{ id: 99, name: 'Sales workbook', children: [], parent_id: null,
+      workbook: true, tabs: pair.map(r => r.id), access: 'view' }]);
+    api.set('/api/reports', pair.map(r => ({ ...r, folder_id: 99 })));
+    await page.goto('#/home/99');
+    await page.waitFor(() => document.querySelector('.workbook h2'), 'first workbook report');
+    assert.equal(await page.text('.workbook h2'), pair[0].name);
+    await page.focus('.workbook-tabs button');
+    await page.press('ArrowRight');
+    await page.waitFor(() => document.querySelector('.workbook-tabs button:last-child[aria-pressed=true]') &&
+      document.querySelector('.workbook h2')?.innerText === document.querySelector('.workbook-tabs button:last-child').innerText, 'keyboard tab');
+    assert.equal(await page.text('.workbook h2'), pair[1].name);
+    await page.settled();
+    await checkContrast(page, 'Workbook');
+    assert.equal(await page.count('.workbook > .row button'), 0);
+    api.set('/api/folders', []);
+    api.set('/api/reports', reports);
   }
   assert.deepEqual(page.problems, []);
 } catch (e) {
