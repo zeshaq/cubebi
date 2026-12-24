@@ -25,6 +25,8 @@ import {
   recordMove,
   requireMove,
   shownFolder,
+  maySeeSql,
+  RoleRefused,
 } from '../contentAccess.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -69,6 +71,11 @@ export const FOLDER_SQL = {
    ) END AS tabs FROM folders f ORDER BY lower(name), name, id`,
   workbook:
     'INSERT INTO folders (name, parent_id, owner_sub, workbook_tabs) VALUES ($1,$2,$3,ARRAY[]::int[]) RETURNING *',
+  sourceTabs: `WITH locked AS MATERIALIZED (
+      SELECT id,query_kind FROM reports WHERE folder_id=$1 ORDER BY id FOR SHARE
+    ) SELECT id,query_kind FROM locked ORDER BY array_position($2::int[],id),id`,
+  copyTab: `INSERT INTO reports(name,description,query,query_kind,viz,folder_id,owner_sub)
+    SELECT name,description,query,query_kind,viz,$3,$4 FROM reports WHERE id=$1 AND folder_id=$2 RETURNING id`,
   members: 'SELECT id FROM reports WHERE folder_id=$1 ORDER BY id FOR UPDATE',
   reorder: 'UPDATE folders SET workbook_tabs=$2, updated_at=now() WHERE id=$1 RETURNING *',
   /**
@@ -219,6 +226,57 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         return shownFolder(state, who, await changed(db, row));
       });
       res.status(201).json(folder);
+    }),
+  );
+
+  app.post(
+    PATHS.duplicateWorkbook,
+    contentRoute('POST', PATHS.duplicateWorkbook, onRefused, async (req, res, who, needs) => {
+      if (who.sub === null) throw new HttpError(409, 'End view as before copying a workbook');
+      const id = parseDbId(req.params.id);
+      const body = req.body as Body;
+      onlyKeys(body, FIELDS);
+      const name = requireLabel(body, 'name', MAX_FOLDER_NAME);
+      const parentId = referenceField(body, 'parent_id') ?? null;
+      const actor = actorOf(res);
+      const result = await inTransaction(pool, async (db) => {
+        // Serialize grants, moves and tab ordering. Also lock each report
+        // against edits and deletes until both copies and audit records commit.
+        await db.query(FOLDER_SQL.lock);
+        const source = (await db.query<FolderRow>(FOLDER_SQL.one, [id])).rows[0];
+        if (!source) throw new HttpError(404, 'Not found');
+        const state = await loadContent(db, []);
+        state.require(who, folderObject(source), needs);
+        if (source.workbook_tabs == null) throw new HttpError(404, 'Not found');
+        state.requireDestination(who, parentId);
+        if (state.isWorkbook(parentId)) throw new HttpError(409, 'Workbooks hold reports only');
+        await checkPlace(db, null, parentId);
+
+        // Folder view grants at least view on every child. SQL text also
+        // needs the role permission, even when the caller owns the workbook.
+        const { rows } = await db.query<{ id: number; query_kind: string }>(FOLDER_SQL.sourceTabs, [
+          id,
+          source.workbook_tabs,
+        ]);
+        if (rows.length > 50) throw new HttpError(409, 'A workbook can hold up to 50 reports');
+        if (!maySeeSql(who) && rows.some((r) => r.query_kind === 'sql')) throw new RoleRefused();
+
+        const copy = (await db.query<FolderRow>(FOLDER_SQL.workbook, [name, parentId, actor.sub])).rows[0];
+        if (!copy) throw new Error('Missing workbook copy');
+        await writeRecord(db, { actor, action: 'folder.create', objectId: copy.id });
+        const tabs: number[] = [];
+        for (const report of rows) {
+          const inserted = (await db.query<{ id: number }>(FOLDER_SQL.copyTab, [report.id, id, copy.id, actor.sub]))
+            .rows[0];
+          if (!inserted) throw new Error('Missing report copy');
+          tabs.push(inserted.id);
+          await writeRecord(db, { actor, action: 'report.create', objectId: inserted.id });
+        }
+        const ordered = (await db.query<FolderRow>(FOLDER_SQL.reorder, [copy.id, tabs])).rows[0];
+        if (!ordered) throw new Error('Missing workbook order');
+        return shownFolder(state, who, present({ ...ordered, tabs }));
+      });
+      res.status(201).set('Cache-Control', 'no-store').json(result);
     }),
   );
 

@@ -414,6 +414,7 @@ describe('the class of every entry of the permission table', () => {
       'DELETE /api/reports/:id full report',
       'GET /api/folders list',
       'HEAD /api/folders list',
+      'POST /api/workbooks/:id/duplicate view folder',
       'POST /api/folders create',
       'PUT /api/folders/:id edit folder',
       'DELETE /api/folders/:id full folder',
@@ -482,6 +483,9 @@ describe('through the app', () => {
     ACCESS_SQL.removeGrant,
     AUDIT_SQL.insert,
     FOLDER_SQL.insert,
+    FOLDER_SQL.copyTab,
+    FOLDER_SQL.workbook,
+    FOLDER_SQL.reorder,
     FOLDER_SQL.update,
     FOLDER_SQL.delete,
     LINK_SQL.set,
@@ -515,6 +519,7 @@ describe('through the app', () => {
     'PUT /api/dashboards/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/folders/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/reports/:id': REPORT,
+    'POST /api/workbooks/:id/duplicate': { name: 'Copy' },
     'PUT /api/folders/:id': { name: 'x' },
     'PUT /api/dashboards/:id': { name: 'x' },
     'POST /api/dashboards/:id/items': { report_id: ID },
@@ -564,6 +569,7 @@ describe('through the app', () => {
               widgets: [],
             },
           });
+        if (e.name.endsWith('/duplicate')) app.world.folders[0]!.workbook_tabs = [];
         app.world.grants = [];
         app.world.grant('report', ID, 'everyone', 'full'); // what a tile shows; the object under test is set next
         app.world.grants = app.world.grants.filter((g) => g[`${e.on}_id`] !== ID);
