@@ -18,6 +18,7 @@ test('the model supplies only a single SELECT and cannot replace the Cube identi
   });
   const send = t.mock.method(globalThis, 'fetch', async () => { throw new Error(); });
   for (const invalid of [null, undefined, 'SELECT 1', [], {}, { sql: 1 }, { sql: ' ' }, { sql: 'DELETE FROM sales' },
+    { sql: `SELECT city AS "city'" FROM sales WHERE __user = 'other'` },
     { sql: "SELECT city FROM sales WHERE __user = 'other'" }, { sql: 'SELECT "__USER" FROM sales' }, { ...input, token },
     { ...input, cubeUrl: base }, { ...input, cubeToken: 'forged' }, { sql: 'SELECT 1; SELECT 2' }, { sql: 'SELECT ' + 'x'.repeat(8192) }]) {
     const result = await toChart(base, token, invalid, signal);

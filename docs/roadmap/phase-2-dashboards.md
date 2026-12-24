@@ -1,6 +1,6 @@
 # Phase 2: Dashboards and exploration
 
-**Milestone M2: Dashboards people want to use · Status: Tasks complete on 2026-12-24, demo verification open · Rough effort: 6–9 weeks**
+**Milestone M2: Dashboards people want to use · Status: Complete on 2026-12-24 · Rough effort: 6–9 weeks**
 
 Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). Editors can publish shared drafts and restore
 earlier versions. Readers can switch fields and time grains. Explore supports ranking and period comparisons.
@@ -144,15 +144,9 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 ### Verification notes, 2026-12-24
 
-- The [retail walkthrough](/guide/dashboards#build-a-retail-sales-dashboard) builds a dashboard with a time-grain
-  switcher and a link to the seeded Sales overview. The [CI demo](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh)
-  covers date changes, cross-filtering and detail rows. The combined browser journey through the switcher and the linked
-  dashboard still needs verification.
-- [Shared links](/reference/dashboard-format#sharing-a-filtered-view) carry explicit selections. Each reader's permissions
-  and profile defaults still apply.
-- The [portable file test](https://github.com/zeshaq/cubebi/blob/8315258/tests/api/dashboard-content.test.mjs)
-  imports, publishes and exports a copy. It checks report definitions and rewritten links. It does not delete the
-  source first. [ADR 0056](/decisions/0056-content-files) explains why the copy has new identities.
+- The [CI demo](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh) uses synthetic data. On desktop and narrow screens it selects France, quarterly grouping and a product cross-filter. Reopening the copied link restores the same headline query. Following the category link opens the filtered Sales overview.
+- [Shared links](/reference/dashboard-format#sharing-a-filtered-view) carry explicit selections. Reader permissions and profile defaults still apply.
+- The portable file test deletes the dashboard and report after export, applies the file, publishes and compares the entire exported file. Only the fresh dashboard and report IDs and the corresponding report reference differ, as specified in [ADR 0056](/decisions/0056-content-files).
 
 ## Out of scope for this phase
 

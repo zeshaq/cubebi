@@ -672,3 +672,9 @@ To decode the current reference, run
 ```sh
 node -e "process.stdout.write(Buffer.from(require('./tests/ui/demo/sales-overview.json').png, 'base64'))" > sales-overview.png
 ```
+
+## Agent tool access matrix
+
+Run `npm ci && npm test` in `agent/` for the offline tests. The additional `agent/test/access.mjs` integration test needs an isolated sample Cube with a loopback endpoint. Set `CUBE_URL` and `CUBEJS_API_SECRET` in the test process only, using the disposable instance's settings. Run `node agent/test/access.mjs` from the repository root after building the agent.
+
+The test reuses the ten Phase 1 identity cases. It compares the agent's city-level results with the same identity's direct Cube response, checks country restrictions and cost masking, and checks visible members against metadata. Hidden cubes and identity changes must be refused. The deployed agent has no signing secret.

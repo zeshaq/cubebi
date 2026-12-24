@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Add local Semantic SQL and chart conversion tools for the future chat service. The admin AI check remains metadata-only.
+
 - Administrators can opt into an AI connection check that suggests a question from visible model metadata. The feature is disabled by default.
 
 - Create workbooks in Home, reorder report tabs and share them through folder permissions.

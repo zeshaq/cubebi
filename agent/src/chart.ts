@@ -99,7 +99,8 @@ export async function toChart(cubeUrl: string, cubeToken: string, input: unknown
   const sql = readSql(input);
   if (!sql) return { error: 'Supply only sql with one SELECT of at most 8192 characters, without comments.' };
   if (!cubeToken.trim()) return { error: 'Sign in to convert a query.' };
-  const identifiers = sql.replace(/'(?:''|[^'])*'/g, '?');
+  // Consume quoted identifiers as a unit so their apostrophes cannot hide a later clause.
+  const identifiers = sql.replace(/'(?:''|[^'])*'|"(?:""|[^"])*"/g, text => text.startsWith("'") ? '?' : text);
   const clauses = identifiers.replace(/"(?:""|[^"])*"/g, '?');
   if (/\b__user\b/i.test(identifiers) || /\b(having|offset|union|intersect|except|fetch)\b/i.test(clauses)) {
     return { error: 'Use a simpler SELECT without identity overrides, set operations or unsupported clauses.' };

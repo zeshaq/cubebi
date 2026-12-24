@@ -25,15 +25,15 @@ The optional [AI check](/guide/ai-check) runs one admin diagnostic. Chat, the eg
 
 ### 3.2 Tools
 
-Every tool runs with the signed-in user's Cube token. Tool inputs are validated against strict schemas.
+See [Agent tools](/guide/agent-tools) for the implemented local functions. Every tool runs with the signed-in user's Cube token. Tool inputs are validated against strict schemas.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.2.1 | `list_views`: views, members, descriptions and `meta.ai_context` from `/v1/meta`, shaped for the model | S | 3.1.1, 1.4.1 | ✅ |
-| 3.2.2 | `query`: Semantic SQL through `/v1/cubesql`; row cap; errors returned to the model so it can correct itself; cancellable | M | 3.2.1 | ☐ |
-| 3.2.3 | `to_chart`: convert the SQL to a builder query (`/v1/convert-query`) and pick a chart type | S | 3.2.2 | ☐ |
+| 3.2.2 | `query`: Semantic SQL through `/v1/cubesql`; row cap; errors returned to the model so it can correct itself; cancellable | M | 3.2.1 | ✅ |
+| 3.2.3 | `to_chart`: convert the SQL to a builder query (`/v1/convert-query`) and pick a chart type | S | 3.2.2 | ✅ |
 | 3.2.4 | `save_report` and `get_report`, respecting folder permissions | S | 3.2.3, 1.6.3 | ☐ |
-| 3.2.5 | Tests: the agent cannot obtain a row or member the user cannot (reuse the Phase 1 matrix) | M | 3.2.2, 1.4.7 | ☐ |
+| 3.2.5 | Tests: the agent cannot obtain a row or member the user cannot (reuse the Phase 1 matrix) | M | 3.2.2, 1.4.7 | ✅ |
 
 ### 3.3 Chat backend
 

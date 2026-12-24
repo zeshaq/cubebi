@@ -80,20 +80,31 @@ test('invalid tool inputs and context resolve to an error before fetch', async (
 test('both SQL tools pass the session token only to Cube and honor cancellation', async t => {
   for (const name of ['query', 'to_chart']) {
     const controller = new AbortController();
-    const seen: RequestInit[] = [];
-    const mock = t.mock.method(globalThis, 'fetch', async (_url: URL, options: RequestInit) => {
+    const seen: { url: URL; options: RequestInit }[] = [];
+    const mock = t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+      seen.push({ url: new URL(url), options });
       if (options.method === 'DELETE') return new Response(null);
-      seen.push(options);
       controller.abort();
       options.signal?.throwIfAborted();
       throw new Error('Expected the combined signal to abort');
     });
     await assert.rejects(runTool(ctx('developer'), name, { sql: 'SELECT city FROM sales' }, controller.signal),
       { name: 'AbortError' });
-    assert.equal(seen.length, 1);
-    assert.equal(new Headers(seen[0]?.headers).get('authorization'), 'synthetic-token');
-    assert.equal(seen[0]?.redirect, 'error');
-    assert.equal(seen[0]?.signal?.aborted, true);
+    assert.equal(seen.length, name === 'query' ? 2 : 1);
+    for (const { url, options } of seen) {
+      assert.equal(url.origin, 'http://cube:4000');
+      assert.equal(new Headers(options.headers).get('authorization'), 'synthetic-token');
+      assert.equal(options.redirect, 'error');
+    }
+    const first = seen[0]!;
+    assert.equal(first.url.pathname, '/cubejs-api/v1/' + (name === 'query' ? 'cubesql' : 'convert-query'));
+    assert.equal(first.options.signal?.aborted, true);
+    if (name === 'query') {
+      const id = new Headers(first.options.headers).get('x-request-id');
+      assert.ok(id);
+      assert.equal(seen[1]?.options.method, 'DELETE');
+      assert.equal(seen[1]?.url.pathname, '/cubejs-api/v1/running-query/' + id);
+    }
     mock.mock.restore();
   }
 });
