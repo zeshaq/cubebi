@@ -54,12 +54,12 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.5.1 | An alert on a report's measure: above/below a threshold, change versus the previous period, or "is unusual" | M | 4.1.2 | ✅ |
-| 4.5.2 | Evaluation rules: use the last complete period; fire only when the condition starts to hold, not on every check while it holds, and not when it stops | M | 4.5.1 | ☐ |
-| 4.5.3 | "Is unusual": outside median ± 3 × MAD, needing at least 8 earlier values; reports without a time dimension keep their last 30 checks as history | M | 4.5.2 | ☐ |
+| 4.5.2 | Evaluation rules: use the last complete period; fire only when the condition starts to hold, not on every check while it holds, and not when it stops | M | 4.5.1 | ✅ |
+| 4.5.3 | "Is unusual": outside median ± 3 × MAD, needing at least 8 earlier values; reports without a time dimension keep their last 30 checks as history | M | 4.5.2 | ✅ |
 | 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link | S | 4.5.2, 4.3.1 | ☐ |
-| 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ☐ |
+| 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ✅ |
 
-[Report alerts](/guide/report-alerts) now store private conditions. Evaluation rules have pure function tests. Scheduling, persistent evaluation state and delivery remain open.
+[Report alerts](/guide/report-alerts) support manual checks and keep state across checks. Scheduling, a visible history and message delivery remain open.
 
 ### 4.6 Inbox
 

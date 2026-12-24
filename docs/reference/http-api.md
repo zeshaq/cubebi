@@ -147,6 +147,10 @@ Developers and Admins can use `GET /api/reports?usage=1` for the catalogue. It r
 
 For [report alerts](/guide/report-alerts), use `GET /api/reports/:id/alerts` to list your conditions and eligible measures. POST to the same path with `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":120}}` to save a condition (201). Delete your own condition with `DELETE /api/reports/:id/alerts/:alertId` (204). All three require view access. View-as sessions cannot write conditions.
 
+Use `POST /api/reports/:id/alerts/:alertId/check` with `{}` to check your own condition. This requires report access and permission to query Cube outside view-as mode. Only eligible saved Cube queries qualify. Semantic SQL is unsupported.
+
+The response includes `checkedAt`, `timeZone`, `answer` (`holds`, `holds-not` or `no-data`), `numbers`, a reason when data is missing and `fired`. Only a new match sets `fired` to true. The check updates the baseline without sending a message. The audit entry identifies the report and alert without recording the result values. If another check wins a concurrent update (409), refresh before retrying.
+
 A report is a saved query and how to show it. Its query is of one of two kinds: `json`, a Cube query, or `sql`, a text in Semantic SQL
 ([Reports](/reference/configuration#reports)).
 

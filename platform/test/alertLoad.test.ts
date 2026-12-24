@@ -67,3 +67,14 @@ it.each([
   });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('drops malformed groups and country before signing the alert query', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: [] }));
+  vi.stubGlobal('fetch', send);
+  await load({ ...session, claims: { groups: ['finance', 7], country: ['France'] } }, query);
+  const headers = new Headers(send.mock.calls[0]![1]?.headers);
+  expect(jwt.verify(headers.get('authorization')!, config.cubeApiSecret)).toMatchObject({
+    cubeCloud: { groups: [], userAttributes: {} },
+    cubebi: { role: 'viewer' },
+  });
+});

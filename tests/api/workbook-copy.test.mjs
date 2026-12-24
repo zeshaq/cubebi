@@ -8,6 +8,8 @@ test('copying a shared workbook preserves order with independent private reports
   const o = objects(t);
   const book = await o.folder({ workbook: true });
   const reports = [await o.report(), await o.report()];
+  assert.equal(book.everyone_access, 'full');
+  assert.equal(reports[0].everyone_access, 'full');
   const dashboard = await o.dashboard();
   await o.tile(dashboard.id, reports[0].id);
   for (const r of reports) {

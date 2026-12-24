@@ -13,7 +13,7 @@ The [inbox](/guide/inbox) shows direct shares and terminal job failures. Reports
 
 The Monitor menu gives Developers and Admins [query history](/guide/query-history) and [performance metrics](/guide/query-performance). Admins can also inspect [job runs](/guide/jobs).
 
-[Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Alert conditions](/guide/report-alerts) can be saved but checks are inactive.
+[Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Alert conditions](/guide/report-alerts) can be checked manually. Scheduling and notifications remain open.
 
 ## How to read this
 
