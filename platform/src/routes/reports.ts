@@ -18,6 +18,7 @@ import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
 import {
   contentRoute,
+  dashboardObject,
   ContentState,
   loadContent,
   maySeeSql,
@@ -34,7 +35,7 @@ import { validateParams } from '../sqlParams.js';
 import { LAYOUT_SQL, withoutTiles } from '../dashboardLayout.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
-import { PATHS, type RefusalHook } from '../permissions.js';
+import { PATHS, roleHolds, type RefusalHook } from '../permissions.js';
 import {
   everyoneField,
   useFolderAccess,
@@ -109,6 +110,9 @@ export function reportFields(body: Body, { kindRequired }: { kindRequired: boole
 /** The statements (the unit tests answer them in a stand-in client). */
 export const REPORT_SQL = {
   list: 'SELECT * FROM reports ORDER BY updated_at DESC',
+  usage: `SELECT d.id, d.name, d.owner_sub, d.folder_id, array_agg(DISTINCT i.report_id) AS ids
+          FROM dashboards d JOIN dashboard_items i ON i.dashboard_id=d.id
+          WHERE d.published_version > 0 GROUP BY d.id ORDER BY d.name, d.id`,
   one: 'SELECT * FROM reports WHERE id = $1',
   insert:
     'INSERT INTO reports (name, description, query, query_kind, viz, owner_sub, version) ' +
@@ -133,12 +137,32 @@ export const REPORT_SQL = {
 export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
   app.get(
     PATHS.reports,
-    contentRoute('GET', PATHS.reports, onRefused, async (_req, res, who) => {
+    contentRoute('GET', PATHS.reports, onRefused, async (req, res, who) => {
+      const usage = req.query.usage === '1';
+      if (usage && !roleHolds(who.role, 'cube.sql')) throw new RoleRefused();
       const reports = await inSnapshot(pool, async (db) => {
-        const { rows } = await db.query<ReportRow>(REPORT_SQL.list);
+        const { rows } = await db.query<ReportRow & { name: string }>(REPORT_SQL.list);
+        if (usage) {
+          // Same snapshot and permission checks on both ends of every published tile.
+          const { rows: boards } = await db.query<DashboardRow & { name: string; ids: number[] }>(REPORT_SQL.usage);
+          const state = await loadContent(db, [...rows.map(reportObject), ...boards.map(dashboardObject)]);
+          const links = new Map<number, { id: number; name: string }[]>();
+          for (const board of boards) {
+            if (!state.mayView(who, dashboardObject(board))) continue;
+            for (const id of board.ids) {
+              const list = links.get(id) ?? [];
+              list.push({ id: board.id, name: board.name });
+              links.set(id, list);
+            }
+          }
+          return rows
+            .filter((r) => r.query_kind === 'json' && state.mayView(who, reportObject(r)))
+            .map(({ id, name, query }) => ({ id, name, query, dashboards: links.get(id) ?? [] }));
+        }
         const state = await loadContent(db, rows.map(reportObject));
         return rows.filter((r) => state.mayView(who, reportObject(r))).map((r) => shownReport(state, who, r));
       });
+      if (usage) res.set('Cache-Control', 'no-store');
       res.json(reports);
     }),
   );

@@ -161,6 +161,15 @@ export class World {
           ...(b === null ? {} : { name: b as string }),
           ...(c ? { parent_id: d as number | null } : {}),
         });
+      case REPORT_SQL.usage:
+        return reply(
+          this.dashboards
+            .filter((d) => d.published_version !== 0)
+            .map((d) => ({
+              ...d,
+              ids: [...new Set(this.tiles.filter((t) => t.dashboard_id === d.id).map((t) => t.report_id))],
+            })),
+        );
       case REPORT_SQL.list:
         return reply(this.reports);
       case REPORT_SQL.one:

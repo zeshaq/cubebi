@@ -1,0 +1,19 @@
+.model-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.model-filters .field { min-width: 0; flex: 1 1 150px; }
+.model-filters .field:first-child { flex: 3 1 220px; }
+.model-filters :is(input, select) { min-width: 0; }
+.model-view :is(h2, p, code, a, strong) { overflow-wrap: anywhere; }
+.model-view .data-table { table-layout: fixed; }
+.model-view .data-table :is(th, td) { white-space: normal; vertical-align: top; overflow-wrap: anywhere; padding: 10px 6px; }
+.model-view .data-table th { position: static; }
+.model-view .data-table th:nth-child(3) { width: 12%; }
+.model-view .data-table th:nth-child(4) { width: 32%; }
+.model-view summary { cursor: pointer; color: var(--accent); }
+.model-view ul { padding-left: 18px; margin: 4px 0; }
+.model-view li { padding: 4px 0; }
+@media (max-width: 760px) {
+  .model-view thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .model-view tr { display: block; padding: 12px 0; border-top: 1px solid var(--hairline); }
+  .model-view .data-table td { display: block; border: 0; padding: 3px 0; }
+  .model-view .data-table td:first-child { font-weight: 600; }
+}
