@@ -651,6 +651,11 @@ enables cross-filtering. Existing dashboards keep their settings. The browser ch
 opens the underlying orders and returns to the selected measure. CI checks the queries for another tile and the detail
 rows. The full-stack dashboard check on a fresh copy uses the same keyboard sequence.
 
+At both widths, a second dashboard fixture combines a country control, a time-grain switcher and a product cross-filter.
+Chromium leaves the dashboard and opens its copied address. CI verifies the restored quarterly query contains both
+filters. It then follows the model's category link to Sales overview and checks the category in the destination query.
+The link lookup and Cube responses are synthetic.
+
 The desktop light and narrow dark runs check names and roles in Chromium’s accessibility tree and sample visible
 text contrast on Home, Dashboards, Sales overview, Saved reports, Top products and Explore. The contrast probe
 requires 4.5:1 for normal text and 3:1 for large text. It skips drawings, image backgrounds, translucent text and

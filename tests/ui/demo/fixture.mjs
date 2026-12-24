@@ -36,6 +36,8 @@ const values = {
   product: ['Travel case', 'Laptop', 'Headphones'], segment: ['Home', 'Office', 'Education'],
   country: ['France', 'Germany', 'Spain'], order_id: ['ORD-1001', 'ORD-1002'],
 };
+// Match products.category's model link. Cube resolves the URL for one category.
+const link = 'sales.category___link_detail_url';
 const names = name => name.endsWith('.order_id') ? 'Order number' : name.split('.')[1].replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 const field = (name, type) => ({ name, type, shortTitle: names(name), title: names(name), isVisible: true, public: true });
 export const cubes = ['sales', 'orders_overview'].map(name => ({
@@ -47,7 +49,16 @@ export const cubes = ['sales', 'orders_overview'].map(name => ({
   })),
 }));
 
+const sales = cubes.find(c => c.name === 'sales');
+sales.dimensions.find(d => d.name === 'sales.category').links = [{ name: 'detail', dashboard: 'category-detail' }];
+sales.dimensions.push({ ...field(link, 'string'), synthetic: true });
+
 export function result(q) {
+  if (q.dimensions?.[0] === link) {
+    const category = q.filters.find(f => f.member === 'sales.category').values[0];
+    return { queryType: 'regularQuery', results: [{ query: q, annotation: { dimensions: { [link]: field(link, 'string') } },
+      data: [{ [link]: '/dashboard/category-detail?sales.category=' + encodeURIComponent(category) }] }], pivotQuery: q };
+  }
   const valuesFor = d => /\.(ordered_at|created_at)$/.test(d) ? ['2025-01-01T00:00:00.000'] : values[d.split('.')[1]];
   const dimensions = q.dimensions || [];
   const measures = q.measures || [];
@@ -74,3 +85,17 @@ export function result(q) {
   }
   return { queryType: 'regularQuery', results: [{ query, annotation, data, lastRefreshTime: '2025-12-31T12:00:00Z' }], pivotQuery: { ...query, queryType: 'regularQuery' } };
 }
+
+// A second dashboard leaves the seeded overview and its visual baseline untouched.
+export const regional = {
+  id: 2, name: 'Regional overview', access: 'view', item_count: 2,
+  items: [{ id: 8, width: 2, report: reports.get('k') }, { id: 9, width: 2, report: reports.get('t') }],
+  layout: { crossFilter: true, widgets: [
+    { id: 'country', type: 'filter', label: 'Country', member: 'sales.country', operator: 'equals', values: [],
+      defaultFrom: 'country', position: { x: 0, y: 0, w: 6, h: 4 } },
+    { id: 'grain', type: 'time-grain', label: 'Group by', grains: ['week', 'month', 'quarter'], default: 'month',
+      exclude: ['tile-9'], position: { x: 6, y: 0, w: 6, h: 4 } },
+    { id: 'tile-8', type: 'chart', position: { x: 0, y: 4, w: 12, h: 4 } },
+    { id: 'tile-9', type: 'chart', position: { x: 0, y: 8, w: 12, h: 4 } },
+  ] },
+};
