@@ -519,7 +519,20 @@ An exact people lookup uses the newest recorded sign-in for that username. It ca
 Both routes require an administrator outside view-as mode. See the [AI check guide](/guide/ai-check) for data sharing and cost.
 
 - `GET /api/admin/ai` returns `{"enabled":false}` or `{"enabled":true}`. This reports platform configuration. It does not contact the agent.
-- `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks return 503. An agent or provider failure returns 502.
+- `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks and failures to finalize accounting return 503. Check provider usage before retrying. An agent or provider failure returns 502.
+
+## Chat threads
+
+Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. These routes store history without contacting a model.
+
+| Request | Result |
+|---|---|
+| `GET /api/threads?offset=0` | Up to 50 threads ordered by most recently updated, with `items` and the next offset or null in `next`. |
+| `POST /api/threads` | Send `{"title":"Sales"}` to create a thread (201). Titles are limited to 200 characters. |
+| `PUT /api/threads/:id` | Send the same shape to rename an owned thread. |
+| `GET /api/threads/:id?after=0` | Returns `thread`, up to 50 `messages` in ascending ID order and `next`. Use the returned string cursor without converting to a number. |
+| `POST /api/threads/:id/messages` | Send only `{"text":"Show sales by city"}`. Creates a user message (201) of up to 16,384 characters. Assistant messages and tool events are server-only writes. |
+| `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
 
 ## Admin directory
 

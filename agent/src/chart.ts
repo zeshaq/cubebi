@@ -46,7 +46,7 @@ function filter(value: unknown, dimensions: Set<string>) {
 
 // Accept only the subset Explore can edit without silently dropping a field.
 // As in SqlWorkspace, omit an empty segments array from the Cube response.
-function chart(value: unknown, clauses: string): Chart | null {
+export function editableChart(value: unknown, clauses = ''): Chart | null {
   if (!object(value)) return null;
   const { segments = [], ...query } = value;
   if (!Array.isArray(segments) || segments.length) return null;
@@ -128,7 +128,7 @@ export async function toChart(cubeUrl: string, cubeToken: string, input: unknown
     deadline.throwIfAborted();
     const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
     if (object(body) && body.status === 'ok' && !('error' in body)) {
-      const result = chart(body.query, clauses);
+      const result = editableChart(body.query, clauses);
       if (result) return result;
     }
     return { error: 'Try a simpler SELECT with measures and dimensions from one view. Include filtered dimensions.' };

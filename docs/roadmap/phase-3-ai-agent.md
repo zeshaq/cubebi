@@ -14,32 +14,32 @@ switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR
 
 ### 3.1 Agent service
 
-The optional [AI check](/guide/ai-check) runs one admin diagnostic. Chat, the egress proxy and usage accounting remain open.
+The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model adapter](/guide/agent-safety) supports streaming and usage accounting. The chat streaming endpoint, user interface and egress proxy remain open.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
 | 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can | M | 3.1.1 | ☐ |
-| 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ☐ |
-| 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ☐ |
+| 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ✅ |
+| 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ✅ |
 
 ### 3.2 Tools
 
-See [Agent tools](/guide/agent-tools) for the implemented local functions. Every tool runs with the signed-in user's Cube token. Tool inputs are validated against strict schemas.
+See [Agent tools](/guide/agent-tools) for the implemented local functions. Data tools use the user's Cube token and report tools use their authenticated platform session. Tool inputs are validated against strict schemas.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.2.1 | `list_views`: views, members, descriptions and `meta.ai_context` from `/v1/meta`, shaped for the model | S | 3.1.1, 1.4.1 | ✅ |
 | 3.2.2 | `query`: Semantic SQL through `/v1/cubesql`; row cap; errors returned to the model so it can correct itself; cancellable | M | 3.2.1 | ✅ |
 | 3.2.3 | `to_chart`: convert the SQL to a builder query (`/v1/convert-query`) and pick a chart type | S | 3.2.2 | ✅ |
-| 3.2.4 | `save_report` and `get_report`, respecting folder permissions | S | 3.2.3, 1.6.3 | ☐ |
+| 3.2.4 | `save_report` and `get_report`, respecting folder permissions | S | 3.2.3, 1.6.3 | ✅ |
 | 3.2.5 | Tests: the agent cannot obtain a row or member the user cannot (reuse the Phase 1 matrix) | M | 3.2.2, 1.4.7 | ✅ |
 
 ### 3.3 Chat backend
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ☐ |
+| 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ✅ |
 | 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ☐ |
 | 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ☐ |
 | 3.3.4 | Prompt caching: stable tool list, system prompt and model catalogue as the cached prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
@@ -57,7 +57,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Every
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.5.1 | `agents/` folder: `config.yml`, `rules/`, `certified_queries/`, `skills/`, following Cube Cloud's layout; loader with validation errors that name the file | M | 3.1.1 | ☐ |
+| 3.5.1 | `agents/` folder: `config.yml`, `rules/`, `certified_queries/`, `skills/`, following Cube Cloud's layout; loader with validation errors that name the file | M | 3.1.1 | ✅ |
 | 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ☐ |
 | 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
 | 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ☐ |
@@ -88,7 +88,7 @@ stack, and the runner and the judge are missing.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 3.8.1 | Treat query results and model descriptions as untrusted input to the model; tests with hostile text in the data | M | 3.2.2 | ☐ |
+| 3.8.1 | Treat query results and model descriptions as untrusted input to the model; tests with hostile text in the data | M | 3.2.2 | ✅ |
 | 3.8.2 | Document exactly what leaves the host; an admin setting for the row cap; a banner that says when AI is on | S | 3.2.2 | ☐ |
 | 3.8.3 | Chat retention setting and a delete-all-my-chats action | S | 3.3.1 | ☐ |
 

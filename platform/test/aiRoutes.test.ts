@@ -6,12 +6,27 @@ const secret = 'made-up-ai-credential-for-local-tests';
 const app = new TestApp();
 const status = '/api/admin/ai';
 const check = status + '/check';
+const usage = {
+  durationMs: 18,
+  stopReason: 'end_turn',
+  attempts: [
+    {
+      model: 'claude-opus-5-5',
+      inputTokens: 30,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      hourWriteTokens: 0,
+    },
+  ],
+};
 const send = vi.fn<typeof fetch>();
 
 beforeAll(() => app.start(undefined, secret));
 afterAll(() => app.stop());
 beforeEach(() => {
   app.reset();
+  app.answer = () => ({ rowCount: 1 });
   send.mockReset();
   vi.stubGlobal('fetch', send);
 });
@@ -40,7 +55,7 @@ it('checks only as the signed-in admin after the attempt has been audited', asyn
   let before: unknown;
   send.mockImplementationOnce(() => {
     before = app.records();
-    return Promise.resolve(Response.json({ answer: 'Three views', debug: 'hidden' }));
+    return Promise.resolve(Response.json({ answer: 'Three views', usage, debug: 'hidden' }));
   });
   const reply = await app.raw(admin, 'POST', check, {});
   expect(before).toEqual([['ai.check', 'ok', null, null, '{}']]);
@@ -101,4 +116,37 @@ it.each(['viewer', 'explorer', 'developer'] as const)('refuses a %s before parsi
   expect((await app.send(signed, 'POST', check, { prompt: 'x'.repeat(2048) })).status).toBe(403);
   expect(app.records()).toEqual([]);
   expect(send).not.toHaveBeenCalled();
+});
+
+it('keeps refused usage but never forwards partial text', async () => {
+  send.mockResolvedValueOnce(
+    Response.json({ usage: { ...usage, stopReason: 'refusal' }, answer: 'discard' }, { status: 502 }),
+  );
+  expect((await app.send(await app.session('admin'), 'POST', check, {})).status).toBe(502);
+  const update = app.seen.find((q) => q.text.startsWith('UPDATE model_calls'));
+  expect(update?.values?.slice(1, 10)).toEqual([
+    'failed',
+    18,
+    'claude-opus-5-5',
+    'refusal',
+    30,
+    5,
+    0,
+    0,
+    '0.000220000',
+  ]);
+});
+it('blocks model access when the ledger cannot be opened', async () => {
+  app.answer = () => new Error('Unavailable');
+  expect((await app.send(await app.session('admin'), 'POST', check, {})).status).toBe(500);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('withholds the answer and reports a sanitized accounting failure after a call', async () => {
+  app.answer = (text) => (text.startsWith('UPDATE model_calls') ? new Error('database details') : { rowCount: 1 });
+  send.mockResolvedValueOnce(Response.json({ answer: 'partial', usage }));
+  const result = await app.send(await app.session('admin'), 'POST', check, {});
+  expect(result.status).toBe(503);
+  expect(JSON.stringify(result.body)).not.toMatch(/database details|partial/);
+  expect(send).toHaveBeenCalledTimes(1);
 });

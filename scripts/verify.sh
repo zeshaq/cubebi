@@ -3974,6 +3974,12 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/threads -'
+  'POST /api/threads {}'
+  'GET /api/threads/0 -'
+  'PUT /api/threads/0 {}'
+  'DELETE /api/threads/0 -'
+  'POST /api/threads/0/messages {}'
   'GET /api/admin/ai -' 'POST /api/admin/ai/check {}'
   'GET /api/admin/jobs -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'

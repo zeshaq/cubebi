@@ -1,7 +1,8 @@
+import type { Usage } from './model.js';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 
-export function createServer(secret: string, check: (token: string, signal: AbortSignal) => Promise<string>) {
+export function createServer(secret: string, check: (token: string, signal: AbortSignal, record: (usage: Usage) => void) => Promise<string>) {
   const expected = Buffer.from('Bearer ' + secret);
   let active = false;
   return httpServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
@@ -32,12 +33,14 @@ export function createServer(secret: string, check: (token: string, signal: Abor
     }
     if (active) return fail(429);
     active = true;
+    let usage: Usage | undefined;
     try {
       signal.throwIfAborted();
-      const answer = await check(token, signal);
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ answer }));
+      const answer = await check(token, signal, value => { usage = value; });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ answer, usage }));
     } catch {
-      fail(502);
+      if (usage) res.writeHead(502, { 'Content-Type': 'application/json' }).end(JSON.stringify({ usage }));
+      else fail(502);
     } finally {
       active = false;
     }

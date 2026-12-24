@@ -356,8 +356,8 @@ print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_key
     -e APP_DB_URL "$IMG_PLAT" node dist/migrate-main.js 2>&1)" || { show "$OUT"; die "the migrations failed"; }
   ALL_OUTPUT+="$OUT"$'\n'
   # The newest migration of this tree, by name (G1 pass 1 B1 of plan 1.4 package 8: a new migration changes this line).
-  check "the migrations of this tree applied (bi_app at 0023, sessions with its issuer column, not null, and its view_as column, nullable)" \
-    "$(sessions_sql "select max(version) from schema_migrations") $(sessions_sql "select attnotnull from pg_attribute where attrelid = 'public.sessions'::regclass and attname = 'issuer'") $(sessions_sql "select attnotnull from pg_attribute where attrelid = 'public.sessions'::regclass and attname = 'view_as' and not attisdropped")" "0023 t f"
+  check "the migrations of this tree applied (bi_app at 0025, sessions with its issuer column, not null, and its view_as column, nullable)" \
+    "$(sessions_sql "select max(version) from schema_migrations") $(sessions_sql "select attnotnull from pg_attribute where attrelid = 'public.sessions'::regclass and attname = 'issuer'") $(sessions_sql "select attnotnull from pg_attribute where attrelid = 'public.sessions'::regclass and attname = 'view_as' and not attisdropped")" "0025 t f"
 
   KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD" \
     docker run -d --name "$KC" --network "$NET" --network-alias keycloak --memory 1536m --cpus 2 \
