@@ -602,7 +602,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
-AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text"
+AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
@@ -3982,7 +3982,7 @@ ACCESS_SPECS=(
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'GET /api/query-performance -'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
-  'GET /api/reports/0/alerts -' 'POST /api/reports/0/alerts {}' 'DELETE /api/reports/0/alerts/0 -'
+  'GET /api/reports/0/alerts -' 'POST /api/reports/0/alerts {}' 'DELETE /api/reports/0/alerts/0 -' 'POST /api/reports/0/alerts/0/check {}'
   'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'
   'POST /api/schedules/preview {}'

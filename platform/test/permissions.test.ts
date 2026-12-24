@@ -883,6 +883,7 @@ describe('the gate, for each role', () => {
       reaches: 'db',
     },
     { method: 'DELETE', path: '/api/reports/1/alerts/1', permission: 'content.read', reaches: 'db' },
+    { method: 'POST', path: '/api/reports/1/alerts/1/check', body: {}, permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     {
       method: 'POST',

@@ -1,5 +1,8 @@
 // A definition belongs to one person and watches the report as saved.
 // Only report and definition IDs go to audit. There is no scheduler here.
+import { checkAlert, type StoredCheck, type AlertLoad } from '../alerts/check.js';
+import { queryHash } from '../alerts/state.js';
+import { sessionOf } from '../session.js';
 import type { Express } from 'express';
 import type pg from 'pg';
 import { parseAlert } from '../alerts/definition.js';
@@ -19,6 +22,10 @@ interface SavedAlert {
 }
 
 export const ALERT_SQL = {
+  check: `SELECT measure,rule,generation,basis,check_state,earlier FROM report_alerts
+    WHERE report_id=$1 AND owner_sub=$2 AND id=$3`,
+  save: `UPDATE report_alerts SET generation=generation+1,basis=$5,check_state=$6,earlier=$7
+    WHERE report_id=$1 AND owner_sub=$2 AND id=$3 AND generation=$4`,
   list: 'SELECT id, measure, rule FROM report_alerts WHERE report_id=$1 AND owner_sub=$2 ORDER BY id',
   lock: 'SELECT pg_advisory_xact_lock(73113, hashtext($1))',
   watched: `SELECT r.id, r.folder_id, r.owner_sub FROM report_alerts a
@@ -41,7 +48,7 @@ async function reportFor(db: pg.PoolClient, who: ContentIdentity, id: number, lo
   return row;
 }
 
-export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
+export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHook, load?: AlertLoad): void {
   app.get(
     PATHS.reportAlerts,
     contentRoute('GET', PATHS.reportAlerts, onRefused, async (req, res, who) => {
@@ -92,6 +99,60 @@ export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHo
         return row;
       });
       res.status(201).set('Cache-Control', 'no-store').json(alert);
+    }),
+  );
+  app.post(
+    PATHS.reportAlertCheck,
+    contentRoute('POST', PATHS.reportAlertCheck, onRefused, async (req, res, who) => {
+      res.set('Cache-Control', 'no-store');
+      const sub = owner(who);
+      const id = parseDbId(req.params.id);
+      const alertId = parseDbId(req.params.alertId);
+      const body: unknown = req.body;
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length ||
+        Object.keys(req.query).length
+      )
+        throw new HttpError(400, 'A check uses only the saved alert and report');
+      const session = sessionOf(res);
+      if (!session) throw new HttpError(401, 'Not signed in');
+      const key = [id, sub, alertId];
+      const { target, saved } = await inSnapshot(pool, async (db) => {
+        const report = await reportFor(db, who, id, false);
+        const saved = (await db.query<StoredCheck>(ALERT_SQL.check, key)).rows[0];
+        if (!saved) throw new HttpError(404, 'Not found');
+        const plan = alertTarget(report);
+        if ('reason' in plan || !plan.target.measures.includes(saved.measure))
+          throw new HttpError(409, 'This report no longer supports the saved condition');
+        return { target: plan.target, saved };
+      });
+      if (!load) throw new HttpError(503, 'Alert checks unavailable');
+      const check = await checkAlert(session, id, target, saved, load);
+      // No transaction spans Cube. A revocation, edited query, removal or
+      // competing check prevents the result from being published.
+      await inTransaction(pool, async (db) => {
+        const current = await reportFor(db, who, id, true);
+        if (current.query_kind !== 'json' || queryHash(current.query) !== check.basis.queryHash)
+          throw new HttpError(409, 'Report changed during the check');
+        const stored = await db.query(ALERT_SQL.save, [
+          ...key,
+          saved.generation,
+          check.basis,
+          check.state,
+          JSON.stringify(check.history),
+        ]);
+        if (!stored.rowCount) throw new HttpError(409, 'Alert changed during the check');
+        await writeRecord(db, {
+          actor: actorOf(res),
+          action: 'alert.check',
+          objectId: id,
+          detail: { alert_id: alertId },
+        });
+      });
+      res.json(check.result);
     }),
   );
   app.delete(
