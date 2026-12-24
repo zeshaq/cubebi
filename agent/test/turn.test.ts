@@ -136,9 +136,17 @@ test('an explicitly selected workflow must be visible on each turn', async () =>
   assert.doesNotMatch(prompts[1]!,/Confirm the fiscal year first/);
 });
 
-test('agent menu requires authentication and accepts no client-supplied workflow text', async t => {
-  const server = createServer('fixture',async()=>'',undefined, async identity=>
-    ({ skills:[], suggestions:[], selected:identity.skillsOnly }));
+test('agent menu requires authentication and accepts no client-supplied workflow text', {timeout:6000}, async t => {
+  let release!:()=>void, ready!:()=>void, active=0;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{ready=resolve;});
+  const server = createServer('fixture',async()=>'',undefined, async identity=>{
+    if(!identity.skillsOnly){
+      if(++active===4)ready();
+      await gate;
+    }
+    return {skills:[], suggestions:[], selected:identity.skillsOnly};
+  });
   server.listen(0,'127.0.0.1');
   t.after(()=>{server.closeAllConnections();server.close();});
   await once(server,'listening');
@@ -151,5 +159,11 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   assert.equal((await post(request,'Bearer invalid')).status,401);
   assert.equal((await post({...request,skill:'injected'})).status,400);
   assert.equal((await post({...request,groups:'bad'})).status,400);
+  const pending=Array.from({length:4},()=>post({...request,skillsOnly:false}));
+  try {
+    await started;
+    assert.equal((await post(request)).status,429);
+  } finally {release();}
+  assert.ok((await Promise.all(pending)).every(response=>response.ok));
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
 });

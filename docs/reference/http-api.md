@@ -529,14 +529,18 @@ The run response uses newline-delimited JSON with a sequence number `n`, call nu
 
 | Request | Result |
 |---|---|
+| `GET /api/chat/menu` | Returns the session’s available `skills` and suggested questions grouped by visible view in `suggestions`. |
+| `PUT /api/threads/:id/messages/:messageId/feedback` | Rate your own assistant message with `{"vote":"up","reason":"Correct totals"}`. Vote is `up` or `down`. Reason is required and limited to 500 characters. Replaces an existing rating (204). |
 | `GET /api/threads?offset=0` | Up to 50 threads ordered by most recently updated, with `items` and the next offset or null in `next`. |
 | `POST /api/threads` | Send `{"title":"Sales"}` to create a thread (201). Titles are limited to 200 characters. |
 | `PUT /api/threads/:id` | Send the same shape to rename an owned thread. |
 | `GET /api/threads/:id?after=0` | Returns `thread`, up to 50 `messages` in ascending ID order and `next`. Use the returned string cursor without converting to a number. |
 | `POST /api/threads/:id/messages` | Send only `{"text":"Show sales by city"}`. Creates a user message (201) of up to 16,384 characters. Assistant messages and tool events are server-only writes. |
-| `POST /api/threads/:id/run` | Send only `{"text":"Show sales by city"}`. Stores the question and streams the response. |
+| `POST /api/threads/:id/run` | Send `{"text":"Show sales by city"}` with optional `skill` name and `dashboard` snapshot. Stores the question and streams the response. |
 | `DELETE /api/threads` | Send `{"confirm":true}` to clear your chats (204). Accounting records remain. |
 | `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
+
+Dashboard context accepts only `title`, `tiles` (up to 40 titles) and `controls` (up to 20 objects containing `label` and `value`). Strings must contain 1–120 characters. The final thread page and stream end include `context` with `usedBytes`, `maxBytes` and `omitted` for prior text. Successful stream ends include the assistant’s string `messageId`. The history endpoint includes saved feedback on rated answers.
 
 ## Admin directory
 

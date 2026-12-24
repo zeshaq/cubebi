@@ -14,9 +14,15 @@ export function chatDashboard(doc, view) {
   const readable = doc.items.filter(hasReport);
   const items = new Map(readable.map(item => ['tile-' + item.id, item.report.name]));
   const tiles = [];
+  const titles = new Map();
   if (doc.layout) {
     for (const { widget } of walk(doc.layout.widgets)) {
-      if (widget.type === 'chart' && items.has(widget.id)) tiles.push(clean(widget.title) || clean(items.get(widget.id)));
+      if (widget.type !== 'chart' || !items.has(widget.id)) continue;
+      const title = clean(widget.title) || clean(items.get(widget.id));
+      if (title && tiles.length < 40) {
+        tiles.push(title);
+        titles.set(widget.id, title);
+      }
     }
   } else {
     for (const item of readable) tiles.push(clean(item.report.name));
@@ -42,8 +48,9 @@ export function chatDashboard(doc, view) {
   }
   for (const [member, value] of view.passed) add(member, display(value));
   for (const [id, picks] of view.cross) {
-    if (!items.has(id)) continue;
-    for (const pick of picks) add(items.get(id), (pick.not ? 'Exclude ' : '') +
+    const title = doc.layout ? titles.get(id) : items.get(id);
+    if (!title) continue;
+    for (const pick of picks) add(title, (pick.not ? 'Exclude ' : '') +
       pick.parts.map(p => p.member + ' = ' + display(p.value)).join(', '));
   }
   return { title: clean(doc.name) || 'Dashboard', tiles: tiles.filter(Boolean).slice(0, 40), controls };

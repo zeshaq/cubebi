@@ -215,7 +215,7 @@ export default function Chat({ compact, retentionDays, dashboard }) {
           {group.questions.map((question, i) => <Button key={i} variant="link"
             onClick={() => setDraft(question)}>{question}</Button>)}
         </section>)}
-      {cards.map((card, i) => <Card key={i} card={card} threadId={id} />)}
+      {cards.map((card, i) => <Card key={id + "-" + i} card={card} threadId={id} />)}
     </div>
     <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>

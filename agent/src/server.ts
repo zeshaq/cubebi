@@ -9,6 +9,7 @@ export function createServer(secret: string, check: (token: string, signal: Abor
   const expected = Buffer.from('Bearer ' + secret);
   let active = false;
   let turns = 0;
+  let menus = 0;
   return httpServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     const fail = (status: number) => res.writeHead(status, { Connection: 'close' }).end();
     const chat = req.url === '/turn' && turn;
@@ -37,11 +38,15 @@ export function createServer(secret: string, check: (token: string, signal: Abor
     }
     if (discover) {
       if (!validMenu(body)) return fail(400);
+      if (menus >= 4) return fail(429);
+      menus++;
       try {
         const result = await discover(body, signal);
         res.writeHead(200, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }).end(JSON.stringify(result));
       } catch {
         fail(502);
+      } finally {
+        menus--;
       }
       return;
     }

@@ -31,6 +31,7 @@ test('chat receives current display values and only readable tile titles', () =>
   view.cross.set('tile-1', [{ not: true, parts: [{ member: 'sales.type', value: 'New' }] }]);
   assert.deepEqual(chatDashboard(dashboard, view).controls.map(c => c.value),
     ['Last quarter', 'equals South, West', 'month', 'Book', 'Exclude sales.type = New']);
+  assert.equal(chatDashboard(dashboard, view).controls.at(-1).label, 'Revenue');
   assert.doesNotMatch(JSON.stringify(chatDashboard(dashboard, view)), /private/);
 });
 

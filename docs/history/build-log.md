@@ -11263,3 +11263,7 @@ Tested [report reads and approved saves](/guide/agent-tools) using two synthetic
 Built on [PR 119](https://github.com/zeshaq/cubebi/pull/119). Added streaming chat, a dashboard panel, conditional rule selection, usage reporting and migrations 0026 and 0027 for spending reservations and chat access. Review caught cancelled waiters occupying queue slots, skipped conversations after deletion and a misleading chart preview for numeric labels. Added a cancellation regression test and adjusted pagination and chart selection.
 
 Tested with disposable PostgreSQL, desktop and narrow browsers, and simulated provider responses. The single platform process owns the queue. The dashboard panel has no automatic tile context yet. Keep the optional AI overlay off in production pending outbound controls.
+
+## 2026-12-24 — Dashboard context and chat actions
+
+Built on [PR 120](https://github.com/zeshaq/cubebi/pull/120). Added optional dashboard context, workflows, suggestions, private answer feedback (migration 0028), bounded history and confirmed result actions. Corrected the restore check for 0028 and matched cross-filter labels to custom tile names. Generated SQL is a fresh compilation for convertible queries. Tested with synthetic model responses and disposable PostgreSQL.
