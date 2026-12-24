@@ -144,6 +144,8 @@ describe('readMigrations', () => {
       '0023_ai_check.sql',
       '0024_chat_threads.sql',
       '0025_model_calls.sql',
+      '0026_spend.sql',
+      '0027_chat_controls.sql',
     ]);
   });
 

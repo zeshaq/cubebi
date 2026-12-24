@@ -97,6 +97,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(
     [
       PATHS.adminJobs,
+      PATHS.chatStatus,
       PATHS.threads,
       PATHS.adminAi,
       PATHS.inbox,

@@ -1,5 +1,9 @@
 import type { Express, Response } from 'express';
 import type pg from 'pg';
+import { actorOf } from '../audit.js';
+import { ChatQueue } from '../chatQueue.js';
+import { clearThreads } from '../chatRetention.js';
+import { chatIdentity, runChat } from '../chatRun.js';
 import { appendMessage } from '../chatStore.js';
 import type { Config } from '../config.js';
 import { HttpError, wrap } from '../errors.js';
@@ -52,6 +56,7 @@ function field(value: unknown, key: string, max: number) {
   return text;
 }
 export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
+  const queue = new ChatQueue();
   function owner(res: Response) {
     const session = sessionOf(res);
     if (!config.aiAgentSecret) throw new HttpError(503, 'AI is disabled');
@@ -59,6 +64,37 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
     if (session.viewAs != null) throw new HttpError(409, 'End view as before accessing chats');
     return session.userSub;
   }
+  app.get(PATHS.chatStatus, (_req, res) => {
+    res.json({
+      enabled: !!config.aiAgentSecret && sessionOf(res)?.viewAs == null,
+      retentionDays: config.chatRetentionDays ?? null,
+    });
+  });
+  app.delete(
+    PATHS.threads,
+    wrap(async (req, res) => {
+      const sub = owner(res);
+      const body = req.body as Body | undefined;
+      if (body?.confirm !== true) throw new HttpError(400, 'Confirmation required');
+      onlyKeys(body, ['confirm']);
+      await clearThreads(pool, sub, actorOf(res));
+      res.status(204).end();
+    }),
+  );
+  app.post(
+    PATHS.threadRun,
+    wrap(async (req, res) => {
+      await runChat(
+        queue,
+        pool,
+        config,
+        res,
+        owner(res),
+        id(req.params.id).toLowerCase(),
+        field(req.body, 'text', 16384),
+      );
+    }),
+  );
   app.get(
     PATHS.threads,
     wrap(async (req, res) => {
@@ -117,8 +153,8 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
         `SELECT t.id,t.title,t.created_at,t.updated_at,
      m.id::text AS message_id,m.kind,m.payload,m.created_at AS sent
      FROM chat_threads t LEFT JOIN chat_messages m ON m.thread_id=t.id AND m.id>$3
-     WHERE t.owner_sub=$1 AND t.id=$2 ORDER BY m.id LIMIT $4`,
-        [sub, id(req.params.id), cursor(req.query.after), pageSize + 1],
+     WHERE t.owner_sub=$1 AND t.id=$2 AND (t.access_context IS NULL OR t.access_context=$5::jsonb) ORDER BY m.id LIMIT $4`,
+        [sub, id(req.params.id), cursor(req.query.after), pageSize + 1, JSON.stringify(chatIdentity(res))],
       );
       const { id: threadId, title, created_at, updated_at } = required(rows[0]);
       const messages = rows

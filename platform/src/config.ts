@@ -13,6 +13,7 @@ import { ROLE_ORDER, type Role } from './roles.js';
 
 export interface Config {
   aiAgentSecret?: string;
+  chatRetentionDays?: number;
   /** Port the HTTP server listens on inside the container. */
   port: number;
   /** Base URL of the Cube API, without a trailing path (for example http://cube:4000). */
@@ -276,6 +277,7 @@ export function loadConfig(env: Env): Config {
   }
 
   return hideSecrets({
+    chatRetentionDays: parseRetention(env.CUBEBI_AI_CHAT_RETENTION_DAYS),
     aiAgentSecret:
       env.AI_ENABLED === 'true' && /^[!-~]{32,}$/.test(env.AI_AGENT_SECRET ?? '') ? env.AI_AGENT_SECRET : undefined,
     port,
@@ -675,4 +677,11 @@ function configuredTimeZones(raw: string | undefined): string[] {
   } catch {
     throw new ConfigError('CUBEBI_TIME_ZONES requires UTC and at most 16 distinct time zone names');
   }
+}
+
+export function parseRetention(value: string | undefined) {
+  if (!value) return undefined;
+  if (!/^[1-9][0-9]{0,3}$/.test(value) || Number(value) > 3650)
+    throw new ConfigError('CUBEBI_AI_CHAT_RETENTION_DAYS must be empty or 1 to 3650');
+  return Number(value);
 }
