@@ -32,6 +32,7 @@ import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
 import { registerJobs } from './routes/jobs.js';
+import { registerThreads } from './routes/threads.js';
 import { registerAi } from './routes/ai.js';
 import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
@@ -96,6 +97,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(
     [
       PATHS.adminJobs,
+      PATHS.threads,
       PATHS.adminAi,
       PATHS.inbox,
       PATHS.adminPeople,
@@ -158,6 +160,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // permission that depends on the kind of query, so they are given the same refusal hook.
   app.post(PATHS.contentApprove, approval.issue);
   registerJobs(app, pool);
+  registerThreads(app, pool, config);
   registerInbox(app, pool);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
