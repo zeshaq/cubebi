@@ -1,3 +1,4 @@
+import AiCheck from '../components/AiCheck.jsx';
 import { useEffect, useState } from 'react';
 import { api, loadMeta } from '../api.js';
 import { usageIndex } from '../components/modelUsage.js';
@@ -38,7 +39,7 @@ function Members({ title, list, uses }) {
   );
 }
 
-export default function Model() {
+export default function Model({ admin }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -76,6 +77,7 @@ export default function Model() {
         primary={<Button onClick={refresh} disabled={!data && !error}>Refresh</Button>} />
       <p className="muted">Browse published views. Usage includes saved Cube queries and published dashboards you can open.
         Semantic SQL and dashboard-only filters are excluded.</p>
+      {admin && <AiCheck />}
       {error && (isRoleRefusal(error) ? <NoAccess compact /> :
         <ErrorState what="The data model could not be loaded" message={error} onRetry={refresh} />)}
       {!data && !error && <Skeleton lines={6} block />}

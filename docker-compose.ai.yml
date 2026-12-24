@@ -1,0 +1,22 @@
+# Optional development overlay. The base stack never receives the provider key.
+services:
+  platform:
+    environment:
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
+  agent:
+    image: cubebi-agent:local
+    build:
+      context: ./agent
+      provenance: disabled=true
+    environment:
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    networks: [cubebi-net]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 64

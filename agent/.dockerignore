@@ -1,0 +1,12 @@
+# Build context of agent/Dockerfile, written as an allow-list: everything is left out,
+# then only the files the build needs are admitted. So .env, test/, node_modules, dist
+# and everything else never reach a build. Later lines win.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!src
+!src/**
+**/node_modules
+dist
+**/.env*

@@ -1,6 +1,6 @@
 # Phase 2: Dashboards and exploration
 
-**Milestone M2: Dashboards people want to use · Status: In progress (started 2026-12-16 with epic 2.0, which is done: 2.0.1 to 2.0.4) · Rough effort: 6–9 weeks**
+**Milestone M2: Dashboards people want to use · Status: Tasks complete on 2026-12-24, demo verification open · Rough effort: 6–9 weeks**
 
 Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). Editors can publish shared drafts and restore
 earlier versions. Readers can switch fields and time grains. Explore supports ranking and period comparisons.
@@ -131,7 +131,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 |---|---|---|---|---|
 | 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ✅ |
 | 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ✅ |
-| 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+| 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ✅ |
 
 ## Exit criteria
 
@@ -141,6 +141,18 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 3. A dashboard exported to a file, deleted, and re-applied from the file is identical.
 4. All of it respects Phase 1: a restricted user sees restricted data in every tile and every control's value list.
 5. Every chart keeps a table view and passes the palette validator in light and dark.
+
+### Verification notes, 2026-12-24
+
+- The [retail walkthrough](/guide/dashboards#build-a-retail-sales-dashboard) builds a dashboard with a time-grain
+  switcher and a link to the seeded Sales overview. The [CI demo](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh)
+  covers date changes, cross-filtering and detail rows. The combined browser journey through the switcher and the linked
+  dashboard still needs verification.
+- [Shared links](/reference/dashboard-format#sharing-a-filtered-view) carry explicit selections. Each reader's permissions
+  and profile defaults still apply.
+- The [portable file test](https://github.com/zeshaq/cubebi/blob/8315258/tests/api/dashboard-content.test.mjs)
+  imports, publishes and exports a copy. It checks report definitions and rewritten links. It does not delete the
+  source first. [ADR 0056](/decisions/0056-content-files) explains why the copy has new identities.
 
 ## Out of scope for this phase
 
@@ -160,3 +172,5 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 
 - 2026-12-23: Mapped controls using role-visible metadata (D-2.3-c). Added authorized SQL rewriting,
   dashboard drill-through and table formatting. Draft and publication history remain in 2.1.3.
+- 2026-12-24: Recorded shared drafts and publication history in [ADR 0075](/decisions/0075-dashboard-history),
+  portable copies in [ADR 0056](/decisions/0056-content-files) and workbooks in [ADR 0059](/decisions/0059-workbooks).

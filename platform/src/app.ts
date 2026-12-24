@@ -32,6 +32,7 @@ import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
 import { registerJobs } from './routes/jobs.js';
+import { registerAi } from './routes/ai.js';
 import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
@@ -95,6 +96,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(
     [
       PATHS.adminJobs,
+      PATHS.adminAi,
       PATHS.inbox,
       PATHS.adminPeople,
       PATHS.adminGroups,
@@ -141,6 +143,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     config.timeZones,
     approval.matches,
   );
+  registerAi(app, pool, config);
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
   app.use((req, _res, next) => {

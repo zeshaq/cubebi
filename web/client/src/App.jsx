@@ -247,7 +247,7 @@ export default function App() {
   else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
   else if (section === 'reports') page = <Reports />;
   else if (section === 'home') page = <Home key={id || 'home'} id={id || undefined} navigate={navigate} />;
-  else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
+  else if (section === 'model') page = can('cube.sql') ? <Model admin={can('admin') && !contextSentence(latest)} /> : <NotForRole />;
   else if (section === 'queries') page = can('query-log.read') ? <Queries key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'performance') page = can('query-log.read') ? <Performance /> : <NotForRole />;
   else if (section === 'jobs') page = can('admin') ? <Jobs /> : <NotForRole />;

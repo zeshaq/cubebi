@@ -602,7 +602,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
-AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text"
+AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text, 'ai.check'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
@@ -3974,6 +3974,7 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/admin/ai -' 'POST /api/admin/ai/check {}'
   'GET /api/admin/jobs -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'

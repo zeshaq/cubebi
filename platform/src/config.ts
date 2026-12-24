@@ -12,6 +12,7 @@ import { timeZoneList } from './timeZoneList.js';
 import { ROLE_ORDER, type Role } from './roles.js';
 
 export interface Config {
+  aiAgentSecret?: string;
   /** Port the HTTP server listens on inside the container. */
   port: number;
   /** Base URL of the Cube API, without a trailing path (for example http://cube:4000). */
@@ -175,6 +176,7 @@ export function defaultProviderSettings(a: OidcAddresses): ProviderSettings {
  */
 export const SECRET_CONFIG_FIELDS = [
   'cubeApiSecret',
+  'aiAgentSecret',
   'appDbUrl',
   'internalToken',
   'sessionKey',
@@ -274,6 +276,8 @@ export function loadConfig(env: Env): Config {
   }
 
   return hideSecrets({
+    aiAgentSecret:
+      env.AI_ENABLED === 'true' && /^[!-~]{32,}$/.test(env.AI_AGENT_SECRET ?? '') ? env.AI_AGENT_SECRET : undefined,
     port,
     cubeUrl,
     cubeApiSecret,

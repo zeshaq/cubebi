@@ -514,6 +514,13 @@ The server rejects a new person grant without a recorded sign-in, a group with a
 
 An exact people lookup uses the newest recorded sign-in for that username. It can return `[]` if no match exists or that subject subsequently signed in under another name. The service cannot search the identity provider’s directory. Group grants use group names and cannot establish that a group exists. See [ADR 0041](/decisions/0041-content-permissions) for the inheritance rule and known limits. Existing UI creation explicitly sends `everyone: "full"`; API creation at Home is private by default. The share panel and private creation UI follow in package 5.
 
+## AI check
+
+Both routes require an administrator outside view-as mode. See the [AI check guide](/guide/ai-check) for data sharing and cost.
+
+- `GET /api/admin/ai` returns `{"enabled":false}` or `{"enabled":true}`. This reports platform configuration. It does not contact the agent.
+- `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks return 503. An agent or provider failure returns 502.
+
 ## Admin directory
 
 Only an effective Admin may read these routes. They return `Cache-Control: no-store`. Directory edits are made in Keycloak. The exact sign-in record lookup for sharing at `/api/people` remains separate.

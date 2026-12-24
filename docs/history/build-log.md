@@ -11228,3 +11228,20 @@ Migration 0020 stores [personal alert conditions](/guide/report-alerts). A revok
 Built on [875e0c7](https://github.com/zeshaq/cubebi/commit/875e0c7). Copying a [workbook](/guide/workbooks) preserves tab order and creates independent reports in one transaction. Existing dashboard tiles still point to the originals. Tested four simultaneous copies of a 50-tab workbook against PostgreSQL and verified rollback on an audit failure.
 
 Migration 0022 keeps the state and recent readings for [manual checks](/guide/report-alerts). Tested a synthetic session against Cube and PostgreSQL, including masked measures and repeated matches. Separate tests covered concurrent checks, revoked access and recovery after a match. Scheduling, notifications and a browsable history remain open.
+
+## 2026-12-24 — Phase 2 dashboard decisions (2.11.3)
+
+On [8315258](https://github.com/zeshaq/cubebi/commit/8315258), authors can build dashboards with controls and
+cross-filtering, explore detail rows, restore publications into a shared draft and reuse reports in workbooks.
+Recorded [publication history](/decisions/0075-dashboard-history), [workbook membership](/decisions/0059-workbooks)
+and the [private copy model](/decisions/0056-content-files). In-place CLI updates remain open.
+
+All 179 focused dashboard, workbook and palette tests passed. The [exit notes](/roadmap/phase-2-dashboards#exit-criteria)
+distinguish the browser demo from the full retail walkthrough and explain the limits of the file round-trip test.
+
+## 2026-12-24 — Optional AI check
+
+Implemented the first [agent diagnostic](/guide/ai-check) under [ADR 0011](/decisions/0011-claude-api-self-hosted-agent).
+The local service runs the catalogue tool before a single fixed Messages request. Migration 0023 adds the audit action.
+Tested against isolated Cube and PostgreSQL, using a simulated provider response. Desktop and narrow-screen tests covered
+the disabled state and explicit activation. The outbound proxy, usage accounting, query tool and chat remain open.

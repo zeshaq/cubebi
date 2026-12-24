@@ -49,10 +49,13 @@ one's status is updated to say so.
 | [0041](0041-content-permissions) | Content permissions and inheritance | Accepted | 2026-12-23 |
 | [0042](0042-nine-slots-and-building-ahead) | Nine slots, and building ahead | Accepted (D-1.1-w1 to w5 the owner's, w6 to w10 taken for the owner on 2026-12-22) | 2026-12-22 |
 | [0043](0043-admin-directory) | Read-only directory for administrators | Accepted | 2026-12-23 |
-| [0050](0050-dashboard-document) | The dashboard document | Accepted | 2026-12-23 |
+| [0050](0050-dashboard-document) | The dashboard document | Accepted, draft writes, conflicts and report deletion updated in 0075 | 2026-12-23 |
 | [0051](0051-english-client) | English client text and extraction | Accepted | 2026-12-24 |
 | [0053](0053-charts) | Chart types and options | Accepted | 2026-12-22 |
+| [0056](0056-content-files) | Portable dashboards create private copies | Accepted | 2026-12-24 |
+| [0059](0059-workbooks) | Workbooks as ordered report folders | Accepted | 2026-12-24 |
 | [0073](0073-inbox) | The inbox | Accepted | 2026-12-24 |
+| [0075](0075-dashboard-history) | Shared dashboard drafts and publication history | Accepted | 2026-12-24 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

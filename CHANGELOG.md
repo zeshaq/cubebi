@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Administrators can opt into an AI connection check that suggests a question from visible model metadata. The feature is disabled by default.
+
 - Create workbooks in Home, reorder report tabs and share them through folder permissions.
 - Save private report alerts and check for thresholds, changes or unusual values on demand.
 - Duplicate a workbook or a single report and add a workbook tab to a dashboard draft.
