@@ -138,6 +138,8 @@ describe('readMigrations', () => {
       '0017_notices.sql',
       '0018_query_metrics.sql',
       '0019_job_notices.sql',
+      '0020_report_alerts.sql',
+      '0021_workbooks.sql',
     ]);
   });
 

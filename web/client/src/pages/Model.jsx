@@ -29,7 +29,7 @@ function Members({ title, list, uses }) {
               <td><code>{m.name}</code></td>
               <td>{m.aggType || m.type}{m.format ? ` · ${m.format}` : ''}</td>
               <td className="muted">{m.description || ''}</td>
-              <td><ModelUses member={m.name} {...uses.get(m.name)} /></td>
+              <td>{uses ? <ModelUses member={m.name} {...uses.get(m.name)} /> : 'Unavailable'}</td>
             </tr>
           ))}
         </tbody>
@@ -51,8 +51,8 @@ export default function Model() {
     const { signal } = controller;
     setError(null);
     setData(null);
-    Promise.all([loadMeta(true), api.get('/api/reports?usage=1', { signal })])
-      .then(([views, rows]) => { if (!signal.aborted) setData({ views, uses: usageIndex(rows) }); })
+    Promise.all([loadMeta(true), api.get('/api/reports?usage=1', { signal }).catch(() => null)])
+      .then(([views, rows]) => { if (!signal.aborted) setData({ views, uses: rows && usageIndex(rows) }); })
       .catch(e => { if (!signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [attempt]);
@@ -63,7 +63,7 @@ export default function Model() {
     const byView = matches(view);
     const groups = Object.keys(kinds).filter(key => !kind || key === kind).map(key => ({
       title: kinds[key],
-      list: (view[key] || []).filter(m => (byView || matches(m)) && (!usedOnly || data.uses.has(m.name))),
+      list: (view[key] || []).filter(m => (byView || matches(m)) && (!usedOnly || !data.uses || data.uses.has(m.name))),
     })).filter(g => g.list.length);
     return { view, groups };
   }).filter(v => v.groups.length);
@@ -80,6 +80,7 @@ export default function Model() {
         <ErrorState what="The data model could not be loaded" message={error} onRetry={refresh} />)}
       {!data && !error && <Skeleton lines={6} block />}
       {data && <>
+        {!data.uses && <p role="status">Report usage is unavailable. Refresh to try again.</p>}
         <div className="card model-filters">
           <Field label="Search views and members">
             <input type="search" placeholder="Title, name or description" value={search} onChange={e => setSearch(e.target.value)} />
@@ -91,7 +92,7 @@ export default function Model() {
             </select>
           </Field>
           <Field label="Used in reports" inline>
-            <input type="checkbox" checked={usedOnly} onChange={e => setUsedOnly(e.target.checked)} />
+            <input type="checkbox" disabled={!data.uses} checked={Boolean(data.uses && usedOnly)} onChange={e => setUsedOnly(e.target.checked)} />
           </Field>
         </div>
         <div role="status" className="muted small">{count} {count === 1 ? 'member' : 'members'} · {views.length} {views.length === 1 ? 'view' : 'views'}</div>

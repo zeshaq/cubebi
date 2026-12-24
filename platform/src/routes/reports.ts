@@ -232,6 +232,7 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
         const moved = folderId !== undefined && folderId !== stored.folder_id;
         if (moved) {
           requireMove(state, who, object, folderId);
+          // FOLDER_SQL.lock above serializes all placement changes, including this count.
           if (state.isWorkbook(folderId)) {
             const { rows } = await db.query('SELECT id FROM reports WHERE folder_id=$1 LIMIT 50', [folderId]);
             if (rows.length >= 50) throw new HttpError(409, 'A workbook can hold up to 50 reports');

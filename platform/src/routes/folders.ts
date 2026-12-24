@@ -154,9 +154,20 @@ async function checkPlace(db: pg.PoolClient, id: number | null, parentId: number
 const FIELDS = ['name', 'parent_id'] as const;
 const CREATE_FIELDS = [...FIELDS, 'everyone', 'workbook'] as const;
 
+// Every principal granting view on the workbook grants at least view on
+// its reports. There is no deny grant (decide in contentAccess.ts).
 function present(row: FolderRow) {
   const { workbook_tabs, tabs, ...folder } = row;
   return workbook_tabs == null ? folder : { ...folder, workbook: true, ...(tabs && { tabs }) };
+}
+
+async function changed(db: pg.PoolClient, row: FolderRow) {
+  if (row.workbook_tabs == null) return present(row);
+  const { rows } = await db.query<{ id: number }>(
+    'SELECT id FROM reports WHERE folder_id=$1 ORDER BY array_position($2::int[],id), id',
+    [row.id, row.workbook_tabs],
+  );
+  return present({ ...row, tabs: rows.map((r) => r.id) });
 }
 
 export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
@@ -205,7 +216,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (!row) throw new Error('folders: the insert answered no row');
         await writeRecord(db, { actor, action: 'folder.create', objectId: row.id });
         await initialAccess(db, actor, state, folderObject(row), who, everyone);
-        return shownFolder(state, who, present(row));
+        return shownFolder(state, who, await changed(db, row));
       });
       res.status(201).json(folder);
     }),
@@ -247,7 +258,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
           const row = (await db.query<FolderRow>(FOLDER_SQL.reorder, [id, tabs])).rows[0];
           if (!row) throw new Error('Workbook disappeared');
           await writeRecord(db, { actor, action: 'folder.update', objectId: id });
-          return shownFolder(state, who, present(row));
+          return shownFolder(state, who, await changed(db, row));
         }
         const moved = parentId !== undefined && parentId !== stored.parent_id;
         if (moved) {
@@ -260,7 +271,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (name !== null || !moved) await writeRecord(db, { actor, action: 'folder.update', objectId: id });
         if (parentId !== undefined && (moved || adopt))
           await recordMove(db, actor, state, object, parentId, who, adopt);
-        return shownFolder(state, who, present(row));
+        return shownFolder(state, who, await changed(db, row));
       });
       if (folder) res.json(folder);
       else res.status(404).json({ error: 'Not found' });

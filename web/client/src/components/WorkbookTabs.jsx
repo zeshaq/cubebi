@@ -5,6 +5,7 @@ export default function WorkbookTabs({ tabs = [], activeId, onSelect }) {
   const refs = useRef([]);
   const index = Math.max(0, tabs.findIndex((tab) => tab.id === activeId));
   const onKeyDown = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let next = null;
     if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
     else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;

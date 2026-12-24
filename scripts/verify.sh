@@ -689,6 +689,7 @@ audit_log_checks() {
 FOLDERS_TABLE="bi_app;id integer not null default nextval('public.folders_id_seq'::regclass),name text not null"
 FOLDERS_TABLE+=",parent_id integer null,owner_sub text not null"
 FOLDERS_TABLE+=",created_at timestamp with time zone not null default now(),updated_at timestamp with time zone not null default now()"
+FOLDERS_TABLE+=",workbook_tabs integer[] null"
 FOLDERS_TABLE+=";folders_name_length_check CHECK ((char_length(name) <= 200))"
 FOLDERS_TABLE+=" ; folders_name_not_blank_check CHECK ((name ~ '\S'::text))"
 FOLDERS_TABLE+=" ; folders_not_own_parent_check CHECK ((parent_id <> id)) ; folders_pkey PRIMARY KEY (id)"
@@ -698,7 +699,7 @@ FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (par
 FOLDERS_PLACES+=" ; notices_folder_id_fkey on notices validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE SET NULL"
 FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
-FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
+FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migrations 0008 and 0021, and no unique constraint"
 FO_C2="reports and dashboards have folder_id (nullable), the three indexed content references restrict deletion and notices clear the reference (0008, 0017)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
 # audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
