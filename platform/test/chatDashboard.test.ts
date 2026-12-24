@@ -96,3 +96,17 @@ describe('parseChatDashboard', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
+
+it('accepts bounded visible member names aligned to tiles and rejects extra query data', () => {
+  const value = { ...base(), fields: [['orders.count', 'orders.date']] };
+  expect(parseChatDashboard(value)).toEqual(value);
+  for (const fields of [
+    [],
+    null,
+    [['SELECT * FROM test']],
+    ['orders.count'],
+    [Array(9).fill('orders.count')],
+    [{ sql: 'secret' }],
+  ])
+    bad({ ...base(), fields });
+});

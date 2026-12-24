@@ -4,6 +4,8 @@ import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import ContextMeter from '../components/ContextMeter.jsx';
 import AnswerFeedback from '../components/AnswerFeedback.jsx';
+import ChatInsights from '../components/ChatInsights.jsx';
+import DashboardProposal from '../components/DashboardProposal.jsx';
 import ChatSkills from '../components/ChatSkills.jsx';
 import { chatSlash } from '../components/chatSlash.js';
 import ChatResult from '../components/ChatResult.jsx';
@@ -31,7 +33,7 @@ const Card = memo(function Card({ card, threadId }) {
   </article>;
 });
 
-export default function Chat({ compact, retentionDays, dashboard }) {
+export default function Chat({ compact, retentionDays, dashboard, revision, onApply }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
@@ -42,6 +44,7 @@ export default function Chat({ compact, retentionDays, dashboard }) {
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState('');
   const [menu, setMenu] = useState({ skills: [], suggestions: [] });
+  const [proposals, setProposals] = useState([]);
   const [shareDashboard, setShareDashboard] = useState(false);
   const slash = chatSlash(draft.trimStart(), menu.skills);
   useEffect(() => {
@@ -90,6 +93,7 @@ export default function Chat({ compact, retentionDays, dashboard }) {
 
   function reset() {
     setId('');
+    setProposals([]);
     setShareDashboard(false);
     setCards([]);
     setContext(null);
@@ -110,6 +114,7 @@ export default function Chat({ compact, retentionDays, dashboard }) {
         if (!after) setContext(page.context ?? null);
       } while (after);
       setId(value);
+      setProposals([]);
       setShareDashboard(false);
       setDraft('');
       setCards(historyCards(messages));
@@ -133,6 +138,8 @@ export default function Chat({ compact, retentionDays, dashboard }) {
         setThreads(previous => [created, ...previous]);
         setId(thread);
       }
+      setProposals([]);
+      const pending = [];
       const payload = { text };
       if (slash) payload.skill = slash.selected;
       if (dashboard && shareDashboard) payload.dashboard = dashboard;
@@ -160,9 +167,13 @@ export default function Chat({ compact, retentionDays, dashboard }) {
           turn.push({ kind: 'tool_call', payload: { name: e.name, callId: e.id } });
           setBusy('Running ' + e.name + '…');
         } else if (e.t === 'result') {
+          if (payload.dashboard && e.name === 'propose_dashboard_change' && e.result?.proposal && !e.isError) {
+            pending.push({ proposal: e.result.proposal, revision });
+          }
           turn.push({ kind: 'tool_result', payload: { callId: e.id, input: e.input, result: e.result, isError: e.isError } });
           setBusy('Thinking…');
         } else if (e.t === 'end') {
+          if (e.outcome === 'done') setProposals(pending);
           setContext(e.context ?? null);
           if (e.outcome === 'done' && partial && e.messageId) {
             setCards([...completed, { kind: 'assistant', text: partial, messageId: e.messageId }]);
@@ -219,17 +230,21 @@ export default function Chat({ compact, retentionDays, dashboard }) {
     </div>
     <div className="small muted">Anthropic receives your prompts and up to 100 rows per query. Up to 4 model calls per turn.{' '}
       {retentionDays == null ? 'Chats stay until deleted.' : 'Chats are kept for ' + retentionDays + (retentionDays === 1 ? ' day.' : ' days.')}</div>
+    {dashboard && shareDashboard && !busy && proposals.map(({ proposal, revision: before }, index) =>
+      <DashboardProposal key={index} proposal={proposal} onApply={p => before === revision && onApply?.(p)} />)}
     <ContextMeter context={context} />
     <form onSubmit={send}>
       {dashboard && <div className="small">
         <label><input type="checkbox" checked={shareDashboard} disabled={!!busy}
-          onChange={e => setShareDashboard(e.target.checked)} /> Share titles and current controls with Anthropic</label>
+          onChange={e => { setProposals([]); setShareDashboard(e.target.checked); }} /> Share titles, visible fields and current controls with Anthropic</label>
         <details>
           <summary>{dashboard.title} · {dashboard.tiles.length} tiles · {dashboard.controls.length} controls</summary>
-          <div>{dashboard.tiles.join(' · ')}</div>
+          {dashboard.tiles.map((tile,i) => <div key={i}>{tile}
+            {!!dashboard.fields?.[i]?.length && ' · ' + dashboard.fields[i].join(', ')}</div>)}
           {dashboard.controls.map(({ label, value }, index) => <div key={index}>{label} · {value}</div>)}
           <small>Up to 40 tiles and 20 controls. Long labels and values are shortened.</small>
         </details>
+        {shareDashboard && <ChatInsights dashboard={dashboard} onChoose={setDraft} disabled={!!busy} />}
       </div>}
       <ChatSkills skills={slash && !slash.selected && slash.matches.length ? slash.matches : menu.skills}
         selected={slash?.selected} disabled={!!busy}

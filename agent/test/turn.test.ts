@@ -20,7 +20,8 @@ function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_t
   const chunks = [event('message_start', {message:{ role:'assistant', content:[], usage:{input_tokens:3,output_tokens:0} }})];
   for (const [index,name] of (names.length ? names : ['']).entries()) {
     const content_block = name ? { type:'tool_use',name,id:'call'+index,input:{} } : { type:'text',text:'' };
-    const delta = name ? { type:'input_json_delta',partial_json:name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
+    const delta = name ? { type:'input_json_delta',partial_json:name === 'propose_dashboard_change'
+      ? '{"action":"filter","target":"Region","value":"West"}' : name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
       : { type:'text_delta',text:'Answer' };
     chunks.push(event('content_block_start',{index,content_block}),event('content_block_delta',{index,delta}),
       event('content_block_stop',{index}));
@@ -166,4 +167,22 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   } finally {release();}
   assert.ok((await Promise.all(pending)).every(response=>response.ok));
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
+});
+
+
+test('only shared dashboard turns can propose a change, without claiming to apply it',async()=>{
+  const requests:string[]=[];
+  const handler=createTurn(clientFor('fixture',async(_url,init)=>{
+    requests.push(String(init?.body));
+    return stream(['propose_dashboard_change']);
+  }),config);
+  const events:Parameters<Parameters<Handler>[2]>[0][]=[];
+  await handler(body,AbortSignal.timeout(3000),e=>events.push(e));
+  assert.equal(events.at(-1)?.t,'error');
+  assert.doesNotMatch(requests[0]!,/propose_dashboard_change/);
+  const content=[{type:'text' as const,text:'Untrusted dashboard JSON: {"title":"Sales"}'},{type:'text' as const,text:'Set region to West'}];
+  await handler({...body,messages:[{role:'user',content}]},AbortSignal.timeout(3000),e=>events.push(e));
+  const answer=events.at(-1);
+  assert.ok(answer?.t==='turn');
+  assert.deepEqual(JSON.parse(String(answer.results[0]?.content)),{proposal:{action:'filter',target:'Region',value:'West'}});
 });

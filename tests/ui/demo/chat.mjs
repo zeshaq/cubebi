@@ -39,9 +39,16 @@ export function chatFixture(req, res, path) {
       assert.equal(payload.skill, 'monthly-review');
       assert.equal(payload.dashboard.title, 'Sales overview');
       assert.equal(payload.dashboard.tiles.length, 7);
-      assert.deepEqual(Object.keys(payload.dashboard).sort(), ['controls', 'tiles', 'title']);
+      assert.equal(payload.dashboard.fields.length, 7);
+      assert.ok(payload.dashboard.fields.flat().includes('sales.revenue'));
+      assert.deepEqual(Object.keys(payload.dashboard).sort(), ['controls', 'fields', 'tiles', 'title']);
     } else assert.deepEqual(payload, { text: thread.title });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (payload.dashboard) {
+      const proposal = { action: 'filter', target: 'Date range', value: 'last 90 days' };
+      res.write(JSON.stringify({ t:'tool', name:'propose_dashboard_change', id:'change' }) + '\n');
+      res.write(JSON.stringify({ t:'result', name:'propose_dashboard_change', id:'change', result:{proposal} }) + '\n');
+    }
     for (const event of events) res.write(JSON.stringify(event) + '\n');
     res.end();
   });
@@ -85,11 +92,30 @@ export async function chatJourney(page, api) {
   await page.waitFor(() => document.querySelector('.chat option[value="monthly-review"]'), 'workflow discovery');
   assert.equal(await page.count('.chat input[type="checkbox"]:checked'), 0);
   await page.click('.chat input[type="checkbox"]');
+  await page.click('.chat button', 'Summarize dashboard');
+  assert.match(await page.eval(() => document.querySelector('.chat textarea').value), /Summarize this dashboard/);
+  await page.eval(() => {
+    const tile = document.querySelector('.chat-insights select');
+    tile.value = '1';
+    tile.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.click('.chat button', 'Explain tile');
+  assert.match(await page.eval(() => document.querySelector('.chat textarea').value), /Explain tile 1/);
+  await page.click('.chat button', 'Why did this change?');
+  assert.match(await page.eval(() => document.querySelector('.chat textarea').value), /previous period/);
   await page.fill('.chat textarea', '/monthly-review');
   await page.waitFor(() => document.querySelector('.chat select[id$="-skill"]')?.value === 'monthly-review', 'workflow selection');
   await page.click('.chat button', 'Send');
   await page.waitFor(() => document.querySelector('.chat-assistant')?.innerText.includes('West leads.'), 'workflow response');
+  await page.waitFor(() => document.querySelector('[aria-label="Proposed dashboard change"]'), 'pending proposal');
+  const original = await page.eval(() => [location.hash,document.querySelector('.page-actions select').value]);
+  assert.notEqual(original[1], 'last 90 days');
+  await page.click('.chat button', 'Apply to this view');
+  await page.waitFor(() => document.querySelector('.page-actions select').value === 'last 90 days', 'temporary date range');
+  assert.equal(await page.eval(() => location.hash), original[0]);
   await page.noOverflow();
+  await page.goto('#/dashboards/1');
+  assert.deepEqual(await page.eval(() => [location.hash,document.querySelector('.page-actions select').value]), original);
   const me = api.get('/api/me');
   api.set('/api/me', { ...me, realRole: 'admin', viewAs: { role: 'viewer', groups: [] } });
   const before = page.requests.length;
