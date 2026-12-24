@@ -6,7 +6,7 @@ Save a condition on one measure of a report. **Saved conditions are inactive.** 
 2. Expand **Alerts** below the chart or table. Choose a measure and a condition, then save.
 3. Review or remove your saved conditions in the same panel. To change one, remove it and save the replacement.
 
-Viewers can save alerts too. Your conditions are private, even on a shared report. Each person can save 20 alerts across their reports. An Admin using **View as** sees an empty list and must leave that mode to make changes. The audit log records the action and the report and alert IDs without the rule or measure.
+Viewers can save alerts too. Your conditions are private, even on a shared report. Each person can save 20 alerts across reports they can open. Losing access frees capacity. Restoring access makes the old rules visible again, and you may need to remove some before adding more. An Admin using **View as** sees an empty list and must leave that mode to make changes. The audit log records the action and the report and alert IDs without the rule or measure.
 
 ## Choosing a condition
 

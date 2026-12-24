@@ -25,7 +25,12 @@ async function readCode() {
   });
   const rl = createInterface({ input: process.stdin, output, terminal: !!process.stdin.isTTY });
   try {
-    return (await rl.question('', { signal: AbortSignal.timeout(300000) })).trim();
+    const closed = new Promise<string>((resolve) => {
+      rl.once('close', () => resolve(''));
+      rl.once('SIGINT', () => resolve(''));
+    });
+    const answer = rl.question('', { signal: AbortSignal.timeout(300000) });
+    return (await Promise.race([answer, closed])).trim();
   } finally {
     rl.close();
     process.stderr.write('\n');

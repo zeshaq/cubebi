@@ -7,11 +7,13 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
-[Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. Connected CLI updates, scheduled delivery and bundle signing remain open.
+[Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. The CLI creates private copies with browser approval. In-place updates, scheduled delivery and bundle signing remain open.
 
 The [inbox](/guide/inbox) shows direct shares and terminal job failures. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser). The optional worker runs the queue with job handlers still to come. Operators can generate a [service status page](/runbooks/service-status).
 
 The Monitor menu gives Developers and Admins [query history](/guide/query-history) and [performance metrics](/guide/query-performance). Admins can also inspect [job runs](/guide/jobs).
+
+[Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Alert conditions](/guide/report-alerts) can be saved but checks are inactive.
 
 ## How to read this
 

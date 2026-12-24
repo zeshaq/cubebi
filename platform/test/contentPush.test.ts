@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { push } from '../src/contentPush.js';
 
-const { question } = vi.hoisted(() => ({ question: vi.fn() }));
-vi.mock('node:readline/promises', () => ({ createInterface: () => ({ question, close: () => {} }) }));
+const { question, once } = vi.hoisted(() => ({ question: vi.fn(), once: vi.fn() }));
+vi.mock('node:readline/promises', () => ({ createInterface: () => ({ question, once, close: () => {} }) }));
 const send = vi.fn<typeof fetch>();
 const data = Buffer.from('{"example":"private"}');
 const code = 'b'.repeat(32);
@@ -61,4 +61,11 @@ it('never prints an error response or follows up with a second copy', async () =
   expect(await push(data, 'https://example.org')).toBe(1);
   expect(output).not.toContain('secret');
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('refuses closed input without sending a request', async () => {
+  once.mockImplementationOnce((_name: string, close: () => void) => close());
+  question.mockReturnValueOnce(new Promise<string>(() => {}));
+  expect(await push(data, 'https://example.org')).toBe(2);
+  expect(send).not.toHaveBeenCalled();
 });

@@ -56,7 +56,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
 | 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break | M | 5.5.2 | ☐ |
-| 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used **Reworked 2026-12-08 (O10):** CubeBI's own layer only (measures, views, where used); tables and lineage link to DataMesh's catalogue. | M | | ☐ |
+| 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used **Reworked 2026-12-08 (O10):** CubeBI's own layer only (measures, views, where used); tables and lineage link to DataMesh's catalogue. | M | | ✅ |
 
 ## Track 5C: Data-lake integrations (2–3 weeks for the first engine)
 

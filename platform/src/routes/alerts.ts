@@ -21,7 +21,8 @@ interface SavedAlert {
 export const ALERT_SQL = {
   list: 'SELECT id, measure, rule FROM report_alerts WHERE report_id=$1 AND owner_sub=$2 ORDER BY id',
   lock: 'SELECT pg_advisory_xact_lock(73113, hashtext($1))',
-  count: 'SELECT count(*)::int AS count FROM report_alerts WHERE owner_sub=$1',
+  watched: `SELECT r.id, r.folder_id, r.owner_sub FROM report_alerts a
+    JOIN reports r ON r.id=a.report_id WHERE a.owner_sub=$1`,
   insert: 'INSERT INTO report_alerts(report_id,owner_sub,measure,rule) VALUES($1,$2,$3,$4) RETURNING id, measure, rule',
   delete: 'DELETE FROM report_alerts WHERE report_id=$1 AND owner_sub=$2 AND id=$3 RETURNING id',
 } as const;
@@ -71,9 +72,15 @@ export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHo
         const { measure, rule } = parseAlert(req.body, result.target.measures);
         // Serialize the cap across different reports owned or watched by this person.
         await db.query(ALERT_SQL.lock, [sub]);
-        const count = (await db.query<{ count: number }>(ALERT_SQL.count, [sub])).rows[0];
-        if (!count) throw new Error('Missing alert count');
-        if (count.count >= 20) throw new HttpError(409, 'You can save up to 20 alerts');
+        // Only count conditions the owner can still see and remove. Keep
+        // inaccessible definitions private if the original grant is restored.
+        const watched = await db.query<Pick<ReportRow, 'id' | 'folder_id' | 'owner_sub'>>(ALERT_SQL.watched, [sub]);
+        if (watched.rows.length >= 20) {
+          const objects = watched.rows.map(reportObject);
+          const state = await loadContent(db, objects);
+          if (objects.filter((obj) => state.mayView(who, obj)).length >= 20)
+            throw new HttpError(409, 'You can save up to 20 alerts');
+        }
         const row = (await db.query<SavedAlert>(ALERT_SQL.insert, [id, sub, measure, rule])).rows[0];
         if (!row) throw new Error('Missing alert');
         await writeRecord(db, {

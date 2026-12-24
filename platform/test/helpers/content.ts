@@ -194,8 +194,9 @@ export class World {
       case ALERT_SQL.delete:
         return reply([{ id: ID, measure: 'made.up', rule: { kind: 'unusual' } }]);
       case PRESET_SQL.count:
-      case ALERT_SQL.count:
         return reply([{ count: 0 }]);
+      case ALERT_SQL.watched:
+        return reply([]);
       case PRESET_SQL.list:
       case PRESET_SQL.one:
       case PRESET_SQL.insert:

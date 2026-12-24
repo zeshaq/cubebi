@@ -126,7 +126,7 @@ export default async function home(t) {
     t.equal(await shown(page), [[], ['Sales overview'], REPORTS], 'the folders, dashboards and reports');
     t.equal(await page.texts('.home h2'), ['Dashboards', 'Reports'], 'the headings: none for a list without a row');
     t.equal(await page.eval(() => document.querySelector('.rail a[aria-current=page]')?.textContent.trim()), 'Home', 'the current page in the rail');
-    await tabOrder(t, page, USER, ['New folder', 'Sales overview 7 tiles Open to everyone', 'Share “Sales overview”', 'Move “Sales overview”', ...REPORTS.flatMap((r) => [report(r), `Share “${r}”`, `Move “${r}”`])]);
+    await tabOrder(t, page, USER, ['New workbook', 'New folder', 'Sales overview 7 tiles Open to everyone', 'Share “Sales overview”', 'Move “Sales overview”', ...REPORTS.flatMap((r) => [report(r), `Share “${r}”`, `Move “${r}”`])]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'home');
@@ -190,7 +190,7 @@ export default async function home(t) {
       const address = await page.hash();
       await page.goto(address);
       t.equal([await page.text('h1'), await crumbs(page)], [b2, ['Home', a]], 'the same after the page is loaded again');
-      await tabOrder(t, page, USER, ['Home', a, 'New folder', 'More actions']);
+      await tabOrder(t, page, USER, ['Home', a, 'New workbook', 'New folder', 'More actions']);
       await page.click('.breadcrumb a', a);
       await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the outer folder', { args: [a] });
       await page.settled();

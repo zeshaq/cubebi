@@ -143,6 +143,10 @@ Neither sign-out needs a body.
 
 ## Reports
 
+Developers and Admins can use `GET /api/reports?usage=1` for the catalogue. It returns accessible JSON reports with their IDs, names, queries and links to published dashboards the caller can open.
+
+For [report alerts](/guide/report-alerts), use `GET /api/reports/:id/alerts` to list your conditions and eligible measures. POST to the same path with `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":120}}` to save a condition (201). Delete your own condition with `DELETE /api/reports/:id/alerts/:alertId` (204). All three require view access. View-as sessions cannot write conditions.
+
 A report is a saved query and how to show it. Its query is of one of two kinds: `json`, a Cube query, or `sql`, a text in Semantic SQL
 ([Reports](/reference/configuration#reports)).
 
@@ -383,6 +387,8 @@ own `POST` or `PUT` it has the ids instead:
 ```
 
 ## Folders
+
+For a [workbook](/guide/workbooks), include `"workbook": true` when creating a folder. Move reports in with their existing `folder_id` field. A workbook holds up to 50 reports and rejects child folders and dashboards. Its `tabs` array lists the report IDs in order. To reorder, PUT only `{"tabs":[3,1,2]}` to the folder path with each current report ID once. A stale membership list returns 409.
 
 Folders keep reports and dashboards in order and pass their content grants to items inside them. Each person sees only the folders they may view. The rules are in [Folders](/reference/configuration#folders) and [Content permissions](#content-permissions).
 

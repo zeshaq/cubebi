@@ -47,11 +47,21 @@ describe('personal report alerts', () => {
   it('serializes the per-person quota and refuses an excess alert', async () => {
     const session = await app.session('viewer');
     app.answer = (sql, values) =>
-      sql === ALERT_SQL.count ? { rows: [{ count: 20 }] } : (app.world.answer(sql, values) ?? {});
+      sql === ALERT_SQL.watched
+        ? { rows: Array.from({ length: 20 }, () => app.world.reports[0]!) }
+        : (app.world.answer(sql, values) ?? {});
     expect((await app.send(session, 'POST', path, body)).status).toBe(409);
     expect(app.values(ALERT_SQL.lock)).toEqual(['made-up-sub-viewer']);
     expect(app.texts()).not.toContain(ALERT_SQL.insert);
     expect(app.records()).toEqual([]);
+  });
+  it('frees capacity for conditions the owner can no longer remove', async () => {
+    const session = await app.session('viewer');
+    app.answer = (sql, values) =>
+      sql === ALERT_SQL.watched
+        ? { rows: Array.from({ length: 20 }, () => ({ id: 88888, folder_id: null, owner_sub: 'other' })) }
+        : (app.world.answer(sql, values) ?? {});
+    expect((await app.send(session, 'POST', path, body)).status).toBe(201);
   });
   it('checks the stored report again when saving and permits removal after the query changes', async () => {
     const viewer = await app.session('viewer');
