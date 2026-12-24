@@ -533,6 +533,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   ...both(PATHS.auditLog, { exempt: 'admins only, who have full access; it names content by id' }),
   ...both(PATHS.adminJobs, { exempt: 'Operational metadata only, no object names or content' }),
   ...both(PATHS.chatStatus, { exempt: 'AI availability only' }),
+  ...both(PATHS.chatMenu, { exempt: 'Skills and questions for the current Cube identity' }),
   [`DELETE ${PATHS.threads}`, { exempt: 'Only the session owner can clear personal history' }],
   [`POST ${PATHS.threadRun}`, { exempt: 'Personal thread and current Cube credentials only' }],
   ...both(PATHS.adminAiUsage, { exempt: 'Operational metadata only, no object names or content' }),

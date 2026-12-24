@@ -1,6 +1,8 @@
 import type { Express, Response } from 'express';
 import type pg from 'pg';
 import { actorOf } from '../audit.js';
+import { parseChatDashboard } from '../chatDashboard.js';
+import { chatMenu } from '../chatMenu.js';
 import { ChatQueue } from '../chatQueue.js';
 import { clearThreads } from '../chatRetention.js';
 import { chatIdentity, runChat } from '../chatRun.js';
@@ -41,10 +43,10 @@ function required<T>(row: T | null | undefined): T {
   if (!row) throw new HttpError(404, 'Thread not found');
   return row;
 }
-function field(value: unknown, key: string, max: number) {
+function field(value: unknown, key: string, max: number, extras: string[] = []) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Expected a JSON object');
   const body = value as Body;
-  onlyKeys(body, [key]);
+  onlyKeys(body, [key, ...extras]);
   const text = requireLabel(body, key, max);
 
   if (/[\uD800-\uDFFF]/u.test(text)) throw new HttpError(400, 'Invalid text');
@@ -70,6 +72,14 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
       retentionDays: config.chatRetentionDays ?? null,
     });
   });
+  app.get(
+    PATHS.chatMenu,
+    wrap(async (req, res) => {
+      owner(res);
+      onlyKeys(req.query, []);
+      res.json(await chatMenu(res, config));
+    }),
+  );
   app.delete(
     PATHS.threads,
     wrap(async (req, res) => {
@@ -84,15 +94,19 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
   app.post(
     PATHS.threadRun,
     wrap(async (req, res) => {
-      await runChat(
-        queue,
-        pool,
-        config,
-        res,
-        owner(res),
-        id(req.params.id).toLowerCase(),
-        field(req.body, 'text', 16384),
-      );
+      const sub = owner(res);
+      const threadId = id(req.params.id).toLowerCase();
+      const text = field(req.body, 'text', 16384, ['dashboard', 'skill']);
+      const { skill, dashboard } = req.body as Body;
+      const context = parseChatDashboard(dashboard);
+      if (
+        skill !== undefined &&
+        (typeof skill !== 'string' ||
+          !/^[a-z0-9-]+$/.test(skill) ||
+          !(await chatMenu(res, config, true)).skills.some((s) => s.name === skill))
+      )
+        throw new HttpError(400, 'Unknown workflow');
+      await runChat(queue, pool, config, res, sub, threadId, text, skill, context);
     }),
   );
   app.get(

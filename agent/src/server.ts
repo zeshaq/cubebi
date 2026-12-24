@@ -1,16 +1,19 @@
-import { validTurn, type Handler } from './turn.js';
+import { validTurn, validMenu, type Handler, type MenuIdentity } from './turn.js';
 import type { Usage } from './model.js';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 
-export function createServer(secret: string, check: (token: string, signal: AbortSignal, record: (usage: Usage) => void) => Promise<string>, turn?: Handler) {
+type Menu = (identity:MenuIdentity & {skillsOnly:boolean}, signal:AbortSignal) => Promise<unknown>;
+
+export function createServer(secret: string, check: (token: string, signal: AbortSignal, record: (usage: Usage) => void) => Promise<string>, turn?: Handler, menu?: Menu) {
   const expected = Buffer.from('Bearer ' + secret);
   let active = false;
   let turns = 0;
   return httpServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     const fail = (status: number) => res.writeHead(status, { Connection: 'close' }).end();
     const chat = req.url === '/turn' && turn;
-    if (req.method !== 'POST' || (!chat && req.url !== '/check')) return fail(404);
+    const discover = req.url === '/menu' && menu;
+    if (req.method !== 'POST' || (!chat && !discover && req.url !== '/check')) return fail(404);
     const auth = Buffer.from(req.headers.authorization ?? '');
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return fail(401);
     if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') return fail(415);
@@ -31,6 +34,16 @@ export function createServer(secret: string, check: (token: string, signal: Abor
       body = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(Buffer.concat(chunks)));
     } catch {
       return fail(400);
+    }
+    if (discover) {
+      if (!validMenu(body)) return fail(400);
+      try {
+        const result = await discover(body, signal);
+        res.writeHead(200, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }).end(JSON.stringify(result));
+      } catch {
+        fail(502);
+      }
+      return;
     }
     if (chat) {
       if (!validTurn(body)) return fail(400);
