@@ -10,6 +10,7 @@ import { Browser } from '../driver.mjs';
 import { cubes, dashboard, result } from './fixture.mjs';
 
 let alerts = [];
+let checked = 0;
 const loads = [];
 const read = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
@@ -32,6 +33,12 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path === '/api/reports/7/alerts/15/check' && req.method === 'POST') {
+    return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      checkedAt: '2026-12-15T10:00:00Z', timeZone: 'UTC', answer: 'holds', fired: checked++ === 0,
+      numbers: { period: '2026-12-14T00:00:00.000', value: 135 },
+    }));
+  }
   if(path.startsWith('/api/reports/7/alerts')){
     if(req.method==='DELETE'){alerts=[];return res.writeHead(204).end()}
     if(req.method==='POST'){
@@ -130,6 +137,15 @@ try {
     await page.click('form button[type=submit]');
     await page.waitFor(()=>document.body.innerText.includes('Above 120'),'condition saved');
     assert.deepEqual(alerts, [{id:15,measure:'sales.revenue',rule:{kind:'level',is:'above',line:120}}]);
+    checked = 0;
+    for (const title of ['New match', 'Still matching']) {
+      await page.click('details button', 'Check now for sales.revenue, alert 15');
+      await page.waitFor(expected => document.querySelector('.alert-check strong')?.textContent === expected,
+        'alert verdict', { args: [title] });
+      assert.ok((await page.text('.alert-check')).includes('Value 135'));
+    }
+    await checkContrast(page, 'Manual check');
+    await page.noOverflow();
     await page.click('details button','Remove alert 15 for sales.revenue');
     await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
     assert.deepEqual(alerts,[]);
