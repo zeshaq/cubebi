@@ -846,6 +846,13 @@ describe('the gate, for each role', () => {
     { method: 'HEAD', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
     {
       method: 'POST',
+      path: '/api/content/approve',
+      body: { challenge: 'a'.repeat(64) },
+      permission: 'content.write',
+      reaches: 'none',
+    },
+    {
+      method: 'POST',
       path: '/api/content/apply?mode=copy',
       permission: 'content.write',
       reaches: 'db',

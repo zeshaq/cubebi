@@ -278,7 +278,11 @@ export class SessionChecker {
 
   /** Resolves the session of a session cookie's value. A failure of the store is answered, never thrown. */
   async resolve(cookieValue: string): Promise<Resolution> {
-    const idHash = sessionIdHash(cookieValue);
+    return this.resolveHash(sessionIdHash(cookieValue));
+  }
+
+  /** Only for a session hash obtained from the server's own approval state. */
+  async resolveHash(idHash: Buffer): Promise<Resolution> {
     try {
       return await this.#resolve(idHash);
     } catch (e) {

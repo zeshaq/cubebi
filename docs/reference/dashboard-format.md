@@ -44,7 +44,8 @@ The outer JSON object uses `format` of `cubebi-dashboard`, `formatVersion` of 1,
 `uid` and `document`, and a `reports` array. Include each referenced report once. Each report has
 `uid`, `name`, `description`, `queryKind`, `query` and `viz`. UUIDs link definitions inside the file.
 Import assigns fresh identities. See `content/README.md` in the repository for the demo file and
-offline validation and formatting commands.
+offline validation and formatting commands. To push a file from the repository, use the
+[interactive apply command](http-api#portable-dashboard-files).
 
 ## Dashboard time zone
 
