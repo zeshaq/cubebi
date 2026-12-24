@@ -28,6 +28,8 @@ test('accepts only one read-only SQL statement and no credentials in tool input'
   }
   assert.ok('error' in await query(base, ' ', input, new AbortController().signal));
   assert.equal(fetch.mock.callCount(), 0);
+  const quoted = "SELECT 'A--B; /* example */' AS title FROM sales";
+  assert.equal(readSql({ sql: quoted }), quoted);
   assert.equal(readSql({ sql: " select 'it''s an update' as title; " }), "select 'it''s an update' as title");
 });
 
@@ -105,6 +107,20 @@ test('discards partial rows on errors and keeps upstream details out of tool rep
     const result = await run();
     assert.ok('error' in result && result.error.length > 0);
     assert.doesNotMatch(JSON.stringify(result), /private|hidden|synthetic-developer/);
+  }
+});
+
+test('recommends retry for temporary failures and a smaller LIMIT for oversized frames', async t => {
+  const responses = [
+    new Response(null, { status: 429 }),
+    new Response(null, { status: 503 }),
+    new Response(schema + '\n' + batch(['x'.repeat(1024 * 1024), 1])),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+  for (const advice of [/Retry later/, /Retry later/, /LIMIT/]) {
+    const result = await run();
+    assert.ok('error' in result);
+    assert.match(result.error, advice);
   }
 });
 
