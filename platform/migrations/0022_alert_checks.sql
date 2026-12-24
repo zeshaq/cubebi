@@ -6,7 +6,7 @@ ALTER TABLE public.report_alerts
   ADD COLUMN check_state jsonb CHECK (jsonb_typeof(check_state) = 'object'),
   ADD COLUMN earlier jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
     jsonb_typeof(earlier) = 'array' AND jsonb_array_length(earlier) <= 30
-    AND NOT jsonb_path_exists(earlier, '$[*] ? (@.type() != "number")')
+    AND NOT jsonb_path_exists(earlier, 'strict $[*] ? (@.type() != "number")')
   );
 
 ALTER TABLE public.audit_log DROP CONSTRAINT audit_log_action_check;
