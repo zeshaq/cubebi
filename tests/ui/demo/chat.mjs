@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 
 const thread = { id: 'sample', title: 'Regional sales' };
+const input = { sql: 'SELECT category, MEASURE(revenue) FROM sales GROUP BY category' };
+const query = { measures: ['sales.revenue'], dimensions: ['sales.category'] };
 const events = [
   { t: 'delta', text: 'Discard this' }, { t: 'discard' },
   { t: 'tool', id: 'one', name: 'query' },
-  { t: 'result', id: 'one', name: 'query', result: { rows: [{ region: 'East', sales: '56' }, { region: 'West', sales: '78' }], truncated: true } },
+  { t: 'result', input, id: 'one', name: 'query', result: { rows: [{ region: 'East', sales: '56' }, { region: 'West', sales: '78' }], truncated: true } },
   { t: 'tool', id: 'two', name: 'to_chart' },
-  { t: 'result', id: 'two', name: 'to_chart', result: { chartType: 'bar', query: {} } },
+  { t: 'result', input, id: 'two', name: 'to_chart', result: { chartType: 'bar', query } },
   { t: 'delta', text: 'West leads.' }, { t: 'message', content: 'West leads.' }, { t: 'end', outcome: 'done', messageId:'9007199254740993', context: { usedBytes: 6254, maxBytes: 49152, omitted: 12 } },
 ];
 let deleted = false;
@@ -52,6 +54,7 @@ export async function chatJourney(page, api) {
   await page.waitFor(() => document.querySelector('.chat-assistant')?.innerText.includes('West leads.'), 'chat answer');
   assert.equal(await page.count('.chat-result-bar'), 2);
   await page.waitFor(() => document.querySelector('.chat meter')?.value === 6254, 'history context meter');
+  assert.equal(await page.count('.chat-result-panel button, .chat-sql'), 0);
   assert.equal(await page.count('.chat tbody tr'), 2);
   assert.ok(!await page.eval(() => document.body.innerText.includes('Discard this')));
   await page.click('.chat [aria-label="Thumbs up"]');
@@ -84,4 +87,45 @@ export async function chatJourney(page, api) {
   api.set('/api/chat/status', { enabled: false });
   await page.goto('#/chat');
   assert.equal(await page.count('.chat textarea, a[href="#/chat"]'), 0);
+}
+
+export async function chatActionsJourney(page, api, copies) {
+  const me = api.get('/api/me');
+  const dashboards = api.get('/api/dashboards');
+  api.set('/api/me', { ...me, role: 'developer',
+    permissions: [...me.permissions, 'cube.semantic-sql', 'cube.sql', 'content.write'] });
+  api.set('/api/chat/status', { enabled: true, retentionDays: null });
+  api.set('/api/dashboards', [...dashboards, { id: 80, name: 'Sales draft', access: 'edit' }]);
+  api.set('/api/dashboards/80/draft', { revision: 6 });
+  api.set('/cubejs-api/v1/sql', { sql: { sql: ['SELECT generated_plan', []] } });
+  await page.goto('#/chat');
+  await page.fill('.chat textarea', thread.title);
+  await page.click('.chat button', 'Send');
+  await page.waitFor(() => !!document.querySelector('.chat-result-panel .chat-sql'), 'SQL disclosure');
+  await page.click('.chat-sql summary', 'Show SQL');
+  await page.waitFor(() => document.querySelector('.chat-sql')?.innerText.includes('SELECT generated_plan'), 'current generated SQL');
+  assert.equal(await page.eval(() => document.querySelector('.chat-sql pre').innerText), input.sql);
+  await page.noOverflow();
+  const before = copies.length;
+  await page.click('.chat-result-panel button', 'Save as report');
+  await page.click('dialog[open] button', 'Cancel');
+  assert.equal(copies.length, before);
+  await page.click('.chat-result-panel button', 'Add to dashboard');
+  await page.fill('dialog[open] input', 'Chat chart');
+  await page.choose('dialog[open] select', 'Sales draft (#80)');
+  await page.click('dialog[open] button', 'Save and add to draft');
+  await page.waitFor(() => !!document.querySelector('.chat-result-panel a[href="#/dashboards/80"]'), 'draft updated');
+  assert.deepEqual(copies.splice(before), [
+    { path: '/api/reports', body: { name: 'Chat chart', description: '', query_kind: 'json', query, viz: { type: 'bar' } } },
+    { path: '/api/dashboards/80/draft', body: { revision: 6,
+      change: { method: 'POST', path: '/api/dashboards/80/items', body: { report_id: 101, width: 1 } } } },
+  ]);
+  await page.click('.chat-result-panel button', 'Open in Explore');
+  await page.waitFor(() => !!document.querySelector('.explore'), 'chat draft in Explore');
+  assert.ok(await page.eval(() => /^#\/explore\?draft=[a-f0-9-]+$/.test(location.hash)));
+  assert.equal(copies.length, before);
+  api.set('/api/me', me);
+  api.set('/api/dashboards', dashboards);
+  api.set('/api/chat/status', { enabled: false });
+  api.delete('/cubejs-api/v1/sql');
 }

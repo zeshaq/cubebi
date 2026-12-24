@@ -135,7 +135,10 @@ export default function Chat({ compact, retentionDays }) {
         if (e.t === 'delta') {
           partial += e.text;
           setBusy('Answering…');
-        } else if (e.t === 'message') partial = e.content;
+        } else if (e.t === 'message') {
+          if (e.hasTools) return;
+          partial = e.content;
+        }
         else if (e.t === 'discard') partial = '';
         else if (e.t === 'tool') {
           if (partial) turn.push({ kind: 'assistant', payload: { text: partial } });
@@ -143,7 +146,7 @@ export default function Chat({ compact, retentionDays }) {
           turn.push({ kind: 'tool_call', payload: { name: e.name, callId: e.id } });
           setBusy('Running ' + e.name + '…');
         } else if (e.t === 'result') {
-          turn.push({ kind: 'tool_result', payload: { callId: e.id, result: e.result, isError: e.isError } });
+          turn.push({ kind: 'tool_result', payload: { callId: e.id, input: e.input, result: e.result, isError: e.isError } });
           setBusy('Thinking…');
         } else if (e.t === 'end') {
           setContext(e.context ?? null);

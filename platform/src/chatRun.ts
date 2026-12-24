@@ -164,7 +164,7 @@ export async function runChat(
         });
         if (answer.trim()) {
           history.remember('assistant', answer);
-          send({ t: 'message', text: answer, messageId });
+          send({ t: 'message', text: answer, messageId, hasTools: tools.length > 0 });
         }
         if (!tools.length) {
           send({ t: 'end', outcome: 'done', code: null, messageId });
