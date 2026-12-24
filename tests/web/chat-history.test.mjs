@@ -25,3 +25,12 @@ test('a new prompt or failed query prevents reusing stale results for a chart', 
     assert.equal(cards[1].chartType, null);
   }
 });
+
+test('only saved assistant text has feedback controls and preserves large IDs', () => {
+  const feedback = { vote:'up', reason:'Useful' };
+  const answer = { id:'9007199254740993', kind:'assistant', payload:{ text:'East' }, feedback };
+  const cards = historyCards([{ ...turn, id:'1' }, answer, { kind:'assistant', payload:{ text:'Partial' } }]);
+  assert.deepEqual(cards[1], { kind:'assistant', text:'East', messageId:answer.id, feedback });
+  assert.equal(cards[0].messageId, undefined);
+  assert.equal(cards[2].messageId, undefined);
+});

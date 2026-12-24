@@ -36,3 +36,10 @@
   .chat-result-table-wrap { max-height: 50dvh; }
 }
 .chat-result-chart { overflow-x: auto; flex: none; }
+
+.chat-suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.chat-suggestions button { text-align: left; white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.answer-feedback { margin-top: 10px; white-space: normal; }
+.answer-feedback button { font-size: 13px; }
+.answer-feedback [aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -2px; }
+.answer-feedback form { margin-top: 10px; }

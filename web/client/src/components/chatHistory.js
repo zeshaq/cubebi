@@ -10,7 +10,14 @@ export function historyCards(messages) {
     const { kind, payload } = message;
     if (kind === 'user' || kind === 'assistant') {
       if (kind === 'user') lastResult = null;
-      if (typeof payload.text === 'string') cards.push({ kind, text: payload.text });
+      if (typeof payload.text === 'string') {
+        const card = { kind, text: payload.text };
+        if (kind === 'assistant' && message.id) {
+          card.messageId = message.id;
+          if (message.feedback) card.feedback = message.feedback;
+        }
+        cards.push(card);
+      }
     } else if (kind === 'tool_call') {
       if (typeof payload.callId === 'string' && typeof payload.name === 'string') names.set(payload.callId, payload.name);
       if (typeof payload.name === 'string') cards.push({ kind: 'tool', name: payload.name });
