@@ -132,6 +132,8 @@ export default defineConfig({
           { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Workbooks', link: '/guide/workbooks' },
           { text: 'Report alerts', link: '/guide/report-alerts' },
+          { text: 'Chat and history', link: '/guide/chat-history' },
+          { text: 'AI usage', link: '/guide/ai-usage' },
           { text: 'AI check', link: '/guide/ai-check' },
           { text: 'Agent tools', link: '/guide/agent-tools' },
           { text: 'Agent configuration', link: '/guide/agent-config' },

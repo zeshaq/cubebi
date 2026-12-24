@@ -19,7 +19,7 @@ export class ChatQueue {
     this.tails.set(key, tail);
     let cancel!: () => void;
     const aborted = new Promise<never>((_, reject) => {
-      cancel = () => reject(signal.reason);
+      cancel = () => reject(new DOMException('Cancelled', 'AbortError'));
       signal.addEventListener('abort', cancel, { once: true });
     });
     try {
@@ -29,10 +29,10 @@ export class ChatQueue {
     } finally {
       signal.removeEventListener('abort', cancel);
       release();
+      const left = this.depth.get(key)! - 1;
+      if (left) this.depth.set(key, left);
+      else this.depth.delete(key);
       void tail.then(() => {
-        const left = this.depth.get(key)! - 1;
-        if (left) this.depth.set(key, left);
-        else this.depth.delete(key);
         if (this.tails.get(key) === tail) this.tails.delete(key);
       });
     }

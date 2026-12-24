@@ -6,7 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
-- Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The chat interface is still in development.
+- Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The optional AI overlay now enables streaming chat for signed-in users and can send query rows to Anthropic. Review data sharing before enabling it.
+- Add a dashboard chat panel, conditional guidance, spending limits, administrator usage summaries, chat retention and bulk deletion.
 
 - Add local Semantic SQL and chart conversion tools for the future chat service. The admin AI check remains metadata-only.
 

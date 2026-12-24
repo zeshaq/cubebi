@@ -152,6 +152,7 @@ export default function Chat({ compact, retentionDays }) {
       } else {
         await api.del('/api/threads/' + id);
         setThreads(threads.filter(t => String(t.id) !== id));
+        setNext(n => n == null ? null : Math.max(0, n - 1));
       }
       setConfirm('');
       reset();

@@ -1,10 +1,12 @@
 import type { Response } from 'express';
 import type pg from 'pg';
 import { agentStream } from './agentStream.js';
+import { ChatFrames } from './chatFrames.js';
 import type { ChatQueue } from './chatQueue.js';
 import { appendMessage } from './chatStore.js';
 import type { Config } from './config.js';
 import { cubeTokenFor } from './cubeProxy.js';
+import { inTransaction } from './db.js';
 import { HttpError } from './errors.js';
 import { beginCall, parseUsage } from './modelUsage.js';
 import { sessionOf } from './session.js';
@@ -26,6 +28,7 @@ async function invoke(
   body: string,
   signal: AbortSignal,
   send: Send,
+  frames: ChatFrames,
 ) {
   if (Buffer.byteLength(body) > 1048576) throw new Error('Context too large');
   signal.throwIfAborted();
@@ -62,6 +65,7 @@ async function invoke(
     }
     throw new Error('Incomplete turn');
   } finally {
+    frames.record(usage);
     await finish(usage, success);
   }
 }
@@ -95,6 +99,7 @@ export async function runChat(
   res.flushHeaders();
   let n = 0,
     call = 0;
+  const frames = new ChatFrames();
   const send: Send = (data) => {
     if (res.destroyed || res.writableEnded) return;
     if (res.writableLength > 1048576) {
@@ -102,12 +107,14 @@ export async function runChat(
       res.destroy();
       return;
     }
-    res.write(JSON.stringify({ n: ++n, call, ...data }) + '\n');
+    if (data.t === 'end') send({ t: 'state', id: '__state__', state: { chatId: id, isStreaming: false } });
+    res.write(JSON.stringify({ n: ++n, call, ...frames.frame(data, call) }) + '\n');
   };
+  send({ t: 'cutoff', id: '__cutoff__', state: { chatId: id, isStreaming: true } });
   const beat = setInterval(() => send({ t: 'beat' }), 15000);
-  const save = async (message: Parameters<typeof appendMessage>[3]) => {
+  const save = async (message: Parameters<typeof appendMessage>[3], db: Pick<pg.Pool, 'query'> = pool) => {
     signal.throwIfAborted();
-    if (!(await appendMessage(pool, owner, id, message))) throw new Error('Thread removed');
+    if (!(await appendMessage(db, owner, id, message))) throw new Error('Thread removed');
   };
   try {
     await queue.run(id, signal, async () => {
@@ -132,17 +139,11 @@ export async function runChat(
           throw new Error('Thread removed');
         const cubeToken = cubeTokenFor(session, identity.role, config.cubeApiSecret, Math.floor(Date.now() / 1000));
         const body = JSON.stringify({ ...identity, cubeToken, messages });
-        const { content, results } = await invoke(pool, owner, id, config.aiAgentSecret!, body, signal, send);
+        const { content, results } = await invoke(pool, owner, id, config.aiAgentSecret!, body, signal, send, frames);
         const answer = content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
         const tools = content.filter((b) => b.type === 'tool_use');
         if (tools.length !== results.length) throw new Error('Missing tool results');
-        if (answer.trim()) await save({ kind: 'assistant', payload: { text: answer } });
-        if (!tools.length) {
-          if (!answer.trim()) throw new Error('No answer');
-          send({ t: 'end', outcome: 'done', code: null });
-          return;
-        }
-        for (const { id: callId, name, input } of tools) {
+        const validated = tools.map(({ id: callId, name, input }) => {
           const item = results.find((r) => r.tool_use_id === callId);
           if (
             typeof callId !== 'string' ||
@@ -152,10 +153,23 @@ export async function runChat(
           )
             throw new Error('Invalid tool exchange');
           const result: unknown = JSON.parse(item.content);
-          await save({ kind: 'tool_call', payload: { callId, name, input } });
-          await save({ kind: 'tool_result', payload: { callId, result, isError: item.is_error === true } });
-          send({ t: 'result', id: callId, name, result });
+          return { callId, name, input, result, isError: item.is_error === true };
+        });
+        if (!tools.length && !answer.trim()) throw new Error('No answer');
+        await inTransaction(pool, async (db) => {
+          if (answer.trim()) await save({ kind: 'assistant', payload: { text: answer } }, db);
+          for (const { callId, name, input, result, isError } of validated) {
+            await save({ kind: 'tool_call', payload: { callId, name, input } }, db);
+            await save({ kind: 'tool_result', payload: { callId, result, isError } }, db);
+          }
+        });
+        if (answer.trim()) send({ t: 'message', text: answer });
+        if (!tools.length) {
+          send({ t: 'end', outcome: 'done', code: null });
+          return;
         }
+        for (const { callId, name, result, input, isError } of validated)
+          send({ t: 'result', id: callId, name, result, input, isError });
         messages.push({ role: 'assistant', content }, { role: 'user', content: results });
       }
       call = 4;
@@ -163,6 +177,7 @@ export async function runChat(
     });
   } catch (error) {
     const limited = error instanceof HttpError && error.status === 429;
+    if (!signal.aborted && !limited) console.error('Chat run failed', { thread: id, call });
     const code = signal.aborted
       ? 'max_time'
       : limited && error.message.startsWith('Daily')

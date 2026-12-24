@@ -66,7 +66,7 @@ describe('ChatQueue', () => {
     await expect(
       queue.run('thread', controller.signal, async () => {
         ran = true;
-        return 1;
+        return Promise.resolve(1);
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(ran).toBe(false);
@@ -83,11 +83,11 @@ describe('ChatQueue', () => {
     });
     const p2 = queue.run('thread', controller.signal, async () => {
       started.push(2);
-      return 2;
+      return Promise.resolve(2);
     });
     const p3 = queue.run('thread', never(), async () => {
       started.push(3);
-      return 3;
+      return Promise.resolve(3);
     });
     await tick();
     expect(started).toEqual([1]);
@@ -100,6 +100,20 @@ describe('ChatQueue', () => {
     expect(started).toEqual([1, 3]);
   });
 
+  it('frees cancelled slots before the active run finishes', async () => {
+    const queue = new ChatQueue(),
+      first = gate<number>();
+    const running = queue.run('a', never(), () => first.promise);
+    for (let i = 0; i < 9; i++) {
+      const abort = new AbortController();
+      const pending = queue.run('a', abort.signal, () => Promise.resolve(1));
+      abort.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    }
+    first.resolve(0);
+    await running;
+  });
+
   it('lets the next task run after a rejection', async () => {
     const queue = new ChatQueue();
     const started: number[] = [];
@@ -110,7 +124,7 @@ describe('ChatQueue', () => {
     });
     const p2 = queue.run('thread', never(), async () => {
       started.push(2);
-      return 2;
+      return Promise.resolve(2);
     });
     await tick();
     const failed = expect(p1).rejects.toThrow('boom');

@@ -38,7 +38,7 @@ export function registerAiUsage(app: Express, pool: pg.Pool, config: Config) {
         items: rows.slice(0, 50),
         more: rows.length > 50,
         limits: spendLimits(pool),
-        retentionDays: 'chatRetentionDays' in config ? config.chatRetentionDays : null,
+        retentionDays: config.chatRetentionDays ?? null,
       });
     }),
   );

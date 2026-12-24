@@ -60,7 +60,16 @@ try{
  const second=await run('second');
  assert.equal(requests.length,1);
  release.resolve();
- assert.deepEqual((await read(first)).map(e=>e.t),['tool','result','delta','end']);
+ const stream=await read(first);
+ assert.deepEqual(stream.map(e=>e.t),['cutoff','tool','result','delta','message','state','end']);
+ assert.equal(stream[0].id,'__cutoff__');
+ assert.equal(stream[1].id,stream[2].id);
+ assert.equal(stream[2].toolCall.result,'{"views":[]}');
+ assert.equal(stream[3].id,stream[4].id);
+ assert.equal(stream[4].content,'ok');
+ assert.equal(stream[5].id,'__state__');
+ assert.equal(stream[6].id,'__usage__');
+ assert.equal(stream[6].usage.totalTokens,70);
  assert.equal((await read(second)).at(-1).outcome,'done');
  assert.equal(requests[1].messages.at(-1).content[0].tool_use_id,'one');
  assert.deepEqual(requests[2].messages.map(m=>m.content),['first','ok','second']);

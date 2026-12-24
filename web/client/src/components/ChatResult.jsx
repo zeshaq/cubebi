@@ -31,13 +31,15 @@ function columnsOf(rows) {
 }
 
 function numericColumns(rows, columns) {
-  return columns.filter(column => rows.some(row => isNumber(row[column])));
+  return columns.filter(column => rows.some(row => isNumber(row[column])) &&
+    rows.every(row => row[column] == null || isNumber(row[column])));
 }
 
 function ChartPreview({ chartType, rows, columns }) {
   const numeric = numericColumns(rows, columns);
   if (!numeric.length) return null;
-  const valueColumn = numeric[0];
+  const firstIsLabel = numeric.length > 1 && columns[0] === numeric[0];
+  const valueColumn = numeric[firstIsLabel ? 1 : 0];
 
   if (chartType === 'kpi') {
     const tiles = numeric.map(column => ({
@@ -60,7 +62,7 @@ function ChartPreview({ chartType, rows, columns }) {
     );
   }
 
-  const labelColumn = columns.find(column =>
+  const labelColumn = firstIsLabel ? columns[0] : columns.find(column =>
     column !== valueColumn && rows.some(row => row[column] !== null && row[column] !== undefined && !isNumber(row[column])),
   );
   const points = rows.flatMap((row, index) => isNumber(row[valueColumn]) ? [{

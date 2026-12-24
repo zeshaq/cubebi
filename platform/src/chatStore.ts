@@ -7,7 +7,12 @@ type ChatMessage =
 
 // Lock the owner's thread before assigning a message id so concurrent appends
 // cannot publish a later id before an earlier one. No match means no insert.
-export async function appendMessage(pool: pg.Pool, owner: string, threadId: string, message: ChatMessage) {
+export async function appendMessage(
+  pool: Pick<pg.Pool, 'query'>,
+  owner: string,
+  threadId: string,
+  message: ChatMessage,
+) {
   const result = await pool.query<ChatMessage & { id: string; created_at: Date }>(
     `WITH owned AS (
        UPDATE chat_threads SET updated_at = clock_timestamp()
