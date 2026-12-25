@@ -175,7 +175,8 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   const retry = () => fetchWithAuth(url, init, options, state);
   let res;
   try {
-    res = await fetch(url, init);
+    const governedRead = currentUser?.governed && url.startsWith('/cubejs-api/');
+    res = await fetch(url, governedRead ? { ...init, cache: 'no-store' } : init);
   } catch (e) {
     throw e;
   }

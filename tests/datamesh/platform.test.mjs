@@ -8,7 +8,7 @@ import { createApp } from '../../platform/dist/app.js';
 import { loadConfig, ConfigError } from '../../platform/dist/config.js';
 import { Oidc } from '../../platform/dist/oidc.js';
 import { Sealer } from '../../platform/dist/seal.js';
-import { openTokens } from '../../platform/dist/sessionTokens.js';
+import { openTokens, sealTokens } from '../../platform/dist/sessionTokens.js';
 import { contentIdentity, maySeeSql } from '../../platform/dist/contentAccess.js';
 import { createIdentity } from './identity.mjs';
 import { createMeasures, origin } from './measures.mjs';
@@ -34,6 +34,7 @@ test('governed startup needs no development services and refuses partial or unsa
   assert.equal(config.cubeUrl, '');
   assert.equal(config.internalToken, '');
   assert.ok(!JSON.stringify(config).includes(env.CUBEBI_OIDC_CLIENT_SECRET));
+  assert.throws(() => loadConfig({ CUBEBI_MEASURES_CA_FILE: '/unused' }), /CUBEBI_MEASURES_URL/);
   for (const change of [
     { CUBEBI_MEASURES_URL: '' }, { CUBEBI_MEASURES_URL: origin + '/other' },
     { CUBEBI_MEASURES_URL: 'http://reports.example.invalid' }, { CUBEBI_MEASURES_SCOPE: 'read write' },
@@ -204,4 +205,23 @@ test('a view-as change during backoff blocks the next exchange', {timeout:10000}
   assert.equal(response.status, 503);
   assert.equal(api.stats.exchanges, 1);
   assert.equal(api.stats.reads, 1);
+});
+
+test('missing, expired and swapped subject credentials fail before any exchange', {timeout:10000}, async t => {
+  const {call, login, stats, sealer} = await fixture(t);
+  const a = await login('reader-a');
+  const b = await login('reader-b');
+  const {idHash, refreshEnc} = a.row;
+  const {refresh, access} = openTokens(sealer, idHash, refreshEnc);
+  for (const value of [
+    sealTokens(sealer, idHash, refresh, {}),
+    sealTokens(sealer, idHash, refresh, {subjectToken:{access,expires:Date.now()-1}}),
+    b.row.refreshEnc,
+  ]) {
+    a.row.refreshEnc = value;
+    const response = await call(load, a);
+    assert.equal(response.status, 503);
+    assert.ok(!response.text.includes(refresh) && !response.text.includes(access));
+  }
+  assert.equal(stats.exchanges, 0);
 });

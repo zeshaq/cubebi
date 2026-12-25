@@ -7,8 +7,10 @@ For isolated copies, script options and test commands, see the [test and tooling
 ## Governed measures
 
 The [DataMesh package](/runbooks/datamesh-release) supplies the following platform settings outside
-the development Compose stack. Supplying any nonempty measures setting requires the complete group.
-Without this group the usual development requirements below apply.
+the development Compose stack. Any nonempty measures setting, even the CA file alone,
+requires `CUBEBI_MEASURES_URL`, `CUBEBI_MEASURES_AUDIENCE`, `CUBEBI_MEASURES_SCOPE` and
+`CUBEBI_MEASURES_PER_PERSON`. The CA file is optional. If all measures settings are absent or empty,
+the usual development requirements below apply.
 
 | Variable | Meaning |
 |---|---|
