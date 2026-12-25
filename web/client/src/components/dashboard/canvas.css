@@ -133,7 +133,12 @@
 /* Keep the headline, comparison and trend inside a four-row tile without
    removing the keyboard-accessible actions above it. */
 .dashboard-canvas .tile:has(.kpi-row) { gap: 4px; }
-.dashboard-canvas .kpi-row > .kpi { padding-block: 0; }
+.dashboard-canvas .kpi-row > .kpi { padding-block: 0; min-width: min(150px, 100%); }
+.dashboard-canvas .kpi-row { container-type: inline-size; }
+@container (max-width: 360px) {
+  .dashboard-canvas .kpi-row > .kpi { padding-inline: 0; }
+  .dashboard-canvas .kpi-value { font-size: 24px; }
+}
 .dashboard-canvas .kpi-trend { margin-top: 0; }
 
 @media (max-width: 600px) {
