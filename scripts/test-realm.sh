@@ -5,6 +5,8 @@
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh --idp   # only the proof with a second identity provider (plan 1.4
 #                                                           # package 4, task 1.4.8; the --idp block below; CI job idp)
+#   CI selects one group with --bootstrap, --recovery or --accounts on separate runners.
+#   --cleanup-only is reserved for the slot self-test.
 #   Any other argument, or more than one, is refused (exit 2) before anything is started.
 #
 # What it does:
@@ -137,8 +139,9 @@ HEALTH='exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\
 die() { echo "test-realm: $*" >&2; exit 2; }
 # One argument at most, and only a known one: a mistyped flag would otherwise run the ordinary cases (nothing started).
 case "$#:${1:-}" in
-  0: | 1:--idp | 1:--cleanup-only) ;;
-  *) die "unknown arguments (the script takes none, --idp or --cleanup-only); nothing started" ;;
+  0: | 1:--idp | 1:--cleanup-only) group=all ;;
+  1:--bootstrap | 1:--recovery | 1:--accounts) group="${1#--}" ;;
+  *) die "unknown arguments (expected no arguments, --bootstrap, --recovery, --accounts, --idp or --cleanup-only); nothing started" ;;
 esac
 [ -n "$PG_IMAGE" ] || die "could not read the pinned postgres image from docker-compose.yml"
 [ -n "$NODE_IMAGE" ] || die "could not read the pinned Node image from scripts/test-api.sh"
@@ -861,6 +864,28 @@ test_user() {
   kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null
 }
 
+# ev_state: realm cubebi's events settings, "<adminEventsEnabled>,<adminEventsDetailsEnabled>,<eventsEnabled>
+# <adminEventsExpiration, or none>", or "unreadable".
+ev_state() {
+  kcq get realms/cubebi </dev/null | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin); a = d.get("attributes") or {}
+print("%s,%s,%s %s" % tuple([json.dumps(d.get(k)) for k in ("adminEventsEnabled", "adminEventsDetailsEnabled", "eventsEnabled")] + [a.get("adminEventsExpiration", "none")]))' 2>/dev/null || echo unreadable
+}
+
+# admin_events: the number of realm cubebi's admin events, counted in the keycloak database (never a paged listing), or
+# "unreadable".
+admin_events() {
+  local n
+  n="$(docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc \
+    "select count(*) from admin_event_entity e join realm r on r.id = e.realm_id where r.name = 'cubebi'" 2>/dev/null)"
+  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo unreadable
+}
+
+# Every group runs A through C on its own database and finishes with R.
+# The full rehearsal follows the original sequence in a single realm.
+run_group() { [[ "$group" == all || "$group" == "$1" ]]; }
+if run_group bootstrap; then
 echo "Case FA0: invalid CUBEBI_FIRST_ADMIN_PASSWORD values stop before Keycloak is asked, changing nothing"
 cubebi_db_count() { docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc "select count(*) from realm where name = 'cubebi'" 2>/dev/null; }
 RC=0; OUT="$(env -u CUBEBI_FIRST_ADMIN_PASSWORD docker run --rm --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" 2>&1)" || RC=$?
@@ -898,14 +923,6 @@ kcq delete realms/cubebi </dev/null >/dev/null
 check "realm cubebi deleted again (case AE1 starts from no realm; pass 5 note 4)" "$(realm_count cubebi)" 0
 
 # ---- Plan 1.7 package 3: the realm script 0006_admin_events.sh on an existing realm made by 0001 to 0005 -------------
-# ev_state: realm cubebi's events settings, "<adminEventsEnabled>,<adminEventsDetailsEnabled>,<eventsEnabled>
-# <adminEventsExpiration, or none>", or "unreadable".
-ev_state() {
-  kcq get realms/cubebi </dev/null | python3 -I -c '
-import json, sys
-d = json.load(sys.stdin); a = d.get("attributes") or {}
-print("%s,%s,%s %s" % tuple([json.dumps(d.get(k)) for k in ("adminEventsEnabled", "adminEventsDetailsEnabled", "eventsEnabled")] + [a.get("adminEventsExpiration", "none")]))' 2>/dev/null || echo unreadable
-}
 # realm_doc: realm cubebi's representation as one JSON line, keys sorted, or "unreadable <random>" (never equal twice).
 realm_doc() {
   kcq get realms/cubebi </dev/null | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))' 2>/dev/null ||
@@ -921,14 +938,6 @@ out = [k for k in sorted(set(a) | set(b)) if k != "attributes" and a.get(k) != b
 aa, bb = a.get("attributes") or {}, b.get("attributes") or {}
 out += ["attributes." + k for k in sorted(set(aa) | set(bb)) if aa.get(k) != bb.get(k)]
 print(",".join(out))' "$1" "$2" 2>/dev/null || echo unreadable
-}
-# admin_events: the number of realm cubebi's admin events, counted in the keycloak database (never a paged listing), or
-# "unreadable".
-admin_events() {
-  local n
-  n="$(docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc \
-    "select count(*) from admin_event_entity e join realm r on r.id = e.realm_id where r.name = 'cubebi'" 2>/dev/null)"
-  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo unreadable
 }
 echo "Case AE1: 0006 on an existing realm made by 0001 to 0005 refuses details on, an expiration and login events on"
 run_driver "$IMG_PRE6"; show "$OUT"
@@ -973,6 +982,9 @@ check "applied again (its record dropped): exit 0, admin events already on, reco
 kcq delete realms/cubebi </dev/null >/dev/null
 check "realm cubebi deleted again (case A starts from no realm)" "$(realm_count cubebi)" 0
 
+fi
+
+# Shared first run, owner, idempotency and rotated secret. G needs C's snapshot.
 echo "Case A: a first run creates realm cubebi; the process lists hold no secret"
 docker run -d --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" >/dev/null ||
   die "could not start $REALM"
@@ -1089,6 +1101,7 @@ run_driver; show "$OUT"
 check "it exits 0, and the client secret is the new value" "$RC $(secret_ok)" "0 yes"
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
 
+if run_group bootstrap; then
 echo "Case D: the standard flow (no direct grant), PKCE, redirect URIs and the account API"
 uid="$(test_user)"
 gid="$(kcq get groups -r cubebi -q search=finance --fields id --format csv --noquotes </dev/null | head -n 1)"
@@ -1162,6 +1175,9 @@ check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 drop_attribute cubebi cubebi_script_0008
 check "(the test's record 0008 removed again)" "$(rec_count ' 0008 ')" 0
 
+fi
+
+if run_group recovery; then
 echo "Case G: a run stopped half-way runs again to the same realm as a first run"
 kcq delete realms/cubebi </dev/null >/dev/null
 check "realm cubebi deleted (the test starts again from no realm)" "$(realm_count cubebi)" 0
@@ -1221,8 +1237,11 @@ check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 run_driver; show "$OUT"
 check "the next run applies 0002 to 0006 and records them (exit 0); 0006 finds admin events already on" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_no_offline_access.sh: recorded") $(has "$OUT" "0005_all_countries.sh: recorded") $(has "$OUT" "0006_admin_events.sh: recorded") $(has "$OUT" "0006: admin events of realm cubebi on (they were on)")" "0 yes yes yes yes yes yes"
 
+fi
+
+if run_group accounts; then
 # ---- Package 4 of the 1.2 plan (tasks 1.2.3 and 1.2.4): the demo users and the security settings ---------------------
-# The realm is as a first run leaves it (J's last runs applied 0001 to 0006 again). Demo users sign in only through the
+# Both C and the full run's J leave 0001 to 0006 applied and the owner present. Demo users sign in only through the
 # standard flow; the one direct grant below is there to be refused.
 # users_state: a hash over the demo users (their whole representation, ids and creation times included), each one's
 # credentials as Keycloak lists them (id, type, creation time; no secret), the members of finance and of all-countries
@@ -1644,6 +1663,8 @@ check "  ... its groups [/finance]; leaving it is refused (no such endpoint, not
 check "  ... and the administrator reads demo-finance in finance with country United Arab Emirates" \
   "$(kcq get "users/$(uid_of demo-finance)/groups" -r cubebi --fields name --format csv --noquotes </dev/null) $(kcq get "users/$(uid_of demo-finance)" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" \
   "finance ['United Arab Emirates']"
+
+fi
 
 echo "Case R: no secret in any log or output"
 check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0

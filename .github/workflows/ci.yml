@@ -13,7 +13,8 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # each builds and starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's
 # cases in the first, a dump from before migration 0007 in the second (plan 1.6 package 1) and the Keycloak database's in
 # the third (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
-# `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh,
+# `realm`: scripts/test-realm.sh in three independent groups.
+# `keycloak`: scripts/test-keycloak.sh
 # and scripts/test-proxy.sh, which need no running stack (each builds its own images
 # from this tree and starts its own cubebi-kctest-... or cubebi-proxytest-... containers), and the
 # self-tests of scripts/slots.sh and scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and
@@ -291,7 +292,7 @@ jobs:
       # a copy). The stack's prefix is cubebi, as on the live stack: without --live the seed is refused (exit 2, nothing
       # asked; G2 review of epic 1.2, S3), and so is --live --unforced; with --live (this runner's own throwaway stack)
       # the default seed creates the 17 users with a forced password change, and run again it changes nothing. The
-      # unforced seed and the sign-ins run in the keycloak job (test-realm.sh) and in the rehearsal.
+      # unforced seed and the sign-ins run in the realm accounts job and in the rehearsal.
       - name: Demo users (seed-users.sh)
         run: |
           for args in "" "--unforced" "--live --unforced"; do
@@ -590,36 +591,32 @@ jobs:
             echo "::endgroup::"
           done
 
-  # The Keycloak and realm tests, moved out of `stack` (fix round 2 of package 2 of the 1.2 plan: together with the
-  # rest they ran past stack's 40 minutes). Neither script needs the running stack, but both use images the stack
-  # pins: each builds its three images from this tree under cubebi-kctest-...:local tags (db/setup, keycloak --target
-  # server, keycloak --target realm; the builds pull the Postgres and Keycloak base images pinned in their Dockerfiles)
-  # plus throwaway images derived from them, and runs the Postgres image pinned in docker-compose.yml (pulled by its
-  # first docker run); test-realm.sh also pulls the Node image pinned in scripts/test-api.sh in its set-up, before any
-  # case. Each runs everything on its own internal network with made-up secrets, and removes it all again.
-  # They run one after the other: each refuses to start while a cubebi-kctest-... object exists. No .env, no
-  # repository secrets; the secret check over the event's commits runs once, in `stack`.
+  # Separate hosted runners isolate the identical cubebi-kctest Docker names.
+  # Keep every group running even if one fails, so all refusal checks report.
+  realm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [bootstrap, recovery, accounts]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false
+      - name: Realm tests
+        env:
+          GROUP: ${{ matrix.group }}
+        run: ./scripts/test-realm.sh "--$GROUP"
+      - name: Show remaining realm containers on failure
+        if: failure() || cancelled()
+        run: docker ps -a --filter 'name=^cubebi-kctest-' || true
+
   keycloak:
     runs-on: ubuntu-latest
-    # Measured in `stack` on a hosted runner (run 47367365498, 2026-12-04): test-keycloak.sh 6m14s, test-realm.sh
-    # 14m16s (54 of 54), about twice the host's times then (3m09s and 7m34s); the job took 19m57s before package 4 of
-    # the 1.2 plan. Package 4 adds the realm tests' cases K to Q (the demo users, a lockout that waits 60 s, the
-    # password policy, one-time codes) and, from its G2 fix round, the count to the permanent lockout: test-realm.sh
-    # took 13m06s on the host (95 of 95, beside a rehearsal), test-keycloak.sh 3m09s, so about 32 minutes are expected
-    # on a runner. 45 leaves about 40 percent margin for the variance of Keycloak's starts on shared runners; if the
-    # first runs come close, move test-realm.sh into a job of its own. The job took 22m21s on its last run before plan
-    # 1.3 package 0, which adds scripts/test-proxy.sh: 52 s on the host (2026-12-05; the proxy image's build took 5 s
-    # there even with --no-cache, the base images present). On a runner it also pulls the Caddy and Node images and
-    # runs the client's npm ci: estimated at most 5 minutes, so about 27 minutes in all, under the 40 that would call
-    # for a higher limit. Plan 1.3 package 2 adds test-realm.sh's case 0 (the realm made again without 0004, a sign-in,
-    # the realm deleted) and the 0004 checks: test-realm.sh took 16m49s on the host (104 of 104, 2026-12-06, beside a
-    # rehearsal; 13m06s for 95 before), so about 30 to 33 minutes are expected for the job on a runner, still under 40.
-    # 60 left a third again for the variance of shared runners. Measured since: the job took 50m11s on pull request #40
-    # (plan 1.7 package 1) and 56m59s on pull request #41 (plan 1.7 package 3, whose test-realm.sh cases AE1 to AE3 add
-    # a first driver run, refusal runs and more runs of 0006), within five minutes of 60 (G1 S1 of package 3). The limit
-    # is now 90, 33 minutes (more than half again) above the last run. When a run comes within 15 minutes of 90 (75
-    # minutes or more), move test-realm.sh into a job of its own rather than raise the limit again.
-    timeout-minutes: 90
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -641,12 +638,6 @@ jobs:
       # list or a log; it removes everything it made.
       - name: Keycloak tests (test-keycloak.sh)
         run: ./scripts/test-keycloak.sh
-
-      # The versioned realm scripts and the realm driver on throwaway containers of their own (cubebi-kctest-..., made-up
-      # secrets, an internal network): the refusals, a run stopped half-way, the standard flow with PKCE (never a direct
-      # grant), the account API, no secret in a process list or a log; it removes everything it made.
-      - name: Realm tests (test-realm.sh)
-        run: ./scripts/test-realm.sh
 
       # cubebi-proxy's entry point and the one address (plan 1.3 package 0) on throwaway containers of its own
       # (cubebi-proxytest-..., an internal network, no published port, made-up values): the refusals of bad values,

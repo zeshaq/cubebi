@@ -187,7 +187,8 @@ commit, G1, fix rounds, integrate, merge.
   authorisation test matrix; `sessions`: the session cases; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`), a dump from before migration 0007 (`old`) and
   the Keycloak database's (`kc`);
-  `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
+  `realm` runs `./scripts/test-realm.sh` in three groups (bootstrap, recovery and accounts) on separate runners.
+  `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-proxy.sh` and
   the self-tests of `./scripts/slots.sh` and
   `./scripts/check-clean-merge.sh`; it also runs on a change to `AGENTS.md`, `.claude/agents/**`,
   `CLAUDE.md`, `docs/guide/workflow.md` or `docs/reference/versions.md`, even one that
