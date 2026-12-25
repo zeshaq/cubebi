@@ -18,7 +18,7 @@ proxy/           cubebi-proxy (Caddy): Dockerfile, Caddyfile and entry script; t
 scripts/         Set up: init-env, seed-demo, seed-users. Check a stack: verify, rehearse-rebuild (a throwaway copy).
                  Tests: test-api, test-ui, test-restore-runbook, test-migrations, test-keycloak, test-realm, test-proxy.
                  Guards: agent-fingerprint, check-secrets, check-clean-merge. Shared: slots (names and ports per slot).
-                 Other: builder-pool.py (coordinates OpenCode builders and test workers), fetch-cube-docs
+                 Other: builder-pool.py (coordinates Codex builders and test workers), fetch-cube-docs
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/ui/        The interface checks, run by scripts/test-ui.sh on a copy: pages/ (one file of checks per area), the browser
                  driver, its runner and its image's Dockerfile (Chromium over the DevTools pipe, no dependencies; ADR 0037)

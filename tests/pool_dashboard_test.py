@@ -14,6 +14,13 @@ dashboard = runpy.run_path(str(SCRIPTS / 'pool-dashboard.py'))
 
 
 class Dashboard(unittest.TestCase):
+    def test_builder_slots_use_codex(self):
+        slots = dashboard['slots']
+        with patch.dict(slots.__globals__, locked=lambda: set(), busy=lambda *_: True):
+            builders, workers = slots([], 10, {})
+        self.assertEqual([b['route'] for b in builders], ['gpt-6.3-astra'] * 32)
+        self.assertTrue(all('route' not in worker for worker in workers))
+
     def test_batch(self):
         rows = [dict(event='batch', time=0)]
         for i, kind in enumerate(['builder', 'test', 'reviewer']):

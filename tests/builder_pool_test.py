@@ -43,18 +43,70 @@ class PoolTest(unittest.TestCase):
         self.assertEqual(rows[1]["slot"], 32)
         self.assertEqual(rows[3]["job"], rows[5]["job"])
 
-    def test_local_builder_routing(self):
-        model = POOL["builder_model"]
-        with patch.object(Path, "home", return_value=self.root):
-            self.assertEqual(model(20), "comptech/comptech-ai")
-            config = self.root / ".config/cubebi/builder-models.json"
-            config.parent.mkdir(parents=True)
-            config.write_text('["primary/muse", "gpu-0/muse"]')
-            self.assertEqual([model(n) for n in range(1, 33)], ["primary/muse", "gpu-0/muse"] * 16)
-            for bad in ["[]", "{}", "null", "[1]", '["--flag"]', '["host/"]', "{"]:
-                config.write_text(bad)
-                with self.assertRaises(RuntimeError):
-                    model(1)
+    def test_codex_build_with_pinned_source_and_no_legacy_routing(self):
+        legacy = self.root / ".config/cubebi/builder-models.json"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text('["old/alias"]')
+        (self.root / "source").write_text("uncommitted private detail")
+        original = subprocess.run
+        calls = []
+
+        def run(cmd, **options):
+            if cmd[0] == "git":
+                return original(cmd, **options)
+            calls.append((cmd, options))
+            (options["cwd"] / "source").write_text("draft")
+            options["stdout"].write(b'{"type":"turn.started"}\n{"type":"turn.completed"}\n')
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with patch.object(Path, "home", return_value=self.root), patch("subprocess.run", run):
+            for n, effort in [(1, "medium"), (32, "high")]:
+                args = {} if n == 1 else {"effort": "high"}
+                tree = POOL["run_builder"](self.root, n, self.sha, "private brief", ["source"], **args)
+                cmd, options = calls[-1]
+                self.assertEqual(cmd[:2], ["codex", "exec"])
+                for flag, value in [("--model", "gpt-6.3-astra"), ("--effort", effort),
+                                    ("--web-search", "disabled"), ("--sandbox", "workspace-write"),
+                                    ("--disable", "shell_tool")]:
+                    self.assertEqual(cmd[cmd.index(flag) + 1], value)
+                for flag in ["--no-subagents", "--ephemeral", "--ignore-user-config", "--no-read-memories"]:
+                    self.assertIn(flag, cmd)
+                self.assertEqual(cmd[-1], "-")
+                self.assertNotIn("private brief", " ".join(cmd))
+                self.assertIn(b"private brief", options["input"])
+                self.assertIn(b"original", options["input"])
+                self.assertNotIn(b"uncommitted private detail", options["input"])
+                self.assertNotIn("CUBEBI_SLOT", options["env"])
+                self.assertEqual(tree, options["cwd"])
+                self.assertEqual((tree / "source").read_text(), "draft")
+        self.assertEqual(len(calls), 2)
+
+    def test_context_cannot_read_local_or_private_configuration(self):
+        for source in [".env", "dir/.env.local", ".git/config", ".codex/config.toml",
+                       "../source", "/tmp/local", "missing"]:
+            with self.subTest(source=source), self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
+                POOL["builder_prompt"](self.root, self.sha, "brief", [source])
+
+    def test_failed_or_incomplete_codex_never_falls_back(self):
+        original = subprocess.run
+        for output in [None, b"", b"invalid", b'{"type":"turn.failed"}',
+                       b'{"type":"error"}\n{"type":"turn.completed"}', b'{"type":"turn.started"}']:
+            calls = []
+
+            def run(cmd, **options):
+                if cmd[0] == "git":
+                    return original(cmd, **options)
+                calls.append(cmd[0])
+                if output is None:
+                    raise FileNotFoundError()
+                options["stdout"].write(output)
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with self.subTest(output=output), patch("subprocess.run", run), self.assertRaises(RuntimeError):
+                POOL["run_builder"](self.root, 5, self.sha, "brief")
+            self.assertEqual(calls, ["codex"])
+            with lease(self.root, "builder", [5]):
+                pass
 
     def test_builders_are_separate_from_test_leases(self):
         with ExitStack() as stack:
