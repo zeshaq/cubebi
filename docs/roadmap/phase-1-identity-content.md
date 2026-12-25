@@ -136,6 +136,8 @@ For 1.8.3, check the [security evidence](/guide/security) against the exit crite
 Record the rebuild, API and browser results for the same commit in the build log. Review the decision records
 for identity, row access, masking, sharing and audit. Confirm the private record for 1.8.11 with DataMesh
 before closing the phase. Keep environment details in that private record.
+On 2026-12-26 the owner confirmed that verification of this record is still pending.
+See the [candidate review](/history/datamesh-review) for the local checks.
 
 ## Change log
 
