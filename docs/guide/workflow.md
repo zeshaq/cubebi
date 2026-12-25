@@ -137,8 +137,8 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has thirteen: `stack`, `api-sets`, `api (core)`, `api (sessions)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-0007`,
-`restore-keycloak`,
+`ci.yml` must pass, including all matrix entries. The checks are `stack`, `api-sets`, `api (core)`, `api (sessions)`, `api (roles)`, `api (audit)`, `api (view-as)`, `api (content)`, `restore`, `restore-0007`,
+`restore-keycloak`, `realm (bootstrap)`, `realm (recovery)`, `realm (accounts)`,
 `keycloak`, `idp` and `static` (`idp`, since package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a
 second identity provider). The API tests run in the `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
 `api-sets` runs `./scripts/test-api.sh --list-sets`, which prints the names of the sets from the script's own table, and
@@ -163,9 +163,9 @@ runner's own stack) and `./scripts/test-migrations.sh`, and
 (`# runbook-block: …`) are commands an operator pastes on the live stack and that the restore runbook test runs as
 written. A change to a marked block is therefore reviewed as code, at the standard tier or above, whatever else the
 pull request changes; for such a pull request condition 5 means both workflows. Since package 2 of epic 1.2 (its
-second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` side by
+second fix round), the third job, `keycloak`, originally ran `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` side by
 side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
-in `stack` they took it past its time limit. Since package 3 of epic 1.2, the restore runbook test runs in two jobs of
+in `stack` they took it past its time limit. The [realm groups](/reference/testing#realm-test-groups) now run in parallel with `keycloak` on separate hosted runners. Since package 3 of epic 1.2, the restore runbook test runs in two jobs of
 its own, `restore` (the app database's cases) and `restore-keycloak` (the Keycloak database's `kc-…` cases, each of
 which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 1 of
 epic 1.6 a third, `restore-0007`, restores a dump from before migration 0007 (the group `old`). Since package 4 of

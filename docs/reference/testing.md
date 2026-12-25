@@ -529,6 +529,19 @@ answers the read-only calls and fails every other one; with it, the Keycloak res
 from a newer Keycloak and a version that cannot be read, and lets an older or equal one through to
 `docker compose stop keycloak`.
 
+### Realm test groups
+
+Run `./scripts/test-realm.sh` without arguments for the complete sequence in a single isolated environment.
+CI selects one group per GitHub runner. Each runner creates its own disposable database and runs cases A through C
+(including FA1) to establish the owner, check idempotency and rotate the client secret. Case R checks for leaks
+in every group. The groups share Docker names within a slot, so never run two together in the same slot.
+
+| Flag | Additional cases |
+|---|---|
+| `--bootstrap` | FA0, 0 and AE1–AE2 before A, then D–F for sign-in and version checks |
+| `--recovery` | G–J for interrupted runs, attribute changes and version recovery |
+| `--accounts` | FA2–FA6, K, AC1–AC5, AE3 and L–Q for owner recovery, demo users, audit events and sign-in policies |
+
 ### The second-provider proof (`test-realm.sh --idp`)
 
 `CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-realm.sh --idp` (plan 1.4 package 4; CI job `idp`) runs only the proof of
