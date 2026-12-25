@@ -4,4 +4,8 @@ cd "$(dirname "$0")/.."
 if [[ $# == 1 && $1 == --truth ]]; then
   exec scripts/test-api.sh --eval-truth
 fi
+if [[ $# -ge 1 && $1 == --preflight ]]; then
+  shift
+  exec node tests/operations/evals/preflight.mjs "$@"
+fi
 exec node tests/operations/evals/offline.mjs "$@"

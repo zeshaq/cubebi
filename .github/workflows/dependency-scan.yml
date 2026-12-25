@@ -1,0 +1,58 @@
+name: Dependency scan
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (tag v4)
+        with:
+          node-version: 22.23.5       # the platform image's Node (node:22-alpine, pinned by digest)
+
+      - name: Audit platform dependencies
+        working-directory: platform
+        run: npm audit --json --package-lock-only > "$RUNNER_TEMP/audit.json" || true
+
+      - name: Scan platform audit
+        run: node scripts/scan-deps.mjs npm "$RUNNER_TEMP/audit.json"
+
+      - name: Audit web dependencies
+        working-directory: web
+        run: npm audit --json --package-lock-only > "$RUNNER_TEMP/audit.json" || true
+
+      - name: Scan web audit
+        run: node scripts/scan-deps.mjs npm "$RUNNER_TEMP/audit.json"
+
+      - name: Audit agent dependencies
+        working-directory: agent
+        run: npm audit --json --package-lock-only > "$RUNNER_TEMP/audit.json" || true
+
+      - name: Scan agent audit
+        run: node scripts/scan-deps.mjs npm "$RUNNER_TEMP/audit.json"
+
+      # Report-only: CRITICAL filesystem findings are shown in the log but do not fail this job.
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: CRITICAL
+          format: table
+          exit-code: '0'

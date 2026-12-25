@@ -11279,3 +11279,11 @@ Reviewed twelve drafts from the [December checkpoint](https://github.com/zeshaq/
 The offline runner uses 24 fixture questions, estimates the full 52-question set, stops on insufficient simulated budget and rejects paid requests. Tests cover malformed judge output, exact refusal failures and streamed chat. Live scoring through the copy remains open under 3.6.2. No application provider calls were made.
 
 On Docker 29.3.1 an internal-only bridge broke loopback publication. The base network therefore stays unchanged. On an isolated copy the agent reached a Cube stand-in, had no default route and could tunnel to a simulated provider through the relay. A foreign CONNECT was refused. Restricting the other services while retaining host access remains open under 3.1.2.
+
+## 2026-12-25 · Security batch, reviewed with Grok 4.7
+
+Sixteen source drafts were reviewed in this session with Grok 4.7. The standing Claude Opus review command was not used. Paid application model calls stayed off.
+
+A throwaway container on an internal network published `127.0.0.1:18559` and accepted the binding, then refused the connection. `cubebi-net` was therefore left as a normal bridge. Task 3.1.2 stays open. The base-isolation script is in the tree and is not called from `scripts/verify.sh`.
+
+The threat model, the dependency scan workflow, the secret-rotation runbook and the log checks are in this batch. Critical npm advisories block unless allowlisted. Trivy CRITICAL findings are reported and do not block. An unpaid eval preflight refuses the live address and a paid run. Live scoring under 3.6.2 stays open.
