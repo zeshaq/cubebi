@@ -122,6 +122,9 @@ jobs:
       - name: DataMesh sign-in and measures tests (offline, with the built platform)
         working-directory: .
         run: node --test 'tests/datamesh/*.test.mjs'
+      - name: Check the Compose limits
+        working-directory: .
+        run: node --test tests/operations/container-limits.test.mjs
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck
@@ -644,6 +647,9 @@ jobs:
       # the proxy image from this tree (the client's npm ci needs the network) and removes everything it made.
       - name: Proxy tests (test-proxy.sh)
         run: ./scripts/test-proxy.sh
+      - name: Check the isolated HTTPS front
+        run: |
+          ./scripts/test-proxy-https.sh
 
       # The slot table, the slot binding and every slot-aware script's refusals (plan 1.1 package 8) in a throwaway
       # repository with throwaway worktrees for slots 1 and 2, with a stub docker; tests/api/lib.mjs's allow-list in the

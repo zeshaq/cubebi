@@ -411,3 +411,23 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
 
 Use GitHub's private vulnerability reporting for this repository, as
 [`SECURITY.md`](https://github.com/zeshaq/cubebi/blob/main/SECURITY.md) describes. Do not open a public issue.
+
+## HTTPS front
+
+The development Compose stack keeps its loopback addresses. For the external identity provider package,
+set `CUBEBI_PROXY_TLS=1` and the same `CUBEBI_PUBLIC_URL` on the proxy and platform. Use a lower-case
+HTTPS origin such as `https://reports.example.test` with no trailing slash. Include a port only when it
+differs from 443. Leave `CUBEBI_ALLOWED_HOSTS` empty or set it to that single hostname without the port.
+Set `KEYCLOAK_PUBLIC_URL` to the origin followed by `/auth` for platform configuration validation.
+Supply all five external OIDC addresses over HTTPS and the external client credentials.
+
+Map the public port to the proxy's 8443 listener. Mount the certificate chain at `/run/tls/cert.pem`
+and private key at `/run/tls/key.pem` read-only, readable by the proxy user (65534). Keep the platform
+private. Only the proxy should supply the client address header. The proxy replaces it with its peer's
+address, limits backend bodies to 1 MiB and sends HSTS for the configured authority. There is no local
+Keycloak listener in this mode. The session cookie uses the `__Host-` prefix.
+
+Each platform process allows a burst of 30 login and callback requests per address, refilling one every
+two seconds. Other API requests have a burst of 300 and refill at 20 per second. A refusal returns 429
+with `Retry-After`. Clients behind one upstream proxy share its budget. Run `scripts/test-proxy-https.sh`
+for the isolated certificate, host and request checks.
