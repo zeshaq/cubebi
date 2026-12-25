@@ -24,7 +24,7 @@ import SwitcherForm from '../components/dashboard/SwitcherForm.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
 import { refreshOptions, scheduleRefresh } from '../components/dashboard/refresh.js';
 import usePresentation from '../components/dashboard/usePresentation.js';
-import useDraftNavigation from '../components/dashboard/useDraftNavigation.js';
+import useDraftNavigation, { useUnloadWarning } from '../components/dashboard/useDraftNavigation.js';
 import useDashboardView from '../components/dashboard/useDashboardView.js';
 import ViewChips from '../components/dashboard/ViewChips.jsx';
 import { walk } from '../components/dashboard/layoutChanges.js';
@@ -357,11 +357,13 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
 function MetaInput({ value, onLeave, ...rest }) {
   const [draft, setDraft] = useState(null);
   const focusValue = useRef('');
+  const dirty = draft !== null && draft !== focusValue.current;
+  useUnloadWarning(dirty);
   return (
     <input
       {...rest}
       data-draft-field=""
-      data-draft-dirty={draft !== null && draft !== focusValue.current ? '' : undefined}
+      data-draft-dirty={dirty ? '' : undefined}
       value={draft ?? value}
       onFocus={() => {
         focusValue.current = value;

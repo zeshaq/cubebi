@@ -24,14 +24,22 @@ export default function useDraftNavigation(guard, editing, queue, errors, unsave
 
   useLayoutEffect(() => {
     if (!editing || !unsaved) setBlocked(false);
-    if (!editing) return;
+  }, [editing, unsaved]);
+  useUnloadWarning(editing && unsaved);
+  return blocked && unsaved;
+}
+
+// Register only while there is something to lose. A clean editor should
+// navigate without a browser unload round trip, including in background tabs.
+export function useUnloadWarning(dirty) {
+  useLayoutEffect(() => {
+    if (!dirty) return;
     const warn = event => {
-      if (!currentMe() || sentToSignIn() || (!unsaved && !document.querySelector('[data-draft-dirty]'))) return;
+      if (!currentMe() || sentToSignIn()) return;
       event.preventDefault();
       event.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [editing, unsaved]);
-  return blocked && unsaved;
+  }, [dirty]);
 }
