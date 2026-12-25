@@ -32,7 +32,7 @@
 // - Every call has a time limit of 5 seconds; the platform starts without the provider (nothing is fetched at start).
 //
 // The browser never holds a token (rule 1): this module hands its callers the ID token's claims and the refresh token
-// only. The access token and the ID token itself are dropped here.
+// only by default. Governed sessions also seal the opaque access token for server-side exchange.
 import { createRequire } from 'node:module';
 import * as client from 'openid-client';
 import type * as Undici from 'undici';
@@ -183,6 +183,7 @@ export interface IdClaims {
 
 /** What a code grant or a refresh gives the platform: the ID token's claims and the refresh token. */
 export interface Tokens {
+  subjectToken?: { access: string; expires: number };
   /** The ID token's claims; null when the answer held no ID token. */
   claims: IdClaims | null;
   /** The refresh token; null when the answer held none. */
@@ -267,13 +268,29 @@ function tokensOf(
   at: ClaimsRead,
   log: AuthLogSink,
   p: ProviderSettings,
+  retainAccess: boolean,
 ): Tokens {
   const c = t.claims();
   if (c && c.azp !== undefined && c.azp !== p.clientId) throw new IdTokenRefused('azp');
-  return {
+  const result: Tokens = {
     claims: idClaims(c, at, log, p),
     refreshToken: typeof t.refresh_token === 'string' && t.refresh_token !== '' ? t.refresh_token : null,
   };
+  if (retainAccess) {
+    const lifetime = t.expires_in;
+    if (
+      t.token_type.toLowerCase() !== 'bearer' ||
+      !t.access_token ||
+      !lifetime ||
+      lifetime <= 0 ||
+      !Number.isSafeInteger(Date.now() + lifetime * 1000)
+    )
+      throw new IdTokenRefused('access_lifetime');
+    Object.defineProperty(result, 'subjectToken', {
+      value: { access: t.access_token, expires: Date.now() + lifetime * 1000 },
+    });
+  }
+  return result;
 }
 
 /** What the authorization request carries besides the fixed parameters. */
@@ -292,6 +309,7 @@ export function pkceChallenge(verifier: string): Promise<string> {
 
 /** Options of the Oidc class: those of buildConfiguration, and where the claim rules' warnings go. */
 export interface OidcOptions extends BuildOptions {
+  retainAccess?: boolean;
   /** The log of the sign-in routes (src/authLog.ts); the container log by default. */
   log?: AuthLogSink;
 }
@@ -303,10 +321,12 @@ export class Oidc {
   readonly provider: ProviderSettings;
   /** A plain property, not a #private field: the unit tests call these methods through a Proxy. */
   private readonly log: AuthLogSink;
+  private readonly retainAccess: boolean;
 
   constructor(provider: ProviderSettings | OidcAddresses, clientSecret: string, opts: OidcOptions = {}) {
     this.provider = settingsOf(provider);
     this.config = buildConfiguration(this.provider, clientSecret, opts);
+    this.retainAccess = opts.retainAccess === true;
     this.log = opts.log ?? consoleSink;
   }
 
@@ -342,12 +362,18 @@ export class Oidc {
       idTokenExpected: true,
       maxAge: OIDC_SETTINGS.maxAgeSeconds,
     });
-    return tokensOf(t, 'sign-in', this.log, this.provider);
+    return tokensOf(t, 'sign-in', this.log, this.provider, this.retainAccess);
   }
 
   /** A refresh at the token address (step 7). The caller compares sub; the library does not (Q1). */
   async refresh(refreshToken: string): Promise<Tokens> {
-    return tokensOf(await client.refreshTokenGrant(this.config, refreshToken), 'refresh', this.log, this.provider);
+    return tokensOf(
+      await client.refreshTokenGrant(this.config, refreshToken),
+      'refresh',
+      this.log,
+      this.provider,
+      this.retainAccess,
+    );
   }
 
   /** Revokes a refresh token at the revocation address (step 9, RFC 7009). */

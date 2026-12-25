@@ -98,12 +98,18 @@ to the container variables. See the [HTTPS front](/guide/security#https-front) a
 | Platform secrets | `CUBEBI_SESSION_KEY`, `CUBEBI_OIDC_CLIENT_SECRET`, `APP_DB_URL` (includes the application database password). |
 | Database | `POSTGRES_PASSWORD` for database provisioning only. Supply a separate `APP_DB_PASSWORD` for the application login and its connection URL. |
 
-**Open integration dependencies.** The current platform still validates `KEYCLOAK_PUBLIC_URL`,
-`KEYCLOAK_URL`, `KEYCLOAK_ADMIN_URL`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`,
-`KEYCLOAK_DIRECTORY_CLIENT_SECRET` and `CUBEJS_API_SECRET`, and still targets `CUBE_URL`.
-The development query log uses `CUBEBI_INTERNAL_TOKEN`. Retire these dependencies for governed mode
-before acceptance. Never direct the local Cube client at a governed service or provision development
-credentials in the package. Record the governed client's settings with the commit that implements it.
+### Connect governed measures
+
+Supply `CUBEBI_MEASURES_URL`, `CUBEBI_MEASURES_AUDIENCE`, `CUBEBI_MEASURES_SCOPE` and
+`CUBEBI_MEASURES_PER_PERSON` from the approved registration. Mount `CUBEBI_MEASURES_CA_FILE`
+if the service needs private trust. See [governed measures](/reference/configuration#governed-measures).
+Keep local Cube, Keycloak and development query-log credentials out of the package.
+Use a single platform process for the per-person queue and cancellation registry. Before scaling out,
+coordinate those limits and request routing across processes.
+
+In the lab, check two different users with the same dashboard, a user without measures access,
+a session refresh, sign-out, view-as refusal, cancellation and service throttling. Check that the
+service sees a separate exchange per request. Retain only sanitized outcomes and timing counts.
 
 ## Run the read-only check
 
@@ -114,7 +120,7 @@ node dist/release-check.js
 ```
 
 Record the exit status and the fixed PASS or FAIL lines. Exit 0 means all checks passed. A configuration
-failure stops the check before it opens any connections. The command checks external sign-in settings,
+failure stops the check before it opens any connections. The command checks governed configuration, external sign-in settings,
 AI state, platform health, Host rejection, anonymous access refusals, the renderer sockets, migration
 names and checksums, database ownership, grant references and the audit trigger. It uses unauthenticated
 loopback GET requests and one read-only database snapshot. It never signs in, renders a file or submits

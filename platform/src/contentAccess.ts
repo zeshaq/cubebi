@@ -52,6 +52,7 @@ const higher = (a: Level | null, b: Level | null): Level | null => (rank(b) > ra
 
 /** What a content decision is made with. */
 export interface ContentIdentity {
+  governed?: boolean;
   role: Role;
   groups: readonly string[];
   /** The person's subject; null while a view-as context is applied. */
@@ -59,9 +60,16 @@ export interface ContentIdentity {
 }
 
 /** The only source of a ContentIdentity: what identityFor (src/viewAs.ts) decides the request with. */
-export function contentIdentity(session: Pick<SessionRow, 'claims' | 'viewAs' | 'userSub'>): ContentIdentity {
+export function contentIdentity(
+  session: Pick<SessionRow, 'claims' | 'viewAs' | 'userSub' | 'governed'>,
+): ContentIdentity {
   const { role, groups, viewAs } = identityFor(session);
-  return { role, groups, sub: viewAs === null ? session.userSub : null };
+  return {
+    ...(session.governed ? { governed: true } : {}),
+    role,
+    groups,
+    sub: viewAs === null ? session.userSub : null,
+  };
 }
 
 // ---- The rule ----------------------------------------------------------------------------------------------------
@@ -334,7 +342,7 @@ export function visibleDashboard(state: ContentState, who: ContentIdentity, row:
 }
 
 /** Whether the person's role may read and save Semantic SQL. */
-export const maySeeSql = (who: ContentIdentity): boolean => roleHolds(who.role, 'cube.semantic-sql');
+export const maySeeSql = (who: ContentIdentity): boolean => !who.governed && roleHolds(who.role, 'cube.semantic-sql');
 
 /** A report as every answer carries it: with its access fields, and without the text of Semantic SQL for a lower role. */
 export function shownReport<T extends ReportRow>(state: ContentState, who: ContentIdentity, row: T) {

@@ -13,6 +13,7 @@ import { ROLE_ORDER, type Role } from './roles.js';
 import { parseSpendLimits, type SpendLimits } from './spend.js';
 
 export interface Config {
+  governed?: import('./governed.js').GovernedSettings & { caCertificates?: string };
   spendLimits?: SpendLimits;
   aiAgentSecret?: string;
   aiMaxRows?: number;
@@ -237,7 +238,8 @@ function decodeURIComponentSafe(s: string): string {
 
 /** Reads and checks the configuration. Throws ConfigError on the first problem. */
 export function loadConfig(env: Env): Config {
-  const cubeApiSecret = required(env, 'CUBEJS_API_SECRET');
+  const governed = measuresSettings(env);
+  const cubeApiSecret = governed ? '' : required(env, 'CUBEJS_API_SECRET');
   const appDbUrl = checkDbUrl('APP_DB_URL', required(env, 'APP_DB_URL'));
 
   const rawPort = env.PORT ?? '8080';
@@ -246,23 +248,22 @@ export function loadConfig(env: Env): Config {
     throw new ConfigError('PORT is malformed: expected a port number from 1 to 65535');
   }
 
-  const cubeUrl = env.CUBE_URL ?? 'http://cube:4000';
+  const cubeUrl = governed ? '' : (env.CUBE_URL ?? 'http://cube:4000');
   const parsedCube = parseUrl(cubeUrl);
-  if (!parsedCube || !['http:', 'https:'].includes(parsedCube.protocol) || parsedCube.hostname === '') {
+  if (!governed && (!parsedCube || !['http:', 'https:'].includes(parsedCube.protocol) || parsedCube.hostname === '')) {
     throw new ConfigError('CUBE_URL is malformed: expected an http:// or https:// URL such as http://cube:4000');
   }
   const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'), env.CUBEBI_PROXY_TLS);
   const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
-  const keycloakPublicUrl = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
-  const keycloakUrl = checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
-  const platformClientSecret = checkClientSecret(required(env, 'KEYCLOAK_PLATFORM_CLIENT_SECRET'));
-  const directoryClientSecret = checkClientSecret(
-    required(env, 'KEYCLOAK_DIRECTORY_CLIENT_SECRET'),
-    'KEYCLOAK_DIRECTORY_CLIENT_SECRET',
-  );
-  const keycloakAdminUrl = required(env, 'KEYCLOAK_ADMIN_URL');
+  const keycloakPublicUrl = governed ? '' : checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
+  const keycloakUrl = governed ? '' : checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
+  const platformClientSecret = governed ? '' : checkClientSecret(required(env, 'KEYCLOAK_PLATFORM_CLIENT_SECRET'));
+  const directoryClientSecret = governed
+    ? ''
+    : checkClientSecret(required(env, 'KEYCLOAK_DIRECTORY_CLIENT_SECRET'), 'KEYCLOAK_DIRECTORY_CLIENT_SECRET');
+  const keycloakAdminUrl = governed ? '' : required(env, 'KEYCLOAK_ADMIN_URL');
   const admin = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/auth$/.exec(keycloakAdminUrl);
-  if (!admin || Number(admin[1]) > 65535 || Number(admin[1]) === 80) {
+  if (!governed && (!admin || Number(admin[1]) > 65535 || Number(admin[1]) === 80)) {
     throw new ConfigError('KEYCLOAK_ADMIN_URL is malformed: expected http://127.0.0.1:<port>/auth');
   }
   const { provider, clientSecret } = loadProvider(
@@ -271,6 +272,19 @@ export function loadConfig(env: Env): Config {
     platformClientSecret,
   );
   if (publicUrl.startsWith('https:')) checkHttpsProvider(provider);
+  if (
+    governed &&
+    (!publicUrl.startsWith('https:') ||
+      !provider.external ||
+      provider.clientAuth !== 'client_secret_post' ||
+      !env.CUBEBI_OIDC_CLIENT_ID ||
+      provider.scope !== 'openid' ||
+      env.AI_ENABLED === 'true')
+  ) {
+    throw new ConfigError(
+      'Governed mode needs HTTPS, external client_secret_post sign-in, a client ID, openid only and AI off',
+    );
+  }
   const cookiePrefix = checkCookiePrefix(optional(env, 'CUBEBI_COOKIE_PREFIX') ?? DEFAULT_COOKIE_PREFIX);
   // CubeBI's own Keycloak sits behind cubebi-proxy, which removes the app's cookies on the way to it by their names
   // (every cookie whose name starts with cubebi_, proxy/Caddyfile). Another prefix there would hand the app's cookies to
@@ -283,6 +297,7 @@ export function loadConfig(env: Env): Config {
   }
 
   return hideSecrets({
+    ...(governed ? { governed } : {}),
     aiMaxRows: env.AI_ENABLED === 'true' ? parseAiRows(env.CUBEBI_AI_ROW_CAP) : undefined,
     chatRetentionDays: parseRetention(env.CUBEBI_AI_CHAT_RETENTION_DAYS),
     ...(env.CUBEBI_AI_LIMIT_USER_DAY_USD || env.CUBEBI_AI_LIMIT_MONTH_USD
@@ -294,7 +309,7 @@ export function loadConfig(env: Env): Config {
     cubeUrl,
     cubeApiSecret,
     appDbUrl,
-    internalToken: env.CUBEBI_INTERNAL_TOKEN ?? '',
+    internalToken: governed ? '' : (env.CUBEBI_INTERNAL_TOKEN ?? ''),
     extraAllowedHosts: frontHosts(env, publicUrl),
     linkHosts: parseLinkHosts(env, publicUrl),
     timeZones: configuredTimeZones(env.CUBEBI_TIME_ZONES),
@@ -539,20 +554,20 @@ export function checkRoleNames(value: string): RoleNames {
  * CUBEBI_OIDC_CA_FILE: a PEM file that can be read and holds at least one certificate, every certificate block in it
  * parsing. Answers the certificate blocks only (nothing else of the file is kept). The message never names the path.
  */
-export function readCaFile(path: string): string {
+export function readCaFile(path: string, name = 'CUBEBI_OIDC_CA_FILE'): string {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
   } catch {
-    throw new ConfigError('CUBEBI_OIDC_CA_FILE cannot be read (the value is not printed)');
+    throw new ConfigError(name + ' cannot be read (the value is not printed)');
   }
   const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
-  if (blocks.length === 0) throw new ConfigError('CUBEBI_OIDC_CA_FILE holds no PEM certificate');
+  if (blocks.length === 0) throw new ConfigError(name + ' holds no PEM certificate');
   for (const block of blocks) {
     try {
       new X509Certificate(block);
     } catch {
-      throw new ConfigError('CUBEBI_OIDC_CA_FILE holds a certificate that does not parse');
+      throw new ConfigError(name + ' holds a certificate that does not parse');
     }
   }
   return `${blocks.join('\n')}\n`;
@@ -725,7 +740,30 @@ function frontHosts(env: Env, publicUrl: string): string[] {
   return [hostname];
 }
 
-function checkHttpsOrigin(value: string): string {
+function measuresSettings(env: Env): Config['governed'] {
+  if (!Object.keys(env).some((k) => k.startsWith('CUBEBI_MEASURES_') && env[k])) return undefined;
+  const origin = checkHttpsOrigin(required(env, 'CUBEBI_MEASURES_URL'), 'CUBEBI_MEASURES_URL');
+  const audience = required(env, 'CUBEBI_MEASURES_AUDIENCE');
+  const scope = required(env, 'CUBEBI_MEASURES_SCOPE');
+  const limit = required(env, 'CUBEBI_MEASURES_PER_PERSON');
+  if (
+    !/^[!-~]{1,256}$/.test(audience) ||
+    !/^[A-Za-z0-9._:-]{1,128}$/.test(scope) ||
+    !/^(?:[1-9]|[12][0-9]|3[0-2])$/.test(limit)
+  ) {
+    throw new ConfigError('Invalid measures audience, single scope or per-person concurrency (1 to 32)');
+  }
+  const ca = env.CUBEBI_MEASURES_CA_FILE;
+  return {
+    origin,
+    audience,
+    scope,
+    perPerson: Number(limit),
+    ...(ca ? { caCertificates: readCaFile(ca, 'CUBEBI_MEASURES_CA_FILE') } : {}),
+  };
+}
+
+function checkHttpsOrigin(value: string, name = 'CUBEBI_PUBLIC_URL'): string {
   const url = parseUrl(value);
   if (
     !url ||
@@ -737,7 +775,7 @@ function checkHttpsOrigin(value: string): string {
     url.hostname.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
     url.port === '0'
   ) {
-    throw new ConfigError('CUBEBI_PUBLIC_URL must be a canonical HTTPS origin with a lower-case DNS name');
+    throw new ConfigError(name + ' must be a canonical HTTPS origin with a lower-case DNS name');
   }
   return value;
 }

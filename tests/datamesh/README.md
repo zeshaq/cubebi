@@ -8,7 +8,7 @@ npm --prefix platform run build
 node --test 'tests/datamesh/*.test.mjs'
 ```
 
-These checks use synthetic people, addresses under `.invalid` and ephemeral credentials. They need no listener, Docker stack, environment file or DataMesh access.
+These checks use synthetic people, addresses under `.invalid` and ephemeral credentials. The platform tests start an ephemeral loopback HTTP listener. No Docker stack, environment file or DataMesh access is needed.
 
 ## Sign-in 1.1
 
@@ -24,6 +24,14 @@ Each service request uses a fresh exchange. Tests hold dashboard reads open with
 
 The limits in `query.mjs` are synthetic CI inputs. For a private compatibility check, preload the fixture module with deployment settings before importing the tests. Keep those values outside this repository. Check both sides of each boundary, including the point where one more concurrent read gets a 429. The measures service has no separate interface version in the 19c contract.
 
+## Governed client (5.10.3)
+
+The platform's `GovernedClient` takes a callback to reload the authenticated person's access token and a session-scoped abort signal. Pass `null` for metadata or a query for a load. The caller rejects “view as” before invoking the client. The client validates the query shape, and the measures service enforces member visibility.
+
+The client limits concurrent reads per person across metadata and loads. It exchanges the access token for each attempt, including retries after throttling. Retries are bounded and use `Retry-After` when available, with a fallback delay for the fixture's hintless 429. Exceptions are not retried. Session lifecycle code supplies the abort signal for queued and in-flight work.
+
+On Node 22, build the platform and run the fixture suite with the commands above. For client-level checks, import the built platform modules and inject fixture-backed `send` functions into `makeExchange` and `GovernedClient`. Use the synthetic users to check metadata and loads, invalid query refusal, per-person queuing, and a fresh exchange after a hintless 429. Hold requests open to check cancellation while queued and in flight. Exercise “view as” refusal at the authenticated caller boundary.
+
 ## Remaining work
 
-CubeBI currently discards the access token after sign-in. The exchange and browser sign-out tests exercise the fixtures only. Task 5.10.3 still needs the governed client, queuing, bounded retries, cancellation and refusal during “view as”. Verify live compatibility and capacity on the release candidate in the DataMesh lab.
+Verify live compatibility and capacity on the release candidate in the DataMesh lab. Fixture runs use synthetic limits and in-memory responses.

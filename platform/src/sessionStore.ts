@@ -37,6 +37,7 @@ export type SessionState =
 
 /** A row of public.sessions as the platform uses it (times are not returned: SQL decides with them). */
 export interface SessionRow {
+  governed?: boolean;
   idHash: Buffer;
   userSub: string;
   idpSid: string | null;
