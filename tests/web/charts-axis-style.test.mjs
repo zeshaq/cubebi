@@ -97,7 +97,7 @@ test('short plots reduce vertical ticks without changing explicit bounds, titles
   const full = styled({ as: 'line' }, { category: { title: 'Month' }, value: { min: 10, max: 100, decimals: 2 } });
   const compact = fitDrawing(full, 120);
   assert.ok(compact.media.every(rule => rule.option.yAxis.splitNumber === 2));
-  assert.deepEqual(compact.yAxis, { ...full.yAxis, nameGap: 16, nameTruncate: { maxWidth: 52 } });
+  assert.equal(compact.yAxis, full.yAxis);
   assert.equal(compact.xAxis, full.xAxis);
   assert.ok(fitDrawing(full, 300).media.every(rule => rule.option.yAxis.splitNumber === 5));
   assert.equal(full.yAxis.splitNumber, undefined);

@@ -40,7 +40,14 @@ function example(count, groups, data) {
   return { query, resultSet, shape: describe(resultSet, query) };
 }
 
+const longCategory = 'Accessories for international distributors and wholesale partners';
+const longTeam = 'North central region including all overseas territories and direct sales';
+const grouped = example(1, 2, [[longCategory, longTeam, 3650], ['Business', 'West', 4750]]);
+const titled = { category: { title: 'Full name of the business division' }, value: { title: 'Sales over the whole financial year' } };
+
 const cases = [
+  ['hbar', grouped, titled],
+  ['bar', grouped, titled],
   ['pie', example(1, 1, [['East', 4], ['West', 3]])],
   ['pie', example(1, 1, [['A long channel label that would overlap a narrow ring', 8], ['Direct', 1]])],
   ['bar', example(1, 1, [['East', 4], ['West', 3]])],
@@ -53,15 +60,30 @@ const cases = [
   ['funnel', example(1, 1, [['First', 4], ['Next', 0], ['Third', null], ['Last', 2]])],
 ];
 
-for (const [id, sample] of cases) {
+for (const [id, sample, options = {}] of cases) {
   const { default: type } = await import(`../../web/client/src/components/charts/types/${id}.js`);
   for (const [theme, pal] of Object.entries(CHART)) {
-    const { text, option } = whatToDraw({ type, ...sample, pal, options: {}, height: 300 });
+    const { text, option } = whatToDraw({ type, ...sample, pal, options, height: 300 });
     assert.ok(option, `${id}: ${text}`);
     const echarts = await runtime(option);
     const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: theme === 'light' ? 800 : 360, height: 300 });
     try {
       chart.setOption({ ...fitDrawing(option, 300), animation: false });
+      if (sample === grouped) {
+        const horizontal = id === 'hbar';
+        for (const width of [800, 260, 360, 800]) {
+          chart.resize({ width, height: 300 });
+          const rect = chart.getModel().getComponent('grid').coordinateSystem.getRect();
+          assert.ok(rect.width > width * 0.25 && rect.x >= 0 && rect.x + rect.width <= width, 'a usable plot inside the tile');
+          const saved = chart.getOption();
+          assert.ok(saved[horizontal ? 'yAxis' : 'xAxis'][0].data.includes(longCategory));
+          assert.ok(saved.series.some(s => s.name === longTeam));
+          const svg = chart.renderToSVGString();
+          assert.ok(!svg.includes(longCategory) && !svg.includes(longTeam), 'only the drawn labels are shortened');
+          assert.match(svg, /Acc[^<]*\.\.\./, 'a category label is still visible');
+          assert.match(svg, /North[^<]*\.\.\./, 'the series remains in the legend');
+        }
+      }
       if (id === 'pie') {
         // Also exercise a resize in both directions without receiving new data.
         for (const width of [800, 260, 800]) {

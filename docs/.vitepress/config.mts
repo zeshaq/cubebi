@@ -202,6 +202,7 @@ export default defineConfig({
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
           { text: 'Offline installation', link: '/runbooks/offline-bundle' },
+          { text: 'DataMesh release', link: '/runbooks/datamesh-release' },
           { text: 'Upgrade and load tests', link: '/runbooks/version-upgrade' },
           { text: 'Service status', link: '/runbooks/service-status' },
           { text: 'People and access', link: '/runbooks/people-and-access' },

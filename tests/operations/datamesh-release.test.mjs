@@ -106,3 +106,33 @@ test('the DB check holds one read-only snapshot and refuses missing, changed and
   assert.equal(await inspect(files, false), false);
   await assert.rejects(inspect([{ ...files[0], checksum: 'changed' }, ...files.slice(1)], true, true), /changed/);
 });
+
+test('packaged probes accept the real platform health and anonymous responses without reading sessions', async t => {
+  const { createApp } = await import('../../platform/dist/app.js');
+  const { loadConfig } = await import('../../platform/dist/config.js');
+  const { randomBytes } = await import('node:crypto');
+  const secret = () => randomBytes(32).toString('hex');
+  const config = loadConfig({
+    CUBEBI_PROXY_TLS: '1', CUBEBI_PUBLIC_URL: 'https://reports.example.test',
+    CUBEBI_SESSION_KEY: secret(), APP_DB_URL: 'postgres://db.invalid/bi_app',
+    KEYCLOAK_PUBLIC_URL: 'https://reports.example.test/auth',
+    KEYCLOAK_URL: 'http://keycloak:8080/auth', KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+    CUBEJS_API_SECRET: secret(), KEYCLOAK_DIRECTORY_CLIENT_SECRET: secret(), KEYCLOAK_PLATFORM_CLIENT_SECRET: secret(),
+    CUBEBI_OIDC_ISSUER: 'https://idp.example.test', CUBEBI_OIDC_AUTHORIZATION_URL: 'https://idp.example.test/authorize',
+    CUBEBI_OIDC_TOKEN_URL: 'https://idp.example.test/token', CUBEBI_OIDC_JWKS_URL: 'https://idp.example.test/keys',
+    CUBEBI_OIDC_REVOCATION_URL: 'https://idp.example.test/revoke', CUBEBI_OIDC_CLIENT_SECRET: secret(),
+    CUBEBI_OIDC_CLIENT_AUTH: 'client_secret_post',
+  });
+  const queries = [];
+  const server = createApp(config, { async query(sql) { queries.push(sql); return { rows: [] }; } }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const { port } = server.address();
+  const host = new URL(config.publicUrl).host;
+  assert.equal(await probe(port, host, '/api/health', 200), true);
+  assert.equal(await probe(port, 'invalid', '/api/health', 403), true);
+  for (const path of ['/api/me', '/api/reports', '/api/dashboards', '/cubejs-api/v1/meta']) {
+    assert.equal(await probe(port, host, path, 401), true);
+  }
+  assert.deepEqual(queries, ['SELECT 1']);
+});

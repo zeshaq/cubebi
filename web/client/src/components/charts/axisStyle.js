@@ -20,11 +20,14 @@ export function styleAxes(option, options, pal, meta, percent) {
     const bottom = axis === first(option.xAxis);
     axis.name = title;
     axis.nameLocation = 'middle';
-    axis.nameGap = bottom ? 34 : 64;
+    axis.nameGap = bottom ? 28 : 16;
     axis.nameTextStyle = { color: pal.ink, fontWeight: 500 };
     axis.nameTruncate = { maxWidth: bottom ? 180 : 120 };
     axis.axisLine = { ...axis.axisLine, onZero: false };
-    option.grid[bottom ? 'bottom' : 'left'] = bottom ? 28 : 60;
+    // Fit the titles as well as the tick labels. Legacy containLabel only
+    // reserves space for ticks and cannot follow a changing category width.
+    option.grid.containLabel = false;
+    option.grid.outerBoundsMode = 'same';
   }
 
   const value = opts.value || {};
