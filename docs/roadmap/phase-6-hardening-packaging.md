@@ -14,12 +14,12 @@ touches the same area.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.1.1 | Threat model for the whole stack: who can reach what, with which token | M | | ☐ |
+| 6.1.1 | Threat model for the whole stack: who can reach what, with which token. Written in the design pages for boundaries and for the token on each hop. | M | | ✅ |
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ☐ |
-| 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge | S | 1.1.3 | ☐ |
+| 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge. Critical npm advisories block unless allowlisted. Trivy CRITICAL findings are reported and do not block yet. | S | 1.1.3 | ✅ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
 | 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
-| 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test) | S | | ☐ |
+| 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test). The runbook names every key. A source test rejects secret environment values in console calls, and Cube proxy errors drop URL passwords. | S | | ✅ |
 | 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
 
 ### 6.2 Backup, restore and upgrades

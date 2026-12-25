@@ -147,6 +147,8 @@ export default defineConfig({
           { text: 'Inbox', link: '/guide/inbox' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
+          { text: 'Network isolation', link: '/guide/network-isolation' },
+          { text: 'Dependency scanning', link: '/guide/dependency-policy' },
           { text: 'Known limitations', link: '/guide/limitations' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Demo users', link: '/guide/demo-users' },
@@ -174,6 +176,7 @@ export default defineConfig({
         text: 'Design',
         items: [
           { text: 'Platform design (accepted)', link: '/design/platform' },
+          { text: 'Threat model', link: '/design/threat-model' },
           { text: 'Operating model (accepted)', link: '/design/operating-model' },
           { text: 'Interface patterns (accepted)', link: '/design/ui-patterns' },
         ],
@@ -202,6 +205,7 @@ export default defineConfig({
           { text: 'Service status', link: '/runbooks/service-status' },
           { text: 'People and access', link: '/runbooks/people-and-access' },
           { text: 'Directory federation', link: '/runbooks/directory-federation' },
+          { text: 'Secret rotation', link: '/runbooks/secret-rotation' },
         ],
       },
       {

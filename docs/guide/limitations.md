@@ -129,7 +129,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
-| The optional agent uses a restricted HTTPS relay. The base services still have outbound routes. | Keep AI off in production. Verify the relay before testing on a development copy. | [Phase 3](/roadmap/phase-3-ai-agent), [AI check](/guide/ai-check) | 3.1.2 |
+| The optional agent uses a restricted HTTPS relay. The base services still have outbound routes. On Docker 29.3.1 an internal network does not serve published loopback ports. | Keep AI off in production. Verify the relay before testing on a development copy. | [Network isolation](/guide/network-isolation), [Phase 3](/roadmap/phase-3-ai-agent) | 3.1.2 |
 | Prompt caching is partly complete: static tools and instructions request caching and synthetic streams verify accounting, but a real provider cache hit in the usage records is still required. | Treat cache figures as unproven until that check passes. | [Phase 3](/roadmap/phase-3-ai-agent) | 3.3.4 |
 | A reference result or a simulated evaluation does not measure model quality. The first paid baseline and pass threshold are outstanding. | Treat offline scores as checks of the evaluator only. | [Phase 3](/roadmap/phase-3-ai-agent) | 3.6.3, 3.6.4 |
 | A cheaper model for small tasks (titles, suggested questions) has not been measured. | Budget without assuming a discount. | [Phase 3](/roadmap/phase-3-ai-agent) | 3.7.3 |

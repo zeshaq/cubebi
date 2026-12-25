@@ -18,6 +18,7 @@ import { validateBindings } from './sqlParams.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
+import { redactSecrets } from './logRedact.js';
 import {
   cubeEntryName,
   cubePermission,
@@ -203,7 +204,11 @@ async function forwardToCube(
       .send(await upstream.text());
   } catch (e) {
     if (decided === 'cube.cancel') console.error('Cube cancellation failed (502)');
-    else console.error(`Cube request failed (${req.method} ${path}):`, e instanceof Error ? e.message : String(e));
+    else
+      console.error(
+        `Cube request failed (${req.method} ${path}):`,
+        redactSecrets(e instanceof Error ? e.message : String(e), []),
+      );
     res.status(502).json({ error: 'Cube is unreachable' });
   } finally {
     // An in-flight load may have queued another step after the first DELETE.
