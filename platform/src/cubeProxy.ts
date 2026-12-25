@@ -87,6 +87,7 @@ export function cubeTokenFor(
 }
 
 export interface CubeProxyOptions {
+  governed?: import('./governedRoutes.js').GovernedRoutes;
   cubeUrl: string;
   /** CUBEJS_API_SECRET, which Cube verifies the tokens with. */
   cubeApiSecret: string;
@@ -158,6 +159,9 @@ async function forwardToCube(
     refuseByRole(res);
     opts.onRefused(session, role, entry);
     return;
+  }
+  if (opts.governed) {
+    return opts.governed.forward(req, res, session, path);
   }
   // Keep the role check first so a refused role cannot probe statement validation.
   if (path === 'cubesql' && req.body && Object.hasOwn(req.body as object, 'params')) {

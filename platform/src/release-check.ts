@@ -87,6 +87,7 @@ async function check(): Promise<boolean> {
       !!env.CUBEBI_OIDC_CLIENT_ID &&
       config.provider.clientAuth === 'client_secret_post',
   );
+  await report('Governed measures configured', () => !!config.governed);
   await report('AI disabled', () => env.AI_ENABLED !== 'true');
   await report('Platform health', () => probe(config.port, host, '/api/health', 200));
   await report('Foreign Host refused', () => probe(config.port, 'invalid', '/api/health', 403));

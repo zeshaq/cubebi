@@ -106,14 +106,13 @@ DataMesh's acceptance run of that commit. Integration work can proceed independe
 
 ### 5.10 CubeBI on DataMesh
 
-The owner confirmed acceptance of **DataMesh 19c** on 2026-12-25. CubeBI still needs the governed client
-(5.10.3), production review (5.10.6) and a recorded lab acceptance run for the release commit (5.10.5).
+The owner confirmed acceptance of **DataMesh 19c** on 2026-12-25. CubeBI still needs production review (5.10.6) and a recorded lab acceptance run for the release commit (5.10.5).
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 5.10.1 | HTTPS front: `cubebi-proxy` serves HTTPS with a certificate and key given as settings, and accepts only its configured host and port (part of 6.1.5) | M | 1.4.8 | ✅ |
 | 5.10.2 | Stand-ins for DataMesh's interfaces in CubeBI's CI: an identity provider with DataMesh's sign-in behaviour, and a measures-service stand-in with its token and query-shape rules. Exercise concurrent dashboard reads and throttling against the accepted service limits. | M | 1.4.8 | ✅ |
-| 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9). Carried from plan 1.4 package 8 (task 1.4.6, O18): a request to governed data is refused while the session holds a "view as" context, and never carries one. Bound concurrent reads per person, cancel obsolete queries and respect server backoff on limited retries of safe reads. Never retry access refusals. | L | 1.4.1, 1.4.8, 5.10.2 | ☐ |
+| 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9). Carried from plan 1.4 package 8 (task 1.4.6, O18): a request to governed data is refused while the session holds a "view as" context, and never carries one. Bound concurrent reads per person, cancel obsolete queries and respect server backoff on limited retries of safe reads. Never retry access refusals. | L | 1.4.1, 1.4.8, 5.10.2 | ✅ |
 | 5.10.4 | Releases for DataMesh: build steps and lock files a build at a pinned commit can follow, the list of what the build downloads (for the owner's approval), the package's settings and secrets by name, and a read-only check command CubeBI ships in each release. From epics 4.1 and 4.2 on, the release also names the worker (the platform's image, another command, no port) and the renderer (its image, no network, the limits of plan 4.1), the browser image the renderer is built on, by digest, in the list of downloads, and the small in-memory volumes through which the renderer talks to the platform and the worker, which must therefore run on the same host. Carried from 1.4.8's review (G1, 2026-12-19): the proxy removes only cookies named `cubebi_…` on the way to CubeBI's own Keycloak, so a package that keeps that Keycloak in the stack and sets another `CUBEBI_COOKIE_PREFIX` must make the proxy's rule follow the prefix, or leave that Keycloak out | M | 5.10.1 | ✅ |
 | 5.10.5 | The live switch: DataMesh's acceptance run of a CubeBI release on its lab, its report filed, and the release taken live by DataMesh, only once Phase 1 is complete (O22). Reconcile identity-provider changes: stored ownership and user grants use subjects without issuer; prevent collisions from inheriting existing access and handle orphaned subjects before the live switch (1.6.3). | S | 5.10.3, 5.10.4, Phase 1, 5.10.6 | ☐ |
 | 5.10.6 | Before production: restore the comprehensive review and release verification procedure, independently review the production candidate and data-access guarantees, run full rebuild/upgrade/restore and CI checks, address material findings, and complete the deferred hardening evidence (owner decision 2026-12-23). Verify the four dashboard release blockers (6.7.1–6.7.4) on the candidate. | M | 5.10.3, 5.10.4 | ☐ |
@@ -122,8 +121,7 @@ The [HTTPS front](/guide/security#https-front) is opt-in. The offline tests in `
 sign-in, token exchange, separate users, concurrent loads, throttling and cancellation. The fixtures passed against
 synthetic limits and the accepted 19c settings. Deployment values stay private. The
 [release runbook](/runbooks/datamesh-release) covers the product declaration, pinned inventory, build,
-settings and read-only checks. Task 5.10.3 must remove the remaining development dependencies and
-supply the governed query path before a release can run without local Cube and Keycloak.
+settings and read-only checks. The governed platform uses external sign-in and measures without local Cube or Keycloak.
 
 For 5.10.6, include the [dashboard regression checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening)
 and a sustained multi-user run against the governed service. The local demo load test does not establish DataMesh capacity.
@@ -160,3 +158,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-23: Added 5.10.6 as a prerequisite of the DataMesh live switch after the owner approved a lightweight development workflow. The full production verification is deferred to that checkpoint.
 - 2026-12-25: Recorded DataMesh 19c acceptance and added dashboard coverage to 5.10.2, 5.10.3 and 5.10.6.
 - 2026-12-25: Completed the 19c fixtures and release handoff (5.10.2, 5.10.4). Live compatibility and capacity remain subject to lab acceptance.
+- 2026-12-26: Implemented 5.10.3 with sealed credentials, per-call exchange, grouped loads, cancellation, bounded queues and refusal tests. The simulator verifies the HTTP path. Live service capacity and compatibility remain for 5.10.6 and lab acceptance.

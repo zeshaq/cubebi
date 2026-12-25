@@ -1,4 +1,4 @@
-// Only the tests inspect the synthetic access token. CubeBI's current OIDC client deliberately drops it.
+// Capture the fixture's opaque token for direct service tests. The HTTP integration uses the sealed session instead.
 import { randomBytes } from 'node:crypto';
 import { Oidc, pkceChallenge } from '../../platform/dist/oidc.js';
 

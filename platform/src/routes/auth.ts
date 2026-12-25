@@ -32,6 +32,7 @@ import { CSRF_REFUSAL, csrfAllows } from '../csrf.js';
 import { classifyCallError, pkceChallenge, type Oidc, type Tokens } from '../oidc.js';
 import { PATHS, permissionsOf } from '../permissions.js';
 import { rolesFromClaim } from '../roles.js';
+import { sealTokens, openTokens } from '../sessionTokens.js';
 import type { Sealer } from '../seal.js';
 import { identityFor } from '../viewAs.js';
 import {
@@ -69,6 +70,7 @@ import {
 export type SigninError = 'state' | 'expired' | 'denied' | 'failed';
 
 export interface AuthDeps {
+  governed?: boolean;
   linkHosts?: string[];
   timeZones?: string[];
   publicUrl: string;
@@ -118,8 +120,8 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   const revokeSealed = async (sealed: SealedSessionToken[]): Promise<void> => {
     const opened: Buffer[] = [];
     for (const token of sealed) {
-      const value = d.sealer.open('refresh-token', token.refreshEnc, token.idHash);
-      if (value) opened.push(value);
+      const value = openTokens(d.sealer, token.idHash, token.refreshEnc);
+      if (value) opened.push(Buffer.from(value.refresh));
       else writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
     }
     await Promise.all(opened.map((value) => revokeOpened(value)));
@@ -306,7 +308,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
               email: claims.email,
               claims: { groups: claims.groups, roles: claims.roles, country: claims.country },
               csrfToken: newToken(),
-              refreshEnc: d.sealer.seal('refresh-token', Buffer.from(tokens.refreshToken, 'utf8'), idHash),
+              refreshEnc: sealTokens(d.sealer, idHash, tokens.refreshToken, tokens),
               authTime: new Date(claims.authTime * 1000),
             },
             previous ? sessionIdHash(previous) : null,
@@ -365,7 +367,10 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       roles,
       role: identity.role,
       realRole: identity.realRole,
-      permissions: permissionsOf(identity.role),
+      ...(d.governed ? { governed: true } : {}),
+      permissions: permissionsOf(identity.role).filter(
+        (p) => !d.governed || !['cube.sql', 'cube.semantic-sql', 'cube.meta-extended', 'query-log.read'].includes(p),
+      ),
       viewAs: identity.viewAs,
       country: identity.country,
       linkHosts: d.linkHosts ?? [],

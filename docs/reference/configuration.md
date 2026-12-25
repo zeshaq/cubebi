@@ -4,6 +4,35 @@ Use this page to configure the running stack, check its ports and services, and 
 Update it in the same pull request as any change to those settings.
 For isolated copies, script options and test commands, see the [test and tooling reference](/reference/testing).
 
+## Governed measures
+
+The [DataMesh package](/runbooks/datamesh-release) supplies the following platform settings outside
+the development Compose stack. Any nonempty measures setting, even the CA file alone,
+requires `CUBEBI_MEASURES_URL`, `CUBEBI_MEASURES_AUDIENCE`, `CUBEBI_MEASURES_SCOPE` and
+`CUBEBI_MEASURES_PER_PERSON`. The CA file is optional. If all measures settings are absent or empty,
+the usual development requirements below apply.
+
+| Variable | Meaning |
+|---|---|
+| `CUBEBI_MEASURES_URL` | Canonical HTTPS DNS origin without a path, credentials, query or trailing slash. The platform appends the fixed Cube API paths. |
+| `CUBEBI_MEASURES_AUDIENCE` | Exact service audience assigned to CubeBI for token exchange. |
+| `CUBEBI_MEASURES_SCOPE` | Single read scope registered with the provider. |
+| `CUBEBI_MEASURES_PER_PERSON` | Integer from 1 to 32. Choose a value within the approved service limit. The queue covers metadata and loads across one person's sessions in one platform process. |
+| `CUBEBI_MEASURES_CA_FILE` | Optional read-only PEM trust bundle for measures only. Without it the process uses Node's normal trust. The identity provider uses its own `CUBEBI_OIDC_CA_FILE`. |
+
+Use HTTPS on the public front, an external provider, explicit client ID and secret,
+`client_secret_post`, `openid` and AI disabled. Sign in again when moving from a local session to governed mode.
+The provider must supply an opaque bearer token with a positive lifetime and a refresh token at sign-in.
+The existing session checker requires a signed ID token on refresh. A missing new refresh token keeps
+the existing one. Expired subject credentials cannot be exchanged.
+
+The platform admits plain metadata and a single grouped JSON query per read. It strips the SDK's
+`queryType=multi` wrapper before forwarding. The service decides which members the caller may use.
+The platform retries only 429 and 503 responses to reads, at most twice. Without a hint it waits
+100 ms then 200 ms. A valid Retry-After in seconds or HTTP date takes priority. An invalid hint
+or a delay above ten seconds ends the attempt without another request. Cancellation is best effort.
+SQL, extended metadata, the development query log, alerts and AI are unavailable in this mode.
+
 ## Secrets and settings in `.env`
 
 Created by `scripts/init-env.sh`; documented in `.env.example`; never committed. On an existing install,

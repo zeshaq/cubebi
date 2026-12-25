@@ -8,7 +8,7 @@ import type { SessionRow } from './sessionStore.js';
 import { identityFor } from './viewAs.js';
 
 type Session = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>;
-type Server = { cubeUrl: string; cubeApiSecret: string };
+type Server = { cubeUrl: string; cubeApiSecret: string } | { metadata(session: SessionRow): Promise<unknown> };
 type Field = { name: string; type?: string; public?: boolean; isVisible?: boolean; synthetic?: boolean };
 type Cube = { public?: boolean; dimensions?: Field[]; measures?: Field[] };
 
@@ -16,16 +16,23 @@ async function fieldRoles(session: Session, config: Server): Promise<Map<string,
   const identity = identityFor(session);
   if (!roleHolds(identity.role, 'cube.meta')) throw new HttpError(403, 'Metadata access required');
   try {
-    const response = await fetch(config.cubeUrl + '/cubejs-api/v1/meta', {
-      signal: AbortSignal.timeout(5000),
-      redirect: 'error',
-      headers: {
-        Authorization: cubeTokenFor(session, identity.realRole, config.cubeApiSecret, Math.floor(Date.now() / 1000)),
-        'x-request-id': mintRequestId(undefined),
-      },
-    });
-    if (!response.ok) throw new Error();
-    const { cubes } = (await response.json()) as { cubes: Cube[] };
+    let data: unknown;
+    if ('metadata' in config) {
+      if (!('idHash' in session) || session.viewAs != null) throw new Error();
+      data = await config.metadata(session as SessionRow);
+    } else {
+      const response = await fetch(config.cubeUrl + '/cubejs-api/v1/meta', {
+        signal: AbortSignal.timeout(5000),
+        redirect: 'error',
+        headers: {
+          Authorization: cubeTokenFor(session, identity.realRole, config.cubeApiSecret, Math.floor(Date.now() / 1000)),
+          'x-request-id': mintRequestId(undefined),
+        },
+      });
+      if (!response.ok) throw new Error();
+      data = await response.json();
+    }
+    const { cubes } = data as { cubes: Cube[] };
     if (!Array.isArray(cubes)) throw new Error();
     const roles = new Map<string, string>();
     for (const cube of cubes) {

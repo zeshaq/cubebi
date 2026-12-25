@@ -16,6 +16,7 @@ import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
 import { contentApproval } from './contentApproval.js';
 import { cookieNames } from './cookies.js';
+import { GovernedRoutes } from './governedRoutes.js';
 import { registerCubeProxy } from './cubeProxy.js';
 import { PATHS, requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
@@ -56,6 +57,7 @@ import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sess
  * record and the content routes' records are always written on the pool, in their transactions.
  */
 export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit' | 'cookies'>> & {
+  measuresFetch?: (url: string, init: RequestInit) => Promise<Response>;
   directoryFetch?: typeof fetch;
   alertLoad?: AlertLoad;
   oidc?: Oidc;
@@ -76,7 +78,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of the identity provider at start. Its
   // settings, the client secret and the cookies' prefix come from the configuration (plan 1.4 package 4, ADR 0035).
   const log = overrides.log ?? consoleSink;
-  const oidc = overrides.oidc ?? new Oidc(config.provider, config.oidcClientSecret, { log });
+  const oidc =
+    overrides.oidc ?? new Oidc(config.provider, config.oidcClientSecret, { log, retainAccess: !!config.governed });
   const cookies = cookieNames(config.cookiePrefix, config.publicUrl.startsWith('https:'));
   const audit = auditLog(pool, log);
   const after = overrides.audit ?? audit;
@@ -88,12 +91,26 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // One refusal hook for the gate, the Cube proxy and the content routes, so that the bound of rule 4 (once per session and entry within 60
   // seconds, at most 10,000 pairs) is one in this process.
   const onRefused = refusalRecorder(after);
+  const governed = config.governed ? new GovernedRoutes(config, checker, sealer, overrides.measuresFetch) : undefined;
+  if (governed) {
+    app.disable('etag');
+    app.use('/cubejs-api', (_req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      next();
+    });
+  }
 
   // Default deny before the body parser: an unauthenticated malformed or oversized body is still 401. Logout is the
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
   const approval = contentApproval(checker, () => clock.now());
   app.use(approval.authenticate(requireSession(checker, cookies)));
   app.use(defaultDeny);
+  if (governed)
+    app.use((_req, res, next) => {
+      const row = sessionOf(res);
+      if (row) res.locals.session = { ...row, governed: true };
+      next();
+    });
   app.use(checkRender);
   // These answers name people. Cover failures before the route, including parser errors.
   app.use(
@@ -128,6 +145,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(requirePermission(ROUTE_TABLE, onRefused));
 
   registerAuth(app, {
+    governed: !!governed,
     linkHosts: config.linkHosts,
     timeZones: config.timeZones,
     publicUrl: config.publicUrl,
@@ -145,21 +163,24 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     app,
     pool,
     onRefused,
-    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config),
+    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), governed ?? config),
     config.timeZones,
     approval.matches,
   );
   registerAi(app, pool, config);
+  // Keep the original JSON for duplicate-key checks on governed loads.
+  if (governed) app.use('/cubejs-api', express.text({ type: 'application/json', limit: '1mb' }));
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
   app.use((req, _res, next) => {
+    if (governed && req.path.startsWith('/cubejs-api/')) return next();
     if (req.body === undefined || req.body === null) req.body = {};
     next();
   });
 
   // Every forwarded Cube request carries a token for the person of the session, signed for that request (plan 1.4
   // package 1, ADR 0028).
-  registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
+  registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused, governed });
   // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
   // permission that depends on the kind of query, so they are given the same refusal hook.
   app.post(PATHS.contentApprove, approval.issue);
@@ -170,14 +191,14 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
-  registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config));
+  if (!governed) registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config));
   registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(
     app,
     pool,
     onRefused,
-    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config),
+    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), governed ?? config),
     config.timeZones,
   );
   registerDashboardLinks(app, pool, onRefused);
@@ -198,8 +219,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     res.set('Cache-Control', 'no-store').json(nextRuns(schedule, new Date(), 5));
   });
 
-  registerPerformance(app, pool);
-  registerQueryLog(app, pool, config.internalToken);
+  if (!governed) registerPerformance(app, pool);
+  if (!governed) registerQueryLog(app, pool, config.internalToken);
   registerAuditLog(app, pool);
 
   app.use('/api', (_req, res) => {

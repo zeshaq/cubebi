@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, currentMe } from '../api.js';
 import Button from '../ui/Button.jsx';
 import AlertResult from './AlertResult.jsx';
 import Field from '../ui/Field.jsx';
@@ -137,6 +137,7 @@ function AlertEditor({ reportId }) {
 
 export default function ReportAlerts({ reportId }) {
   const [opened, setOpened] = useState(false);
+  if (currentMe()?.governed) return null;
   return (
     <details className="card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
       <summary style={{ cursor: 'pointer' }}>Alerts</summary>

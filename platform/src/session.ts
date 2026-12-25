@@ -46,6 +46,7 @@ import { writeAuthLog, type AuthLogSink } from './authLog.js';
 import { sessionCookieValue, sessionIdHash, type CookieNames } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
 import { roleOfClaims } from './roles.js';
+import { sealTokens, openTokens } from './sessionTokens.js';
 import type { Sealer } from './seal.js';
 import {
   AuthTimeBeforeCutoff,
@@ -376,9 +377,9 @@ export class SessionChecker {
   }
 
   async #run(idHash: Buffer, row: SessionRow, sealed: Buffer): Promise<Outcome> {
-    const opened = this.#sealer.open('refresh-token', sealed, idHash);
+    const opened = openTokens(this.#sealer, idHash, sealed);
     if (!opened) return this.#end(idHash, row, 'unreadable');
-    const refreshToken = opened.toString('utf8');
+    const refreshToken = opened.refresh;
 
     let tokens: Tokens | 'timeout';
     try {
@@ -400,11 +401,7 @@ export class SessionChecker {
     if (tokens.claims.sub !== row.userSub) return this.#end(idHash, row, 'sub_changed');
 
     const c = tokens.claims;
-    const refreshEnc = this.#sealer.seal(
-      'refresh-token',
-      Buffer.from(tokens.refreshToken ?? refreshToken, 'utf8'),
-      idHash,
-    );
+    const refreshEnc = sealTokens(this.#sealer, idHash, tokens.refreshToken ?? refreshToken, tokens);
     const claims = { groups: c.groups, roles: c.roles, country: c.country };
     const outcome = await this.#store.recordCheck(idHash, {
       refreshEnc,
