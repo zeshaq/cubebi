@@ -96,11 +96,25 @@ test('a reference outside the data expands an automatic range without hiding zer
 test('short plots reduce vertical ticks without changing explicit bounds, titles or formats', () => {
   const full = styled({ as: 'line' }, { category: { title: 'Month' }, value: { min: 10, max: 100, decimals: 2 } });
   const compact = fitDrawing(full, 120);
-  assert.equal(compact.yAxis.splitNumber, 2);
-  assert.deepEqual(compact.yAxis, { ...full.yAxis, splitNumber: 2 });
+  assert.ok(compact.media.every(rule => rule.option.yAxis.splitNumber === 2));
+  assert.equal(compact.yAxis, full.yAxis);
   assert.equal(compact.xAxis, full.xAxis);
-  assert.equal(fitDrawing(full, 300), full);
+  assert.ok(fitDrawing(full, 300).media.every(rule => rule.option.yAxis.splitNumber === 5));
   assert.equal(full.yAxis.splitNumber, undefined);
-  const bars = make({ horizontal: true });
-  assert.equal(fitDrawing(bars, 120), bars);
+});
+
+test('resize limits affect only drawn strings and preserve the underlying categories and formatter', () => {
+  for (const horizontal of [false, true]) {
+    const option = make({ horizontal });
+    const category = horizontal ? 'yAxis' : 'xAxis';
+    const value = horizontal ? 'xAxis' : 'yAxis';
+    const drawing = fitDrawing(option, 120);
+    assert.equal(drawing[category].data, option[category].data);
+    assert.equal(drawing[value].axisLabel.formatter, option[value].axisLabel.formatter);
+    assert.equal(option[category].axisLabel.width, undefined);
+    for (const { option: overrides } of drawing.media) {
+      assert.equal(overrides[category].axisLabel.overflow, 'truncate');
+      assert.equal(overrides[value].axisLabel, undefined);
+    }
+  }
 });

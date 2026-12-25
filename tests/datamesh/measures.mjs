@@ -1,58 +1,86 @@
-// In-memory REST fixture. The canned numbers deliberately differ for the same query as different people.
-import { validateQuery } from './query.mjs';
+// Offline single-request transport. Rows are canned for the fixture's people, never computed from SQL.
+import { dimensions, limits, validateQuery } from './query.mjs';
 
 export const origin = 'https://reports.example.invalid';
 const visible = new Map([
   ['reader-a', { 'orders.count': '19', 'orders.value': '53' }],
   ['reader-b', { 'orders.count': '7' }],
   ['reader-c', {}],
+  ['reader-d', { 'orders.count': '5' }],
+  ['reader-e', { 'orders.count': '9' }],
 ]);
 const reply = (status, body) => Response.json(body, {
   status, headers: { 'cache-control': 'no-store', connection: 'close' },
 });
-const denied = () => reply(403, { error: 'forbidden' });
-const missing = () => reply(404, { error: 'not_found' });
+const refused = status => reply(status, { refused: 'Request refused' });
+const validId = /^[A-Za-z0-9+=._:@~-]{1,128}$/;
 
-export function createMeasures({ consume, concurrency = 1, onLoad = () => {} }) {
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new RangeError('invalid concurrency');
-  const running = new Map();
+async function readQuery(request, url, max) {
+  try {
+    const body = request.method === 'GET'
+      ? url.searchParams.get('query') : await request.text();
+    if (!body || Buffer.byteLength(body) > max.bytes) return null;
+    const parsed = JSON.parse(body);
+    if (request.method === 'GET') return parsed;
+    if (!parsed || Object.keys(parsed).length !== 1 || !Object.hasOwn(parsed, 'query')) return null;
+    return typeof parsed.query === 'string' ? JSON.parse(parsed.query) : parsed.query;
+  } catch {
+    return null;
+  }
+}
+
+export function createMeasures({ consume, max = limits, onRead = () => {} }) {
+  const running = new Set();
   return async function fetch(input, options) {
     const request = new Request(input, options);
     const url = new URL(request.url);
     if (url.origin !== origin) throw new Error('Unexpected origin');
+    const meta = url.pathname === '/cubejs-api/v1/meta';
+    const load = url.pathname === '/cubejs-api/v1/load';
+    const cancel = /^\/cubejs-api\/v1\/running-query\/([^/]+)$/.exec(url.pathname);
+    if (!meta && !load && !(cancel && validId.test(cancel[1]))) return refused(404);
+    if (!(load ? ['GET', 'POST'] : [meta ? 'GET' : 'DELETE']).includes(request.method)) return refused(405);
+    if (load && request.method === 'GET'
+      ? url.searchParams.size !== 1 || !url.searchParams.has('query') : url.search) return refused(400);
+
     const bearer = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '');
-    const sub = bearer && consume(bearer[1]);
-    if (!sub) return reply(401, { error: 'invalid_token' });
+    const caller = bearer && consume(bearer[1]);
+    if (!caller) return refused(401);
+    const { sub, clientId } = caller;
     const values = visible.get(sub);
-    if (!values || !Object.keys(values).length) return denied();
-    if (url.pathname === '/meta' && request.method === 'GET') {
-      return reply(200, { measures: Object.keys(values) });
-    }
-    if (request.method !== 'POST' || !['/load', '/cancel'].includes(url.pathname) || url.search) return missing();
-    const body = await request.json().catch(() => null);
-    const id = request.headers.get('x-request-id');
-    if (!id) return reply(400, { error: 'invalid_request' });
-    const pending = running.get(sub) ?? new Map();
-    if (url.pathname === '/cancel') {
-      if (!pending.has(id)) return missing();
-      pending.get(id)();
+    if (!values || !Object.keys(values).length) return refused(403);
+    const id = load ? request.headers.get('x-request-id') : cancel?.[1];
+    const key = id == null ? null : JSON.stringify([sub, clientId, id]);
+    const listed = Object.keys(values);
+    const query = load && await readQuery(request, url, max);
+    if (load && ((id !== null && !validId.test(id)) ||
+      !validateQuery(query, [...listed, ...dimensions], max))) return refused(400);
+
+    const active = [...running];
+    const existing = key && active.find(r => r.key === key);
+    if (cancel) {
+      if (!existing) return refused(404);
+      existing.stop(true);
       return reply(200, { cancelled: true });
     }
-    if (!validateQuery(body)) return reply(400, { error: 'invalid_query' });
-    if (body.measures.some(name => !Object.hasOwn(values, name))) return denied();
-    if (pending.has(id)) return reply(409, { error: 'duplicate_id' });
-    if (pending.size >= concurrency) return reply(429, { error: 'busy' });
+    if (running.size >= max.total || active.filter(r => r.sub === sub).length >= max.perPerson) return refused(429);
+    if (existing) return refused(409);
 
     const cancelled = Promise.withResolvers();
-    pending.set(id, () => cancelled.resolve(true));
-    running.set(sub, pending);
+    const entry = { sub, key, stop: cancelled.resolve };
+    running.add(entry);
     try {
-      const completed = Promise.resolve(onLoad({ sub, id })).then(() => false);
-      if (await Promise.race([cancelled.promise, completed])) return reply(409, { error: 'cancelled' });
-      return reply(200, { data: [Object.fromEntries(body.measures.map(name => [name, values[name]]))] });
+      const completed = Promise.resolve(onRead({ sub, id, meta })).then(() => false);
+      if (await Promise.race([cancelled.promise, completed])) return refused(409);
+      if (meta) return reply(200, { cubes: [{
+        name: 'orders', measures: listed.map(name => ({ name, type: 'number' })),
+        dimensions: dimensions.map(name => ({ name, type: name === 'orders.day' ? 'time' : 'string' })),
+      }] });
+      const row = Object.fromEntries([...(query.measures || []), ...(query.dimensions || [])]
+        .map(name => [name, values[name] ?? 'sample']));
+      return reply(200, { query: { limit: max.rows, ...query }, data: [row], annotation: {} });
     } finally {
-      pending.delete(id);
-      if (pending.size === 0) running.delete(sub);
+      running.delete(entry);
     }
   };
 }

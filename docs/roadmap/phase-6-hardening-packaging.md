@@ -15,7 +15,7 @@ can proceed as soon as the affected features are available.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 6.1.1 | Threat model for the whole stack: who can reach what, with which token. Written in the design pages for boundaries and for the token on each hop. | M | | ✅ |
-| 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ☐ |
+| 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ✅ |
 | 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge. Critical npm advisories block unless allowlisted. Trivy CRITICAL findings are reported and do not block yet. | S | 1.1.3 | ✅ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
 | 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
@@ -69,7 +69,7 @@ can proceed as soon as the affected features are available.
 ### 6.7 Dashboard hardening
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
-Start with draft access and query changes. Keep each task open until the fix has a regression test.
+Development regression tests cover all eight tasks. The release candidate still needs the checks below.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ Start with draft access and query changes. Keep each task open until the fix has
 | 6.7.5 | **Follow-up.** Two rapid Create submissions should save one dashboard. Allow a deliberate retry after failure. Test clicks and keyboard submission. | S | 2.1.3 | ✅ |
 | 6.7.6 | **Follow-up.** Keep temporary chat filters private. Disable print and download during a preview or confirm the saved scope before output. Test both dashboard and tile actions. | S | 3.9.2, 4.2.4 | ✅ |
 | 6.7.7 | **Follow-up.** Cancel stalled downloads on timeout or navigation, release the controls and prevent late file saves. Test stalls before and during the response body. | S | 4.2.4 | ✅ |
-| 6.7.8 | **Follow-up.** Fit axis labels, legends and KPI content to the plot area. Reduce space above the first KPI on phones. Check both axes, long labels, keyboard access and 200% zoom. | M | 2.2.1, 2.6.2 | ☐ |
+| 6.7.8 | **Follow-up.** Fit axis labels, legends and KPI content to the plot area. Reduce space above the first KPI on phones. Check both axes, long labels, keyboard access and 200% zoom. | M | 2.2.1, 2.6.2 | ✅ |
 
 Run the browser regressions on an isolated copy in both themes at desktop and phone widths. Use two sessions
 for permission changes and two editor tabs for conflicts. Include delayed and failed queries and compare
@@ -94,9 +94,10 @@ queries and rapid creation. The offline browser suite checks temporary filters a
 The renderer fixture in `tests/ui/demo/render-output.mjs` checks a non-first tab in PDF and PNG.
 Repeat the four blocker checks on the release candidate. Include metric and grain changes and late replies.
 
-For 6.1.2, the route inventory and dashboard permission tests supplement the endpoint review.
-For 6.1.4, Compose limits cover the platform, proxy and optional application services.
-Review the remaining infrastructure containers separately. For 6.1.5, verify the release certificate,
+The 6.1.2 matrix checks exact permission names across registered routes, CSRF on writes and Cube
+requests under simulated roles. The independent review in 6.1.7 remains open.
+For 6.1.4, Compose limits cover the platform, proxy, optional application services, database setup,
+migration and realm jobs. Review PostgreSQL, Cube, Cube Store and the Keycloak server separately. For 6.1.5, verify the release certificate,
 browser cookie behaviour and network boundaries on the deployment configuration.
 
 ## Exit criteria
@@ -120,3 +121,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-06: Task 6.1.5's re-check of ADR 0025's cookie risks names point 3's `Partitioned` route, which the
   `__Host-` prefix does not close (G1 pass 3 of epic 1.3 package 1, note 4).
 - 2026-12-25: Added epic 6.7 for the dashboard production review and updated the phase status to reflect work already delivered.
+- 2026-12-25: Verified the route matrix (6.1.2), constrained setup containers (6.1.4) and tested long chart labels, both axis orientations and keyboard access on narrow displays (6.7.8).

@@ -64,7 +64,7 @@ test('only a current user access token can be exchanged for the configured audie
   const { tokens } = await signIn(idp, 'reader-a');
   for (const overrides of [
     { audience: 'other-demo-service' }, { scope: 'demo.write' }, { scope: 'demo.read offline_access' },
-    { subject_token: tokens.refresh_token }, { subject_token_type: 'invalid' }, { requested_subject: 'reader-b' },
+    { requested_token_type: 'invalid' }, { subject_token: tokens.refresh_token }, { subject_token_type: 'invalid' }, { requested_subject: 'reader-b' },
   ]) {
     assert.equal((await exchange(idp, tokens.access_token, overrides)).status, 400);
   }
@@ -85,9 +85,40 @@ test('provider logout ends only the selected session, including further exchange
   const b = (await signIn(idp, 'reader-b')).tokens;
   const logout = new URL(idp.logoutUrl);
   logout.searchParams.set('id_token_hint', a.id_token);
-  assert.equal((await idp.fetch(logout)).status, 200);
+  logout.searchParams.set('state', value());
+  logout.searchParams.set('post_logout_redirect_uri', 'https://other.invalid/');
+  assert.equal((await idp.fetch(logout)).status, 400);
+  logout.searchParams.set('post_logout_redirect_uri', 'https://app.example.invalid/');
+  const redirect = await idp.fetch(logout);
+  assert.equal(redirect.status, 302);
+  const returned = new URL(redirect.headers.get('location'));
+  assert.equal(returned.origin, 'https://app.example.invalid');
+  assert.equal(returned.searchParams.get('state'), logout.searchParams.get('state'));
   await assert.rejects(oidc.refresh(a.refresh_token), invalidGrant);
   assert.equal((await exchange(idp, a.access_token)).status, 400);
   assert.equal((await exchange(idp, b.access_token)).status, 200);
   assert.equal((await oidc.refresh(b.refresh_token)).claims.sub, 'reader-b');
+});
+
+test('revocation ends exchanges for this sign-in only, including access tokens issued before refresh', async () => {
+  const idp = createIdentity();
+  const { oidc } = await signInRequest(idp);
+  const first = (await signIn(idp, 'reader-a')).tokens;
+  const second = (await signIn(idp, 'reader-a')).tokens;
+  const rotated = await oidc.refresh(first.refresh_token);
+  await oidc.revoke(rotated.refreshToken);
+  assert.equal((await exchange(idp, first.access_token)).status, 400);
+  assert.equal((await exchange(idp, second.access_token)).status, 200);
+});
+
+test('a service token never outlives its source access token', async () => {
+  let now = Math.floor(Date.now() / 1000);
+  const idp = createIdentity({ now: () => now });
+  const { tokens } = await signIn(idp, 'reader-a');
+  now += tokens.expires_in - 1;
+  const scoped = await (await exchange(idp, tokens.access_token)).json();
+  assert.equal(scoped.expires_in, 1);
+  now++;
+  assert.equal(idp.consume(scoped.access_token), null);
+  assert.equal((await exchange(idp, tokens.access_token)).status, 400);
 });

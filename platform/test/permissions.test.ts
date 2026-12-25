@@ -11,6 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
+import { CSRF_REFUSAL } from '../src/csrf.js';
 import { CUBE_PATHS } from '../src/cubeProxy.js';
 import type { Oidc } from '../src/oidc.js';
 import {
@@ -1042,21 +1043,73 @@ describe('the gate, for each role', () => {
     { method: 'DELETE', path: '/api/admin/view-as', permission: 'admin', reaches: 'db' },
   ];
 
-  it('covers every table entry with at least one case', () => {
+  const proxyCases = ENTRY_CASES.filter((c) => c.reaches === 'cube').map((c) => ({
+    ...c,
+    key: decodeURIComponent(c.path.split('?')[0]!.slice('/cubejs-api/v1/'.length)),
+  }));
+
+  it('every registered route uses the exact permission in the request matrix, including permissions of equal rank', () => {
     for (const e of ROUTE_TABLE) {
       if (e.permission === DECIDED_IN_PROXY) continue;
-      const pattern = new RegExp(`^${e.path.replace(/:[a-zA-Z]+/g, '[^/?]+')}(\\?.*)?$`);
-      expect(
-        ENTRY_CASES.some((c) => c.method === e.method && pattern.test(c.path)),
-        `${e.method} ${e.path}`,
-      ).toBe(true);
+      const cases = ENTRY_CASES.filter(
+        (c) => c.method === e.method && pathMatchesPattern(e.path, c.path.split('?')[0]!),
+      );
+      expect(new Set(cases.map((c) => c.permission)), e.method + ' ' + e.path).toEqual(new Set([e.permission]));
     }
-    for (const p of CUBE_PATHS)
-      expect(
-        ENTRY_CASES.some((c) => c.path.startsWith(`/cubejs-api/v1/${p}`)),
-        p,
-      ).toBe(true);
+    // Exact keys matter: a request for cubesql/params does not exercise cubesql.
+    expect(new Set(proxyCases.map((c) => c.key))).toEqual(new Set(CUBE_PATHS));
+    for (const c of proxyCases) {
+      expect(cubePermission(c.key, c.path.includes('?')), c.path).toBe(c.permission);
+    }
   });
+
+  it('every unsafe browser request checks CSRF before handlers, including admin writes and the Cube proxy', async () => {
+    const s = await session('admin');
+    const invalid = { ...s, csrf: newToken() };
+    for (const c of ENTRY_CASES) {
+      if (c.method === 'GET' || c.method === 'HEAD' || c.method === 'OPTIONS') continue;
+      const a = await send(invalid, c.method, c.path, c.body);
+      expect([a.status, a.body], c.method + ' ' + c.path).toEqual([403, JSON.stringify(CSRF_REFUSAL)]);
+    }
+    expect(queries).toBe(0);
+    expect(audit.records).toEqual([]);
+    expect(cube.seen).toEqual([]);
+    expect((await send(s, 'GET', '/api/me')).status).toBe(200);
+  });
+
+  it.each(['viewer', 'explorer', 'developer'] as const)(
+    'Cube uses the effective %s role of an admin session for every proxy entry',
+    async (role) => {
+      const s = await session('admin');
+      const stored = store.get(sessionIdHash(s.value))!;
+      stored.row.viewAs = { role, groups: [], country: null };
+      const denied = new Set<string>();
+      for (const c of proxyCases) {
+        const label = c.method + ' ' + c.path;
+        cube.seen.length = 0;
+        const a = await send(s, c.method, c.path, c.body);
+        if (expectHolds(role, c.permission)) {
+          expect(a.status, label).toBe(200);
+          expect(cube.seen, label).toHaveLength(1);
+        } else {
+          refused(a, label, c.method);
+          expect(cube.seen, label).toEqual([]);
+          denied.add('cube ' + c.key);
+        }
+      }
+      // Refusals within the same minute are recorded once per session and decoded path.
+      expect(
+        audit.records.map(({ action, actorSub, objectId, detail }) => ({ action, actorSub, objectId, detail })),
+      ).toEqual(
+        [...denied].map((objectId) => ({
+          action: 'refused',
+          actorSub: stored.row.userSub,
+          objectId,
+          detail: { role },
+        })),
+      );
+    },
+  );
 
   it.each(WHO)('as %s: every entry allowed exactly when the role holds its permission', async (who) => {
     const s = await session(who);

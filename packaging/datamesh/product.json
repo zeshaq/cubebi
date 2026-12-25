@@ -1,0 +1,10 @@
+{
+  "title": "CubeBI",
+  "kind": "bi",
+  "model": "no-model",
+  "asks_as": "token",
+  "own_schema": "none",
+  "runs": false,
+  "calls_doors": ["measures"],
+  "sign_in": { "pkce": "S256" }
+}

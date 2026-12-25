@@ -28,16 +28,16 @@ export async function signIn(idp, subject) {
 }
 
 export function exchange(idp, accessToken, overrides = {}) {
-  const basic = Buffer.from(idp.provider.clientId + ':' + idp.clientSecret).toString('base64');
   const body = new URLSearchParams({
     grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
-    subject_token: accessToken,
+    client_id: idp.provider.clientId, client_secret: idp.clientSecret,
+    subject_token: accessToken, requested_token_type: 'urn:ietf:params:oauth:token-type:access_token',
     subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
     audience: 'demo-service', scope: 'demo.read',
     ...overrides,
   });
   return idp.fetch(idp.provider.tokenUrl, {
     method: 'POST', body,
-    headers: { authorization: 'Basic ' + basic, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
   });
 }

@@ -1,3 +1,4 @@
+import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
 import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
 import { createServer } from 'node:http';
@@ -146,6 +147,7 @@ try {
     assert.ok(selected.some(q => q.dimensions?.includes('sales.category') && q.timeDimensions?.[0].dateRange === 'last 90 days'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.order_id') &&
       q.filters.some(f => f.member === 'sales.revenue' && f.operator === 'measureFilter')));
+    if (width === 'narrow') await chartFit(page);
     await retailJourney(page, loads);
     for (const [route, title] of [['home', 'Home'], ['dashboards', 'Dashboards'], ['reports', 'Saved reports'], ['reports/7', 'Top products']]) {
       if (width === 'desktop' && !route.includes('/')) {

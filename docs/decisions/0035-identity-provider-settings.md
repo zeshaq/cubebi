@@ -6,6 +6,8 @@ build's merge) · **Date:** 2026-12-19 · **Applies from:** epic 1.4, package 4 
 [ADR 0025](/decisions/0025-sign-in-and-sessions) (the facts of the provider it fixed become settings, and sessions carry
 their issuer) and [ADR 0031](/decisions/0031-roles-and-permissions) (where the role names are read)
 
+**2026-12-25 update.** [ADR 0076](/decisions/0076-provider-client-authentication) extends D-1.4-r with opt-in form credentials for external providers.
+
 ## Context
 
 Until task 1.4.8 every fact about the identity provider was a constant of the platform: realm `cubebi` and its issuer,

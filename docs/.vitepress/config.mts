@@ -74,6 +74,7 @@ const adrs = [
   ['0073-inbox', '0073 The inbox'],
   ['0074-query-metrics', '0074 Query metrics'],
   ['0075-dashboard-history', '0075 Dashboard history'],
+  ['0076-provider-client-authentication', '0076 Provider client authentication'],
 ]
 
 export default defineConfig({
@@ -201,6 +202,7 @@ export default defineConfig({
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
           { text: 'Offline installation', link: '/runbooks/offline-bundle' },
+          { text: 'DataMesh release', link: '/runbooks/datamesh-release' },
           { text: 'Upgrade and load tests', link: '/runbooks/version-upgrade' },
           { text: 'Service status', link: '/runbooks/service-status' },
           { text: 'People and access', link: '/runbooks/people-and-access' },
