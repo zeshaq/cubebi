@@ -20,6 +20,7 @@ export async function releaseDashboard(page, api, loads) {
   await page.eval(() => {
     const fetch = window.fetch;
     window.held = [];
+    window.restoreLoads = () => { window.fetch = fetch; delete window.restoreLoads; };
     window.fetch = async (url, init) => {
       if (!String(url).startsWith('/cubejs-api/v1/load') || window.held.length >= 2) return fetch(url, init);
       const response = await fetch(url, { ...init, signal: undefined });
@@ -31,33 +32,37 @@ export async function releaseDashboard(page, api, loads) {
     assert.equal(await page.count(tile + '[aria-busy=true] [role=status]'), 1);
     assert.equal(await page.count(tile + ' :is(.kpi, time, .tile-toggle, .tile-row button, tbody)'), 0);
   };
-  await page.choose('.canvas-field-switcher select', 'Count');
-  await loading(1);
-  await page.click('.canvas-time-grain [role=radio]', 'Quarter');
-  await loading(2);
-  assert.deepEqual(loads.slice(start).map(q => [q.measures[0], q.timeDimensions[0].granularity]),
-    [['sales.count', 'month'], ['sales.count', 'quarter']]);
-  await page.eval(() => window.held[1]());
-  await page.settled();
-  const current = await page.text(tile);
-  assert.match(current, /Showing Count/);
-  assert.match(current, /Grouped by quarter/);
-  assert.equal(await page.count(tile + ' time'), 1);
-  const data = await page.texts(tile + ' .kpi');
-  assert.ok(data.length);
-  const fresh = () => page.eval(selector => document.querySelector(selector + ' time').dateTime, tile);
-  const timestamp = await fresh();
-  await page.eval(() => window.held[0]());
-  await page.settled();
-  assert.deepEqual(await page.texts(tile + ' .kpi'), data);
-  assert.equal(await fresh(), timestamp);
-  assert.match(await page.text(tile), /Grouped by quarter/);
-  await page.click('button', 'Reset filters');
-  await page.settled();
-  assert.doesNotMatch(await page.text(tile), /Showing Count|Grouped by quarter/);
-  assert.equal(loads.at(-1).measures[0], 'sales.revenue');
-  assert.equal(loads.at(-1).timeDimensions[0].granularity, 'month');
-  api.set('/api/dashboards/2', regional);
+  try {
+    await page.choose('.canvas-field-switcher select', 'Count');
+    await loading(1);
+    await page.click('.canvas-time-grain [role=radio]', 'Quarter');
+    await loading(2);
+    assert.deepEqual(loads.slice(start).map(q => [q.measures[0], q.timeDimensions[0].granularity]),
+      [['sales.count', 'month'], ['sales.count', 'quarter']]);
+    await page.eval(() => window.held[1]());
+    await page.settled();
+    const current = await page.text(tile);
+    assert.match(current, /Showing Count/);
+    assert.match(current, /Grouped by quarter/);
+    assert.equal(await page.count(tile + ' time'), 1);
+    const data = await page.texts(tile + ' .kpi');
+    assert.ok(data.length);
+    const fresh = () => page.eval(selector => document.querySelector(selector + ' time').dateTime, tile);
+    const timestamp = await fresh();
+    await page.eval(() => window.held[0]());
+    await page.settled();
+    assert.deepEqual(await page.texts(tile + ' .kpi'), data);
+    assert.equal(await fresh(), timestamp);
+    assert.match(await page.text(tile), /Grouped by quarter/);
+    await page.click('button', 'Reset filters');
+    await page.settled();
+    assert.doesNotMatch(await page.text(tile), /Showing Count|Grouped by quarter/);
+    assert.equal(loads.at(-1).measures[0], 'sales.revenue');
+    assert.equal(loads.at(-1).timeDimensions[0].granularity, 'month');
+  } finally {
+    api.set('/api/dashboards/2', regional);
+    await page.eval(() => { window.restoreLoads?.(); });
+  }
 
   api.set('/api/dashboards/3', tabbed);
   await page.goto('#/dashboards/3');

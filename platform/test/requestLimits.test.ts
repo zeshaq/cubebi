@@ -80,6 +80,10 @@ describe('HTTPS request budgets', () => {
     expect(ask(path, '::ffff:192.0.2.1').status).toBe(429);
     expect(ask(path, '::ffff:c000:201').status).toBe(429);
     expect(ask(path, '192.0.2.2').status).toBe(200);
+    for (const prefix of ['64:ff9b::', '::']) {
+      for (let i = 0; i < 30; i++) expect(ask(path, prefix + '192.0.2.1').status).toBe(200);
+      expect(ask(path, prefix + 'c000:201').status).toBe(429);
+    }
   });
 
   it('bounds tracking, shares overflow and reclaims idle addresses without evicting active ones', () => {

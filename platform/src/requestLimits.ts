@@ -8,7 +8,9 @@ import ipaddr from 'ipaddr.js';
 // IPv4 address identically whether the socket represents it as IPv4 or IPv6.
 function clientKey(address: string): string {
   if (isIP(address) !== 6) return address;
-  const ip = ipaddr.process(address.split('%')[0]!);
+  // Normalize embedded dotted IPv4 tails before parsing the network prefix.
+  const host = new URL('http://[' + address.split('%')[0] + ']').hostname;
+  const ip = ipaddr.process(host.slice(1, -1));
   return ip instanceof ipaddr.IPv6 ? ip.parts.slice(0, 4).join(':') : ip.toString();
 }
 
