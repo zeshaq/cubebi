@@ -126,7 +126,7 @@ export default async function reports(t) {
         await reader.settled();
         const at = (await reader.texts('.list-main strong')).indexOf(name);
         t.ok(at >= 0, 'the shared report is visible');
-        t.equal(await reader.count(`.list-row:nth-child(${at + 1}) button`), 0, 'delete requires full access');
+        t.equal(await reader.texts(`.list-row:nth-child(${at + 1}) button`), ['Duplicate'], 'delete requires full access');
         await reader.click(`.list-row:nth-child(${at + 1}) .list-main`);
         await reader.waitFor((n) => document.querySelector('.title-input')?.value === n || document.querySelector('.page-title h1')?.innerText === n, 'the report in Explore', { args: [name] });
         t.equal(await reader.count('.title-input'), level === 'edit' ? 1 : 0, 'renaming requires edit access');

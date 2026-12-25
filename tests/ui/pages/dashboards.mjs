@@ -69,6 +69,7 @@ export default async function dashboards(t) {
     await stale.fill('.toolbar input', 'Outdated');
     await stale.press('Tab');
     await stale.waitFor(() => document.querySelector('.save-errors') && document.querySelector('.toolbar input')?.value === 'Second edition', 'stale edit refused and latest draft shown');
+    await stale.click('.save-errors button', 'Discard edit');
     await page.click('.draft-bar button', 'Publish');
     await page.click('.draft-bar button', 'Confirm publish');
     await page.waitFor(() => document.querySelector('.draft-state')?.textContent.includes('Published version 2'), 'second publication');
