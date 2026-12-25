@@ -73,9 +73,9 @@ Start with draft access and query changes. Keep each task open until the fix has
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.7.1 | **Blocker.** Verify that the editor enforces current permissions throughout a session. Cover draft and published views separately, including changes of access and delayed responses. | M | 1.6.3, 2.1.3 | ☐ |
-| 6.7.2 | **Blocker.** Keep tile values, labels, freshness and actions tied to the same query. Announce loading and prevent stale interactions during date, metric and time-grain changes, including reset and out-of-order responses. | M | 2.3.3, 2.3.5 | ☐ |
-| 6.7.3 | **Blocker.** Keep pending edits recoverable across navigation. Surface failed saves and revision conflicts, preserve the newer revision and let the editor recover or explicitly discard their changes. | M | 2.1.3 | ☐ |
+| 6.7.1 | **Blocker.** Verify that the editor enforces current permissions throughout a session. Cover draft and published views separately, including changes of access and delayed responses. | M | 1.6.3, 2.1.3 | ✅ |
+| 6.7.2 | **Blocker.** Keep tile values, labels, freshness and actions tied to the same query. Announce loading and prevent stale interactions during date, metric and time-grain changes, including reset and out-of-order responses. | M | 2.3.3, 2.3.5 | ✅ |
+| 6.7.3 | **Blocker.** Keep pending edits recoverable across navigation. Surface failed saves and revision conflicts, preserve the newer revision and let the editor recover or explicitly discard their changes. | M | 2.1.3 | ✅ |
 | 6.7.4 | **Blocker.** Preserve the selected dashboard tab in Print view. Check a non-first tab against print media and the rendered PDF and PNG, including a single tile from that tab. | M | 2.2.3, 4.2.2, 4.2.4 | ✅ |
 | 6.7.5 | **Follow-up.** Two rapid Create submissions should save one dashboard. Allow a deliberate retry after failure. Test clicks and keyboard submission. | S | 2.1.3 | ✅ |
 | 6.7.6 | **Follow-up.** Keep temporary chat filters private. Disable print and download during a preview or confirm the saved scope before output. Test both dashboard and tile actions. | S | 3.9.2, 4.2.4 | ✅ |
