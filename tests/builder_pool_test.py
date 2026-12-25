@@ -1,6 +1,7 @@
 """Local scheduler tests. No Docker or model access."""
 from contextlib import ExitStack
 from pathlib import Path
+import json
 import runpy
 import subprocess
 import tempfile
@@ -36,7 +37,6 @@ class PoolTest(unittest.TestCase):
                 raise RuntimeError("private detail")
         data = (self.root / ".git/cubebi-pool/events.jsonl").read_text()
         self.assertNotIn("private detail", data)
-        import json
         rows = [json.loads(line) for line in data.splitlines()]
         self.assertEqual([row["event"] for row in rows],
                          ["queue", "start", "finish", "queue", "start", "failure"])
@@ -56,16 +56,16 @@ class PoolTest(unittest.TestCase):
                 return original(cmd, **options)
             calls.append((cmd, options))
             (options["cwd"] / "source").write_text("draft")
-            options["stdout"].write(b'{"type":"turn.started"}\n{"type":"turn.completed"}\n')
+            options["stdout"].write(b'{"type":"turn.started"}\n{"type":"turn.completed","usage":{"input_tokens":9,"cached_input_tokens":4,"output_tokens":2,"private":"hidden"}}\n')
             return subprocess.CompletedProcess(cmd, 0)
 
         with patch.object(Path, "home", return_value=self.root), patch("subprocess.run", run):
-            for n, effort in [(1, "medium"), (32, "high")]:
-                args = {} if n == 1 else {"effort": "high"}
-                tree = POOL["run_builder"](self.root, n, self.sha, "private brief", ["source"], **args)
+            for n, effort in [(1, "low"), (2, "medium"), (32, "high")]:
+                args = {} if n == 1 else {"effort": effort}
+                tree = POOL["run_builder"](self.root, n, self.sha, "private brief", ["source"], task="1.1.3", **args)
                 cmd, options = calls[-1]
                 self.assertEqual(cmd[:2], ["codex", "exec"])
-                for flag, value in [("--model", "gpt-6.3-astra"), ("--effort", effort),
+                for flag, value in [("--model", "gpt-6.2-sol" if n == 1 else "gpt-6.3-astra"), ("--effort", effort),
                                     ("--web-search", "disabled"), ("--sandbox", "workspace-write"),
                                     ("--disable", "shell_tool")]:
                     self.assertEqual(cmd[cmd.index(flag) + 1], value)
@@ -79,7 +79,54 @@ class PoolTest(unittest.TestCase):
                 self.assertNotIn("CUBEBI_SLOT", options["env"])
                 self.assertEqual(tree, options["cwd"])
                 self.assertEqual((tree / "source").read_text(), "draft")
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+        log = (self.root / ".git/cubebi-pool/events.jsonl").read_text()
+        self.assertNotIn("hidden", log)
+        self.assertNotIn("private brief", log)
+        rows = list(map(json.loads, log.splitlines()))
+        rows.append(dict(event="merged", tasks=["1.1.3"]))
+        self.assertEqual(POOL["usage_report"](rows)["1.1.3"],
+                         dict(attempts=3, missing=0, merged=True, input_tokens=27,
+                              cached_input_tokens=12, output_tokens=6))
+
+    def test_capacity_does_not_consume_test_slots_and_burst_is_explicit(self):
+        run = POOL["run_builder"]
+        with ExitStack() as stack:
+            for i in range(1, 7):
+                stack.enter_context(lease(self.root, "capacity", [i]))
+            with self.assertRaisesRegex(RuntimeError, "no free capacity"):
+                run(self.root, 32, self.sha, "brief", task="1.1.3", wait=0)
+            stack.enter_context(lease(self.root, "test", [1]))
+            with patch.dict(run.__globals__, builder=lambda *_: self.root,
+                            builder_prompt=lambda *_: b"brief"), patch("subprocess.run", side_effect=FileNotFoundError) as call:
+                with self.assertRaisesRegex(RuntimeError, "Codex CLI"):
+                    run(self.root, 32, self.sha, "brief", task="1.1.3", wait=0, burst=True)
+                self.assertEqual(len(call.call_args.kwargs["pass_fds"]), 2)
+            stack.enter_context(lease(self.root, "capacity", [7]))
+
+    def test_task_usage_handles_retries_and_missing_telemetry(self):
+        row = dict(kind="builder", task="1.1.3", job="a", event="start")
+        rows = [row, dict(row, event="failure"), dict(event="merged", tasks=["1.1.3"]),
+                dict(row, job="b"), dict(row, job="b", event="finish",
+                     usage=dict(input_tokens=7, cached_input_tokens=5, output_tokens=2))]
+        self.assertEqual(POOL["usage_report"](rows)["1.1.3"],
+                         dict(attempts=2, missing=1, merged=False, input_tokens=7,
+                              cached_input_tokens=5, output_tokens=2))
+        for task in [None, "secret", "1.2.3 extra"]:
+            with self.assertRaisesRegex(RuntimeError, "roadmap ID"):
+                POOL["run_builder"](self.root, 1, self.sha, "brief", task=task)
+
+    def test_source_lines_are_bounded_and_pinned(self):
+        (self.root / "source").write_text("skip1\nkeep\nlast\nskip2\n")
+        self.git("commit", "-qam", "context")
+        (self.root / "source").write_text("uncommitted")
+        sha = POOL["commit"](self.root, "HEAD")
+        prompt = POOL["builder_prompt"](self.root, sha, "brief", ["source:2-3"] * 2)
+        self.assertEqual(prompt.count(b"keep\nlast"), 1)
+        self.assertNotIn(b"skip", prompt)
+        for path in [".env:1-2", "../source:2-3", "source:0-1", "source:2-1", "source:3-5"]:
+            with self.assertRaises(RuntimeError):
+                POOL["builder_prompt"](self.root, sha, "brief", [path])
 
     def test_context_cannot_read_local_or_private_configuration(self):
         for source in [".env", "dir/.env.local", ".git/config", ".codex/config.toml",
@@ -103,7 +150,7 @@ class PoolTest(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0)
 
             with self.subTest(output=output), patch("subprocess.run", run), self.assertRaises(RuntimeError):
-                POOL["run_builder"](self.root, 5, self.sha, "brief")
+                POOL["run_builder"](self.root, 5, self.sha, "brief", task="1.1.3")
             self.assertEqual(calls, ["codex"])
             with lease(self.root, "builder", [5]):
                 pass

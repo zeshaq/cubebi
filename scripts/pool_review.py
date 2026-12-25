@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 import subprocess
 import tempfile
 
@@ -17,16 +18,26 @@ PROMPT = (
 
 
 def patches(root, base, head):
-    command = ["git", "-C", root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, head]
-    names = subprocess.check_output([*command, "--name-only", "-z"]).decode().split("\0")[:-1]
-    if not names:
+    command = ["git", "-C", root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, head]
+    diff = subprocess.check_output(command)
+    if not diff:
         raise RuntimeError("nothing to review")
-    for i in range(min(len(names), len(SLOTS))):
-        group = names[i::len(SLOTS)]
-        diff = subprocess.check_output([*command, "--", *[":(literal)" + p for p in group]])
-        if len(diff) > 48000 or b"Binary files " in diff:
-            raise RuntimeError("split large ranges or review binary files manually")
-        yield diff
+    if b"Binary files " in diff:
+        raise RuntimeError("review binary files manually")
+    # Group whole patches in git order. Context and changed lines carry a diff prefix.
+    groups = []
+    for patch in re.split(rb"(?m)(?=^diff --git )", diff):
+        if not patch:
+            continue
+        if len(patch) > 48000:
+            raise RuntimeError("split large ranges")
+        if not groups or len(groups[-1]) + len(patch) > 48000:
+            groups.append(patch)
+        else:
+            groups[-1] += patch
+    if len(groups) > len(SLOTS):
+        raise RuntimeError("split large ranges")
+    yield from groups
 
 
 def review(diff, fd):

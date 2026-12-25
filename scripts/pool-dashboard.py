@@ -87,6 +87,9 @@ def summarize(rows, now):
                  reviewMedian=middle(reviews), buildMedian=middle(durations['builder']),
                  testMedian=middle(durations['test']), queueMedian=middle(wait), rework=rework,
                  merged=len(tasks), hours=max(0, now-rows[0]['time'])/3600 if rows else 0)
+    usage = list(pool['usage_report'](rows).values())
+    stats['limit'] = pool['DEFAULT_LIMIT']
+    stats['tokens'] = {k: sum(u[k] for u in usage) for k in (*pool['TOKEN_FIELDS'], 'missing', 'attempts')}
     return stats, pending
 
 
@@ -164,7 +167,7 @@ def slots(rows, now, pending):
                     state = 'unavailable'
             entry = dict(id=n, state=state, age=age)
             if kind == 'builder':
-                entry['route'] = pool['MODEL']
+                entry['route'] = last.get('model', pool['MODELS']['low']) if state != 'idle' else pool['MODELS']['low']
             group.append(entry)
         result.append(group)
     return result

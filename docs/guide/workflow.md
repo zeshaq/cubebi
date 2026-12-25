@@ -22,9 +22,10 @@ Before final review, check every finding left unchanged. Give it a row, a roadma
 ### Source builders and test workers
 See [parallel development](/guide/parallel-development) for dependencies, concurrent documentation changes and handoff.
 
-The Codex coordinator can launch up to **32 Codex builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
+The Codex coordinator has **32 source worktrees** and runs up to six builders concurrently by default. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
 
-The pool runs the signed-in Codex CLI with GPT-6.3 Astra and medium reasoning effort.
+Use GPT-6.3 Astra high for planning. The signed-in Codex CLI runs routine work on GPT-6.2 Sol low.
+Select GPT-6.3 Astra with `--effort medium` for complex implementation.
 Use `--effort high` for changes involving identity, data access or security. Check the CLI login
 with `codex login status`. The pool ignores previous host routing settings. If Codex fails, review
 the worktree before retrying. The coordinator keeps the separate Claude review workflow.
@@ -35,12 +36,13 @@ For a reviewed handoff, commit the edits on an integration branch. Run the follo
 Replace the example ref and slot numbers with the actual assignments.
 
 ```sh
+# Optional for significant changes
 scripts/builder-pool.py advise main trial-qa
 scripts/builder-pool.py review accepted 1 2 --ref trial-qa
 scripts/builder-pool.py end
 ```
 
-The advisor scans the range for secrets and divides changed files among up to eight Claude reviewers.
+The advisor scans the range for secrets and groups whole file patches into 48 KB requests. Small changes fit a single Claude review. Up to eight requests can run together.
 Install the Claude CLI on the coordinator host and check its login with `claude auth status`.
 Each invocation uses `claude --print --model claude-opus-5-6 --effort high` and sends its diff to
 Anthropic using the signed-in account. Errors or unexpected model usage fail the review.
@@ -61,9 +63,9 @@ From the main checkout, use Python 3, Git and the Codex CLI. Keep credentials ou
 ```sh
 ./scripts/builder-pool.py init
 ./scripts/builder-pool.py status
-./scripts/builder-pool.py build 1 /path/to/first-brief.txt &
+./scripts/builder-pool.py build 1 /path/to/first-brief.txt --task 2.3.1 &
 first=$!
-./scripts/builder-pool.py build 32 /path/to/second-brief.txt &
+./scripts/builder-pool.py build 32 /path/to/second-brief.txt --task 2.3.2 --effort medium &
 second=$!
 wait "$first"
 wait "$second"
