@@ -12,7 +12,9 @@ export async function capture(page, format, selector) {
   await target.evaluate(
     (element, limit) => {
       const paper = element.closest('.paper');
-      if (!paper || paper.querySelector('[role="alert"], [data-chart="failed"]')) throw Error();
+      // A tab or filter may have been removed between requesting and rendering the file.
+      // Do not deliver the fallback view under the original selection.
+      if (!paper || paper.querySelector('[role="alert"], [data-chart="failed"], [data-view-notice]')) throw Error();
       if (element !== paper) {
         // Keep the simulated identity notice, including in a tile image.
         const context = paper.querySelector(':scope > p[role="status"]');

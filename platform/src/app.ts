@@ -20,6 +20,7 @@ import { registerCubeProxy } from './cubeProxy.js';
 import { PATHS, requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
+import { requestLimits } from './requestLimits.js';
 import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
@@ -69,13 +70,14 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
 
   // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
   // unchanged; this guard stays for requests from inside the network.
-  app.use(hostGuard(allowedHosts(config.extraAllowedHosts)));
+  app.use(hostGuard(allowedHosts(config.extraAllowedHosts), config.publicUrl, config.port));
+  if (config.publicUrl.startsWith('https:')) app.use(requestLimits());
 
   // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of the identity provider at start. Its
   // settings, the client secret and the cookies' prefix come from the configuration (plan 1.4 package 4, ADR 0035).
   const log = overrides.log ?? consoleSink;
   const oidc = overrides.oidc ?? new Oidc(config.provider, config.oidcClientSecret, { log });
-  const cookies = cookieNames(config.cookiePrefix);
+  const cookies = cookieNames(config.cookiePrefix, config.publicUrl.startsWith('https:'));
   const audit = auditLog(pool, log);
   const after = overrides.audit ?? audit;
   // The store is bound to the configured issuer: sessions of another issuer are never loaded, checked or revoked here.

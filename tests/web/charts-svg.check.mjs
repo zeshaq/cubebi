@@ -1,5 +1,6 @@
 // With npm ci in web/, run node tests/web/charts-svg.check.mjs. Real Cube pivots and real ECharts, without a server.
 import { createRequire } from 'node:module';
+import { fitDrawing } from '../../web/client/src/components/charts/fitDrawing.js';
 import { libraryFor } from '../../web/client/src/components/charts/library.js';
 import assert from 'node:assert/strict';
 import { describe } from '../../web/client/src/components/charts/shape.js';
@@ -41,6 +42,7 @@ function example(count, groups, data) {
 
 const cases = [
   ['pie', example(1, 1, [['East', 4], ['West', 3]])],
+  ['pie', example(1, 1, [['A long channel label that would overlap a narrow ring', 8], ['Direct', 1]])],
   ['bar', example(1, 1, [['East', 4], ['West', 3]])],
   ['scatter', example(2, 2, [['East', 'One', 14, -1], ['West', 'Two', -2, 4], ['East', 'Two', 14, null]])],
   ['scatter', example(2, 1, [['East', 0, 0]])],
@@ -59,7 +61,19 @@ for (const [id, sample] of cases) {
     const echarts = await runtime(option);
     const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: theme === 'light' ? 800 : 360, height: 300 });
     try {
-      chart.setOption({ ...option, animation: false });
+      chart.setOption({ ...fitDrawing(option, 300), animation: false });
+      if (id === 'pie') {
+        // Also exercise a resize in both directions without receiving new data.
+        for (const width of [800, 260, 800]) {
+          chart.resize({ width, height: 300 });
+          const { legend, series } = chart.getOption();
+          const svg = chart.renderToSVGString();
+          assert.doesNotMatch(svg, /NaN|Infinity|undefined/);
+          assert.ok(!svg.includes('A long channel label that would overlap a narrow ring'), 'legend text fits the available space');
+          assert.equal(legend[0].orient, width === 260 ? 'horizontal' : 'vertical');
+          assert.deepEqual(series[0].center, width === 260 ? ['50%', '50%'] : option.series[0].center);
+        }
+      }
       const svg = chart.renderToSVGString();
       assert.match(svg, /<path\b/);
       assert.doesNotMatch(svg, /NaN|Infinity|undefined/);

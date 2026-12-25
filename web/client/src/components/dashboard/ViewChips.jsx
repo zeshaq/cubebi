@@ -46,7 +46,7 @@ export default function ViewChips({ view, change, paper = false }) {
           {pick.parts.map(p => p.member + ' = ' + display(p.value)).join(', ')} ×
         </Button>
       )))}
-      {!paper && <Button onClick={() => change(defaults())}>Reset filters</Button>}
+      {!paper && <Button onClick={() => change({ ...defaults(), activeTabs: view.activeTabs })}>Reset filters</Button>}
     </div>
   );
 }

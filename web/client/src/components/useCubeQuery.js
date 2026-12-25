@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyze } from './result/analyze.js';
 import { cancelQuery, cubeApi, loadMeta, shown } from '../api.js';
 import { queryReady } from './dashboardChanges.js';
+import { idle, queryKey, stateForQuery } from './queryState.js';
 import { sqlReady, sqlResultSet } from './reportQuery.js';
 
 // How each kind of query is loaded (plan 1.6 package 1): whether it can be (one test for the hook and for the dashboard's
@@ -23,8 +24,6 @@ export function newRequestId() {
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
-
-const idle = { loading: false, slow: false, stopped: false, error: null, reference: null, resultSet: null, query: null, loadedAt: null };
 
 /** Whether an error is an aborted request (ours: Stop waiting, a changed query, an unmounted page). Never shown. */
 const isAbort = (e) => e?.name === 'AbortError';
@@ -53,19 +52,19 @@ const isAbort = (e) => e?.name === 'AbortError';
  * the notice only abort locally, so typing sends no cancel requests. `cancelQuery` is best-effort and fire-and-forget.
  */
 export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = {}) {
-  const key = JSON.stringify([kind, query, viz?.result, viz?.type === 'kpi']);
+  const key = KINDS[kind].ready(query) ? queryKey(kind, query, viz) : null;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(idle);
   const stopRef = useRef(() => {});
   useEffect(() => {
-    const { ready, load } = KINDS[kind];
-    if (!ready(query)) { setState(idle); return undefined; }
+    if (key === null) { setState(idle); return undefined; }
+    const { load } = KINDS[kind];
     let live = true;
     const controller = new AbortController();
     let slowTimer = null;
     let noticed = false;
     const inFlight = new Set();
-    setState((s) => ({ ...s, loading: true, slow: false, stopped: false, error: null, reference: null }));
+    setState((s) => ({ ...stateForQuery(s, key), loading: true, slow: false, stopped: false, error: null, reference: null }));
     if (slowAfter) slowTimer = setTimeout(() => {
       if (!live) return;
       noticed = true;
@@ -90,13 +89,13 @@ export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = 
           if (!live) return;
           live = false;
           clearTimeout(slowTimer);
-          setState({ loading: false, slow: false, stopped: false, error: null, reference: null, resultSet: rs, query, loadedAt: Date.now() });
+          setState({ ...idle, key, resultSet: rs, query, loadedAt: Date.now() });
         })
         .catch((e) => {
           if (!live || isAbort(e) || controller.signal.aborted) return;
           live = false;
           clearTimeout(slowTimer);
-          setState({ ...idle, error: shown(e.response?.error || e.message), reference: requestId });
+          setState({ ...idle, key, error: shown(e.response?.error || e.message), reference: requestId });
         });
     }, 150);
     const end = (cancelServer) => {
@@ -120,7 +119,7 @@ export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = 
   }, [key, attempt]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const stop = useCallback(() => stopRef.current(), []);
-  return { ...state, retry, stop };
+  return { ...stateForQuery(state, key), retry, stop };
 }
 
 /** The answer's lastRefreshTime (the first result's, for a multi query), or null. */

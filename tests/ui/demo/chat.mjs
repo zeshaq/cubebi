@@ -89,7 +89,10 @@ export async function chatJourney(page, api) {
   await page.click('dialog button', 'Delete all');
   await page.waitFor(() => !document.querySelector('.chat-assistant'), 'deleted chats');
   assert.equal(deleted, true);
+  const me = api.get('/api/me');
+  api.set('/api/me', { ...me, downloads: true, permissions: [...me.permissions, 'content.download'] });
   await page.goto('#/dashboards/1');
+  assert.ok(await page.count('.page-actions [aria-label="Download dashboard"], .tile [aria-label="Download tile"]') > 1);
   await page.click('button', 'Ask AI');
   await page.waitFor(() => document.querySelector('.chat textarea'), 'dashboard chat');
   await page.waitFor(() => document.querySelector('.chat option[value="monthly-review"]'), 'workflow discovery');
@@ -116,10 +119,19 @@ export async function chatJourney(page, api) {
   await page.click('.chat button', 'Apply to this view');
   await page.waitFor(() => document.querySelector('.page-actions select').value === 'last 90 days', 'temporary date range');
   assert.equal(await page.eval(() => location.hash), original[0]);
+  assert.equal(await page.count('a[href^="#/print/"], [aria-label^="Download "]'), 0);
+  assert.ok((await page.text('.view-tools')).includes('Reset to print or download'));
   await page.noOverflow();
-  await page.goto('#/dashboards/1');
+  // Exercise both ways out. A reload must drop a preview even without explicit reset.
+  if (page.width === 'desktop') {
+    await page.press('Escape');
+    await page.click('.view-tools button', 'Reset chat view');
+    await page.settled();
+  } else await page.goto('#/dashboards/1');
+  assert.equal(await page.count('a[href^="#/print/"]'), 1);
+  assert.ok(await page.count('.tile [aria-label="Download tile"]') > 0);
+  api.set('/api/me', me);
   assert.deepEqual(await page.eval(() => [location.hash,document.querySelector('.page-actions select').value]), original);
-  const me = api.get('/api/me');
   api.set('/api/me', { ...me, realRole: 'admin', viewAs: { role: 'viewer', groups: [] } });
   const before = page.requests.length;
   await page.goto('#/chat');

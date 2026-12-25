@@ -22,7 +22,7 @@ const strings = {
 };
 
 export default function ErrorState({
-  what, message, onRetry, retryLabel = strings.retry, reference, retrying = false, onDismiss,
+  what, message, onRetry, retryLabel = strings.retry, reference, retrying = false, onDismiss, dismissLabel = strings.dismiss,
 }) {
   const retryButton = onRetry && (
     <Button aria-disabled={retrying || undefined} onClick={() => { if (!retrying) onRetry(); }}>
@@ -43,7 +43,7 @@ export default function ErrorState({
       {onDismiss ? (
         <div className="row">
           {retryButton}
-          <Button variant="link" onClick={onDismiss}>{strings.dismiss}</Button>
+          <Button variant="link" onClick={onDismiss}>{dismissLabel}</Button>
         </div>
       ) : retryButton}
     </div>

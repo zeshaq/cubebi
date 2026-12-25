@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Skeleton from '../../ui/Skeleton.jsx';
 import ErrorState from '../../ui/ErrorState.jsx';
 import { libraryFor } from './library.js';
+import { fitDrawing } from './fitDrawing.js';
 import { markOfPoint } from '../interaction/marks.js';
 import { pickForClick } from './pickForClick.js';
 import './charts.css';
@@ -48,8 +49,8 @@ function Drawing({ option, name, height, points, onPick, onMark, echarts }) {
       ...option,
       series: option.series.map((s) => s.type === 'line' ? { ...s, showSymbol: true, symbolSize: 6 } : s),
     } : option;
-    inst.current?.setOption(drawn, true);
-  }, [option, interactive]);
+    inst.current?.setOption(fitDrawing(drawn, height), true);
+  }, [option, interactive, height]);
   useEffect(() => {
     if (!interactive) return;
     const chart = inst.current;

@@ -339,7 +339,8 @@ A test that has to do either belongs in `tests/api/`.
 6. **Self-test.** Add a case to `self_test` that gives the check's function a wrong answer and expects it to fail.
    `./scripts/verify.sh --self-test` needs no stack.
 7. **Counts.** The last line says how many checks passed, and some pages repeat that number. It differs between the live stack, a copy
-   and CI. Take the old numbers from `CLAUDE.md`, find the places, and correct every one that means this:
+   and CI. Compare the previous run with the same environment. Check the [command reference](/reference/agent-commands)
+   and the other pages for counts that need updating.
 
    ```sh
    grep -rnE '<old number>' README.md CLAUDE.md docs/guide docs/runbooks docs/reference

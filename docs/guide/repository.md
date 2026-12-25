@@ -35,7 +35,7 @@ docs/            This documentation site (VitePress), deployed to Cloudflare Pag
                  plans/ and history/reviews/ are kept in git but not published
 AGENTS.md        Active Codex workflow and worktree rules
 .codex/          Codex configuration and agent definitions
-CLAUDE.md        Claude Code workflow and command reference
+CLAUDE.md        Claude Code workflow, guard export and docs build. Other commands are in docs/reference/agent-commands.md
 .claude/agents/  Sub-agent definitions: opus-builder (builds) and fable-reviewer (reviews)
 README.md        What CubeBI is and how to start it
 CONTRIBUTING.md  How to propose a change and run local checks

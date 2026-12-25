@@ -9,7 +9,7 @@ import { applySwitchers, switchFields } from './switchQuery.js';
 import { walk } from './layoutChanges.js';
 
 const MEMBER = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
-const KEY = /^([fxgs])\.([A-Za-z0-9_-]{1,64})$/;
+const KEY = /^([fxgst])\.([A-Za-z0-9_-]{1,64})$/;
 const UNARY = new Set(['set', 'notSet']);
 const DATE_PAIR = new Set(['inDateRange', 'notInDateRange']);
 const DATE_ONE = new Set(['beforeDate', 'afterDate', 'beforeOrOnDate', 'afterOrOnDate']);
@@ -17,13 +17,14 @@ const TEXT = new Set(['contains', 'notContains', 'startsWith', 'notStartsWith', 
 const NUMBER = new Set(['gt', 'gte', 'lt', 'lte']);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export const defaults = () => ({ choices: new Map(), values: new Map(), cross: new Map(), passed: new Map(), range: undefined });
+export const defaults = () => ({ activeTabs: new Map(), choices: new Map(), values: new Map(), cross: new Map(), passed: new Map(), range: undefined });
 
 export function viewModel(dashboard, cubes, country = null) {
   const widgets = [...walk(dashboard?.layout?.widgets || [])].map(({ widget }) => widget);
   // Resolve a profile default on a copy. The stored layout and explicit URL values stay separate.
   const controls = widgets.filter(w => w.type === 'filter').map(w =>
     w.defaultFrom === 'country' ? { ...w, values: country ? [country] : [] } : w);
+  const tabGroups = new Map(widgets.filter(w => w.type === 'tabs').map(w => [w.id, w.tabs]));
   const switchers = widgets.filter(w => w.type === 'time-grain' || w.type === 'field-switcher');
   const visible = switchers.length ? switchFields(cubes || []) : new Map();
   const aggregates = new Map();
@@ -43,7 +44,7 @@ export function viewModel(dashboard, cubes, country = null) {
       if (!field.synthetic && field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
     }
   }
-  return { switchers, cubes: cubes || [], visible, controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
+  return { tabGroups, switchers, cubes: cubes || [], visible, controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
 }
 
 function validText(value) {
@@ -150,6 +151,10 @@ export function parseView(search, model) {
           if (tooMany || member.length > 128 || !MEMBER.test(member) ||
               !validCondition(model.fields.get(member), 'equals', [value])) { reject(); continue; }
           state.passed.set(member, value);
+        } else if (kind === 't') {
+          const tabs = model.tabGroups.get(id);
+          if (!tabs?.some(tab => tab.id === value)) { reject(); continue; }
+          if (value !== tabs[0].id) state.activeTabs.set(id, value);
         } else if (kind === 'f') {
           const control = model.controls.find(c => c.id === id);
           if (!control || !model.fields.has(control.member)) { reject(); continue; }
@@ -191,11 +196,17 @@ export function parseView(search, model) {
   return { ...state, reasons: [...reasons] };
 }
 
-export function formatView({ range, values, cross, passed = new Map(), choices = new Map() }, model) {
+export function formatView({ range, values, cross, passed = new Map(), choices = new Map(), activeTabs = new Map() }, model) {
   const pairs = [];
   const add = (key, value) => pairs.push(key + '=' + encodeURIComponent(value));
   try {
     if (range !== undefined && range !== model.savedRange) add('range', range || '');
+    for (const id of [...activeTabs.keys()].sort()) {
+      const tabs = model.tabGroups.get(id);
+      const selected = activeTabs.get(id);
+      if (!tabs?.some(tab => tab.id === selected)) return null;
+      if (selected !== tabs[0].id) add('t.' + id, selected);
+    }
     for (const id of [...values.keys()].sort()) {
       const control = model.controls.find(c => c.id === id);
       if (!control) return null;

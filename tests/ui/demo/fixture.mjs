@@ -99,3 +99,16 @@ export const regional = {
     { id: 'tile-9', type: 'chart', position: { x: 0, y: 8, w: 12, h: 4 } },
   ] },
 };
+
+// The visible tab is also the scope of a dashboard or tile download.
+function tab(id, title, item) {
+  return { id, title, widgets: [{ id: 'tile-' + item, type: 'chart', position: { x: 0, y: 0, w: 12, h: 5 } }] };
+}
+export const tabbed = {
+  id: 3, name: 'Tabbed sales', access: 'view', published_version: 1,
+  items: [items[1], items[2]], item_count: 2,
+  layout: { widgets: [{
+    id: 'breakdown', type: 'tabs', position: { x: 0, y: 0, w: 12, h: 6 },
+    tabs: [tab('channel', 'Channel', 2), tab('category', 'Category', 3)],
+  }] },
+};

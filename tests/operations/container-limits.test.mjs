@@ -1,0 +1,58 @@
+// Resolve the actual service settings including Compose merge rules. This test
+// needs the Compose CLI only. No running stack, Docker daemon or .env is used.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+
+const root = new URL('../../', import.meta.url);
+const placeholders = [
+  'CUBEJS_API_SECRET', 'POSTGRES_PASSWORD', 'CUBE_READER_PASSWORD', 'APP_DB_PASSWORD',
+  'CUBEBI_INTERNAL_TOKEN', 'CUBEBI_SESSION_KEY', 'KEYCLOAK_DIRECTORY_CLIENT_SECRET',
+  'KEYCLOAK_PLATFORM_CLIENT_SECRET', 'KEYCLOAK_DB_PASSWORD', 'KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD',
+  'KEYCLOAK_ADMIN_PASSWORD', 'CUBEBI_FIRST_ADMIN_PASSWORD',
+];
+
+function services(overlays) {
+  const files = ['docker-compose.yml', ...overlays.map(name => 'docker-compose.' + name + '.yml')];
+  const config = execFileSync('docker', [
+    'compose', '--env-file', '/dev/null', ...files.flatMap(file => ['-f', file]), 'config', '--format', 'json',
+  ], {
+    cwd: root, encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      DOCKER_HOST: 'unix:///nonexistent/cubebi-config-test.sock',
+      ...Object.fromEntries(placeholders.map(key => [key, 'synthetic'])),
+    },
+  });
+  return JSON.parse(config).services;
+}
+
+function check(service, name) {
+  assert.ok(service, name);
+  assert.equal(service.read_only, true, name);
+  assert.notEqual(service.privileged, true, name);
+  assert.deepEqual(service.cap_drop, ['ALL'], name);
+  assert.deepEqual(service.cap_add ?? [], [], name);
+  assert.ok(service.security_opt?.some(option => /^no-new-privileges[:=]true$/.test(option)), name);
+  for (const key of ['cpus', 'mem_limit', 'pids_limit']) {
+    const value = Number(service[key]);
+    assert.ok(Number.isFinite(value) && value > 0, name + ' must bound ' + key);
+  }
+}
+
+test('the platform and proxy have read-only roots, no capabilities and bounded resources', () => {
+  const base = services([]);
+  for (const name of ['platform', 'proxy']) check(base[name], name);
+});
+
+test('optional services keep the same controls and do not weaken the platform', () => {
+  const merged = services(['worker', 'renderer', 'ai', 'docs']);
+  for (const name of ['platform', 'proxy', 'worker', 'renderer', 'agent', 'egress', 'docs']) check(merged[name], name);
+  // Each side owns just its socket directory even though both root filesystems are read-only.
+  for (const [name, own, peer] of [['platform', 'tickets', 'renderer'], ['renderer', 'renderer', 'tickets']]) {
+    const mount = target => merged[name].volumes.find(v => v.target === '/run/cubebi-' + target);
+    assert.ok(mount(own), name);
+    assert.notEqual(mount(own).read_only, true, name);
+    assert.equal(mount(peer)?.read_only, true, name);
+  }
+});

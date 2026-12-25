@@ -1,0 +1,43 @@
+// Only the tests inspect the synthetic access token. CubeBI's current OIDC client deliberately drops it.
+import { randomBytes } from 'node:crypto';
+import { Oidc, pkceChallenge } from '../../platform/dist/oidc.js';
+
+const value = () => randomBytes(32).toString('base64url');
+
+export async function signInRequest(idp) {
+  const oidc = new Oidc(idp.provider, idp.clientSecret, { fetch: idp.fetch });
+  const checks = { verifier: value(), nonce: value(), state: value() };
+  const url = new URL(oidc.authorizationUrl({
+    state: checks.state, nonce: checks.nonce, codeChallenge: await pkceChallenge(checks.verifier), promptLogin: false,
+  }));
+  return { oidc, checks, url };
+}
+
+export async function signIn(idp, subject) {
+  let tokens;
+  const { oidc, checks, url } = await signInRequest({
+    ...idp,
+    async fetch(endpoint, options) {
+      const response = await idp.fetch(endpoint, options);
+      if (String(endpoint) === idp.provider.tokenUrl && response.ok) tokens = await response.clone().json();
+      return response;
+    },
+  });
+  const { claims } = await oidc.redeem(idp.authorize(url, subject), checks);
+  return { tokens, claims };
+}
+
+export function exchange(idp, accessToken, overrides = {}) {
+  const basic = Buffer.from(idp.provider.clientId + ':' + idp.clientSecret).toString('base64');
+  const body = new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+    subject_token: accessToken,
+    subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+    audience: 'demo-service', scope: 'demo.read',
+    ...overrides,
+  });
+  return idp.fetch(idp.provider.tokenUrl, {
+    method: 'POST', body,
+    headers: { authorization: 'Basic ' + basic, 'content-type': 'application/x-www-form-urlencoded' },
+  });
+}

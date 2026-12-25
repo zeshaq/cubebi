@@ -637,8 +637,19 @@ describe('the cookie prefix (D-1.4-s): all three names and their seals', () => {
   });
 });
 
-describe('through the application: another provider, prefix idp, sessions of the configured issuer', () => {
-  const config = loadConfig({ ...base, ...IDP, CUBEBI_OIDC_CLIENT_ID: 'made-up-client', CUBEBI_COOKIE_PREFIX: 'idp' });
+const origins = [PUBLIC, 'https://reports.example.test:9443', 'https://reports.example.test'];
+describe.each(origins)('through the application: external sign-in at %s', (origin) => {
+  const https = origin.startsWith('https:');
+  const sessionName = https ? '__Host-idp_session' : 'idp_session';
+  const config = loadConfig({
+    ...base,
+    ...IDP,
+    CUBEBI_OIDC_CLIENT_ID: 'made-up-client',
+    CUBEBI_COOKIE_PREFIX: 'idp',
+    CUBEBI_PROXY_TLS: https ? '1' : '0',
+    CUBEBI_PUBLIC_URL: origin,
+    KEYCLOAK_PUBLIC_URL: origin + '/auth',
+  });
   const clock = new FakeClock();
   clock.t = Date.now();
   const store = new MemoryStore(clock);
@@ -654,7 +665,13 @@ describe('through the application: another provider, prefix idp, sessions of the
   let server: http.Server;
   let port = 0;
   beforeAll(async () => {
-    const app = createApp(config, {} as pg.Pool, {
+    const pool = {
+      query: (sql: string) => {
+        expect(sql).toBe('SELECT 1');
+        return Promise.resolve({ rows: [] });
+      },
+    } as unknown as pg.Pool;
+    const app = createApp(config, pool, {
       oidc: new Oidc(config.provider, config.oidcClientSecret, { fetch: kc.fetch, log: () => {} }),
       store,
       sealer: new Sealer(SESSION_KEY),
@@ -671,7 +688,7 @@ describe('through the application: another provider, prefix idp, sessions of the
   const send = (method: string, p: string, headers: Record<string, string> = {}) =>
     new Promise<{ status: number; location: string; setCookies: string[]; body: string }>((resolve, reject) => {
       const req = http.request(
-        { host: '127.0.0.1', port, method, path: p, headers: { host: HOST, ...headers } },
+        { host: '127.0.0.1', port, method, path: p, headers: { host: new URL(origin).host, ...headers } },
         (res) => {
           let body = '';
           res.setEncoding('utf8');
@@ -690,10 +707,29 @@ describe('through the application: another provider, prefix idp, sessions of the
       req.end();
     });
 
+  if (https) {
+    it('requires the configured public host and port before sign-in', async () => {
+      const { hostname, port } = new URL(origin);
+      for (const host of [
+        hostname + ':8080',
+        port ? hostname : hostname + ':443',
+        'localhost',
+        'platform:8080',
+        '127.0.0.1:8080',
+      ]) {
+        expect((await send('GET', '/api/auth/login', { host })).status).toBe(403);
+      }
+      // The image health check runs on loopback with its internal port.
+      expect((await send('GET', '/api/health', { host: '127.0.0.1:8080' })).status).toBe(200);
+      expect((await send('GET', '/api/health', { host: '127.0.0.1:9000' })).status).toBe(403);
+    });
+  }
+
   it('sign-in, the session, sign-out: every cookie carries the prefix idp, none the default; the client is the configured one', async () => {
     const login = await send('GET', '/api/auth/login?return_to=%23%2Fdashboards');
     expect(login.status).toBe(302);
     const to = new URL(login.location);
+    expect(to.searchParams.get('redirect_uri')).toBe(origin + '/api/auth/callback');
     expect(to.origin + to.pathname).toBe(IDP.CUBEBI_OIDC_AUTHORIZATION_URL);
     expect(to.searchParams.get('client_id')).toBe('made-up-client');
     expect(login.setCookies.map((c) => c.split('=')[0])).toEqual([expect.stringMatching(/^idp_signin_[0-9a-f]{8}$/)]);
@@ -702,11 +738,14 @@ describe('through the application: another provider, prefix idp, sessions of the
     const q = new URLSearchParams({ code, state: to.searchParams.get('state') ?? '', iss: config.provider.issuer });
     const cb = await send('GET', `/api/auth/callback?${q.toString()}`, { cookie: signin });
     expect(cb.status).toBe(302);
-    expect(cb.location).toBe(`${PUBLIC}/#/dashboards`);
+    expect(cb.location).toBe(`${origin}/#/dashboards`);
     const names = cb.setCookies.map((c) => c.split('=')[0]);
-    expect(names).toContain('idp_session');
-    expect(names.every((n) => n?.startsWith('idp_'))).toBe(true);
-    const session = cb.setCookies.find((c) => c.startsWith('idp_session='))?.split(';')[0] ?? '';
+    expect(names).toContain(sessionName);
+    expect(cb.setCookies.find((c) => c.startsWith(sessionName + '='))).toContain(
+      'HttpOnly; Secure; SameSite=Strict; Path=/;',
+    );
+    expect(names.every((n) => n === sessionName || n?.startsWith('idp_'))).toBe(true);
+    const session = cb.setCookies.find((c) => c.startsWith(sessionName + '='))?.split(';')[0] ?? '';
     // The token endpoint got the configured client id and the provider's own secret, never the Keycloak client's.
     expect(basicOf(kc)).toBe(`made-up-client:${IDP_SECRET}`);
     expect(basicOf(kc)).not.toContain(KC_SECRET);
@@ -715,14 +754,20 @@ describe('through the application: another provider, prefix idp, sessions of the
     expect(me.status).toBe(200);
     expect(JSON.parse(me.body)).toMatchObject({ sub: ALICE.sub, groups: ['finance'] });
     // The same value under the default name is no session here.
-    const other = await send('GET', '/api/me', { cookie: session.replace(/^idp_session=/, 'cubebi_session=') });
+    const other = await send('GET', '/api/me', {
+      cookie: session.replace(sessionName, https ? 'idp_session' : 'cubebi_session'),
+    });
     expect(other.status).toBe(401);
 
     const csrf = (JSON.parse(me.body) as { csrfToken: string }).csrfToken;
-    const out = await send('POST', '/api/auth/logout', { cookie: session, 'x-csrf-token': csrf, origin: PUBLIC });
+    if (https) {
+      const wrong = await send('POST', '/api/auth/logout', { cookie: session, 'x-csrf-token': csrf, origin: PUBLIC });
+      expect(wrong.status).toBe(403);
+    }
+    const out = await send('POST', '/api/auth/logout', { cookie: session, 'x-csrf-token': csrf, origin });
     expect(out.status).toBe(200);
     const outNames = out.setCookies.map((c) => c.split('=')[0]);
-    expect(outNames).toEqual(['idp_session', 'idp_signed_out']);
+    expect(outNames).toEqual([sessionName, 'idp_signed_out']);
   });
 });
 
@@ -763,5 +808,65 @@ describe('the issuer of the sessions (step 5): the store is bound to the configu
     const load = queries.find((q) => q.text.includes('FROM public.sessions WHERE id_hash = $1'));
     expect(load?.values).toEqual([sessionIdHash(value), IDP.CUBEBI_OIDC_ISSUER]);
     expect(load?.text).toContain('AND issuer = $2');
+  });
+});
+
+describe('the opt-in HTTPS front', () => {
+  const tls = {
+    ...base,
+    ...IDP,
+    CUBEBI_PROXY_TLS: '1',
+    CUBEBI_PUBLIC_URL: 'https://reports.example.test:9443',
+    KEYCLOAK_PUBLIC_URL: 'https://reports.example.test:9443/auth',
+  };
+  it('derives a single permitted hostname and disables plain HTTP at the provider', () => {
+    const config = loadConfig(tls);
+    expect(config.extraAllowedHosts).toEqual(['reports.example.test']);
+    expect(needsInsecureRequests(config.provider)).toBe(false);
+    expect(loadConfig({ ...tls, CUBEBI_ALLOWED_HOSTS: 'reports.example.test' }).publicUrl).toBe(tls.CUBEBI_PUBLIC_URL);
+    expect(refusal({ ...tls, CUBEBI_ALLOWED_HOSTS: 'extra.example.test' }).message).toContain('CUBEBI_ALLOWED_HOSTS');
+    expect(refusal({ ...tls, CUBEBI_LINK_HOSTS: 'reports.example.test' }).message).toContain('CUBEBI_LINK_HOSTS');
+    expect(refusal({ ...tls, CUBEBI_PROXY_TLS: 'true' }).message).toContain('CUBEBI_PROXY_TLS');
+    expect(refusal({ ...tls, CUBEBI_PROXY_TLS: undefined }).message).toContain('CUBEBI_PUBLIC_URL');
+  });
+
+  it.each([
+    'http://127.0.0.1:9999',
+    'https://localhost',
+    'https://x.localhost',
+    'https://127.0.0.1:9443',
+    'https://reports.example.test:443',
+    'https://reports.example.test:0',
+    'https://reports.example.test:65536',
+    'https://reports.example.test:0443',
+    'https://reports.example.test/',
+    'https://reports.example.test#',
+    'https://user@host.test',
+    'https://bad-.example.test',
+    'https://REPORTS.example.test',
+    'https://reports.example.test\n',
+    'https://*.example.test',
+    'https://a..b.test',
+  ])('refuses a malformed or noncanonical front %j', (value) => {
+    expect(refusal({ ...tls, CUBEBI_PUBLIC_URL: value, KEYCLOAK_PUBLIC_URL: value + '/auth' }).message).toContain(
+      'CUBEBI_PUBLIC_URL',
+    );
+  });
+
+  it('requires an external provider with HTTPS front and back channels', () => {
+    expect(
+      refusal({
+        ...base,
+        CUBEBI_PROXY_TLS: '1',
+        CUBEBI_PUBLIC_URL: tls.CUBEBI_PUBLIC_URL,
+        KEYCLOAK_PUBLIC_URL: tls.KEYCLOAK_PUBLIC_URL,
+      }).message,
+    ).toContain('CUBEBI_PROXY_TLS');
+    expect(
+      refusal({ ...tls, CUBEBI_OIDC_ISSUER: PUBLIC, CUBEBI_OIDC_AUTHORIZATION_URL: PUBLIC + '/authorize' }).message,
+    ).toContain('CUBEBI_PROXY_TLS');
+    for (const key of ['CUBEBI_OIDC_TOKEN_URL', 'CUBEBI_OIDC_JWKS_URL', 'CUBEBI_OIDC_REVOCATION_URL']) {
+      expect(refusal({ ...tls, [key]: 'http://idp-back:8080/example' }).message).toContain('CUBEBI_PROXY_TLS');
+    }
   });
 });

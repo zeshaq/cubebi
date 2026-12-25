@@ -20,6 +20,7 @@ export default function DownloadButtons({ kind, id, tile }) {
       const body = { format, tile };
       if (kind === 'dashboard') body.search = location.hash.split('?').slice(1).join('?');
       const file = await api.download(`/api/${kind}s/${id}/download`, body, controller.signal);
+      controller.signal.throwIfAborted();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(file);
       link.download = kind + '-' + id + (tile ? '-tile-' + tile : '') + '.' + format;

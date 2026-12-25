@@ -272,7 +272,12 @@ address to share those choices. Back and Forward revisit earlier choices. Reset 
 Use Edit to change the saved date range.
 
 The part after the hash can include `range`, `f.<control-id>` for filter changes and `x.<tile-id>` for chart
-selections. [Dashboard links](/guide/drill#open-a-linked-dashboard) can also supply a dimension value as `m.<member>`. These values are visible to anyone who receives the link and may appear in browser history.
+selections. Each tab group opens on its first tab unless the address specifies another tab,
+for example `t.breakdown=category`. Copied links, saved views, print and dashboard downloads
+use the selected tabs. **Reset filters** preserves them. If a tab is missing or belongs to another
+group, CubeBI drops that choice and opens the first tab in the group.
+
+[Dashboard links](/guide/drill#open-a-linked-dashboard) can also supply a dimension value as `m.<member>`. These values are visible to anyone who receives the link and may appear in browser history.
 Only share links with people who can see the selected values. Opening a link still requires access to the
 dashboard and its data. A disabled chart filter or a missing control can make an older selection inapplicable.
 For sign-in, CubeBI keeps the choices in the same tab for up to ten minutes.

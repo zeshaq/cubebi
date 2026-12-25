@@ -47,6 +47,7 @@ on:
       - '.claude/agents/**'
       - '**/.codex/**'
       - 'CLAUDE.md'
+      - 'docs/reference/agent-commands.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
       - 'docs/guide/security.md'
@@ -63,6 +64,7 @@ on:
       - '.claude/agents/**'
       - '**/.codex/**'
       - 'CLAUDE.md'
+      - 'docs/reference/agent-commands.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
       - 'docs/guide/security.md'
@@ -116,6 +118,10 @@ jobs:
 
       - name: Validate portable dashboard files
         run: npm run build && node dist/contentTool.js check ../content/*.json
+
+      - name: DataMesh sign-in and measures tests (offline, with the built platform)
+        working-directory: .
+        run: node --test 'tests/datamesh/*.test.mjs'
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck

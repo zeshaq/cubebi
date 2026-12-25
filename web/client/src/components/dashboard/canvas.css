@@ -129,3 +129,18 @@
 .switch-control select, .control-settings :is(select, input) { min-width: 0; max-width: 100%; }
 .switch-control [role="group"], .switch-control [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: .3rem; }
 .canvas-time-grain, .canvas-field-switcher { overflow: auto; }
+
+/* Keep the headline, comparison and trend inside a four-row tile without
+   removing the keyboard-accessible actions above it. */
+.dashboard-canvas .tile:has(.kpi-row) { gap: 4px; }
+.dashboard-canvas .kpi-row > .kpi { padding-block: 0; }
+.dashboard-canvas .kpi-trend { margin-top: 0; }
+
+@media (max-width: 600px) {
+  .dashboard-page.page { gap: 10px; padding: 12px 12px 36px; }
+  .dashboard-page > .muted, .dashboard-page > .view-tools { margin-block: 0; }
+  .dashboard-page .page-header-row { gap: 8px; }
+  .dashboard-page .page-actions { gap: 6px; }
+  .dashboard-page .view-tools > label { display: flex; align-items: center; gap: 4px; }
+  .dashboard-page .view-tools > label input { margin: 0; }
+}
