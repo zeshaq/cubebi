@@ -864,6 +864,15 @@ test_user() {
   kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null
 }
 
+# ev_state: realm cubebi's events settings, "<adminEventsEnabled>,<adminEventsDetailsEnabled>,<eventsEnabled>
+# <adminEventsExpiration, or none>", or "unreadable".
+ev_state() {
+  kcq get realms/cubebi </dev/null | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin); a = d.get("attributes") or {}
+print("%s,%s,%s %s" % tuple([json.dumps(d.get(k)) for k in ("adminEventsEnabled", "adminEventsDetailsEnabled", "eventsEnabled")] + [a.get("adminEventsExpiration", "none")]))' 2>/dev/null || echo unreadable
+}
+
 # admin_events: the number of realm cubebi's admin events, counted in the keycloak database (never a paged listing), or
 # "unreadable".
 admin_events() {
@@ -914,14 +923,6 @@ kcq delete realms/cubebi </dev/null >/dev/null
 check "realm cubebi deleted again (case AE1 starts from no realm; pass 5 note 4)" "$(realm_count cubebi)" 0
 
 # ---- Plan 1.7 package 3: the realm script 0006_admin_events.sh on an existing realm made by 0001 to 0005 -------------
-# ev_state: realm cubebi's events settings, "<adminEventsEnabled>,<adminEventsDetailsEnabled>,<eventsEnabled>
-# <adminEventsExpiration, or none>", or "unreadable".
-ev_state() {
-  kcq get realms/cubebi </dev/null | python3 -I -c '
-import json, sys
-d = json.load(sys.stdin); a = d.get("attributes") or {}
-print("%s,%s,%s %s" % tuple([json.dumps(d.get(k)) for k in ("adminEventsEnabled", "adminEventsDetailsEnabled", "eventsEnabled")] + [a.get("adminEventsExpiration", "none")]))' 2>/dev/null || echo unreadable
-}
 # realm_doc: realm cubebi's representation as one JSON line, keys sorted, or "unreadable <random>" (never equal twice).
 realm_doc() {
   kcq get realms/cubebi </dev/null | python3 -I -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))' 2>/dev/null ||
