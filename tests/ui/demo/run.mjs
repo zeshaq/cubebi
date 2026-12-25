@@ -1,3 +1,4 @@
+import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
 import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
@@ -128,6 +129,24 @@ let page;
 try {
   console.log(await browser.start());
   page = await browser.newPage({ theme: 'light', width: 'desktop' });
+  if (process.argv.includes('--release')) {
+    for (const theme of ['light', 'dark']) for (const width of ['desktop', 'narrow']) {
+      await page.setWidth(width);
+      await page.setTheme(theme);
+      await releaseDashboard(page, api, loads);
+      console.log(theme, width, 'dashboard release checks passed');
+    }
+  } else await journey();
+  assert.deepEqual(page.problems, []);
+} catch (e) {
+  if (page) console.error(page.problems);
+  throw e;
+} finally {
+  await browser.stop();
+  server.close();
+}
+
+async function journey() {
   const heading = name => ['heading', name];
   for (const [theme, width] of [['light', 'desktop'], ['dark', 'narrow']]) {
     const journeyStart = page.requests.length;
@@ -330,11 +349,4 @@ try {
     await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
   }
-  assert.deepEqual(page.problems, []);
-} catch (e) {
-  if (page) console.error(page.problems);
-  throw e;
-} finally {
-  await browser.stop();
-  server.close();
 }

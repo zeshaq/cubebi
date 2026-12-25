@@ -21,10 +21,10 @@ export default async function dashboardCreate(t) {
     await page.press('Enter');
     await page.waitFor(() => document.querySelector('.error-state button'), 'a retry after the failed create');
     t.equal(await page.eval(() => document.querySelector('form button[type=submit]').disabled), false, 'Create is available again');
-    // Hold the real request until all three attempts have reached the form.
+    // Race the retry against two submissions while its request is pending.
     await page.eval(() => {
       const button = document.querySelector('form button[type=submit]');
-      button.click();
+      document.querySelector('.error-state button').click();
       button.click();
       button.form.requestSubmit();
     });

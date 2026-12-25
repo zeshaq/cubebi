@@ -44,17 +44,20 @@ CUBEBI_SLOT=N TMPDIR=<slot's scratch> KEEP=1 ./scripts/rehearse-rebuild.sh --qui
                                          # since <commit> (docs/guide/workflow.md, "Fix rounds"); it builds, seeds and
                                          # verifies the copy and stops; anything else changed is refused (exit 2); last
                                          # line QUICK COPY READY (…) or QUICK COPY FAILED., never a rehearsal's
-CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh
-                                         # a kept copy: all six variables KEEP=1 prints (slot 0's names shown)
+CUBEBI_SLOT=N CUBEBI_PREFIX=<copy-prefix> … CUBEBI_ADMIN_URL=<copy-admin-url> CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh
+                                         # a kept copy: all six variables KEEP=1 prints (use that slot's values)
 ```
 
 ## Slot, API and browser tests
+
+Take `<copy-prefix>`, `<copy-url>` and `<copy-admin-url>` from the commands printed by the same
+slot's `KEEP=1` run. Check the slot with `./scripts/slots.sh --table` before running them.
 
 ```sh
 ./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; CUBEBI_SLOT=N TMPDIR=<scratch>
                                          # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
                                          # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
-CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set <name>]   # API tests (tests/api/)
+CUBEBI_SLOT=N CUBEBI_URL=<copy-url> ./scripts/test-api.sh [--set <name>]   # API tests (tests/api/)
                                          # against a copy; --set core|sessions|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
                                          # the whole run; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
@@ -78,7 +81,7 @@ CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/test-ui.sh [--only <file>] [--sh
                                          # on the slot's copy: light and dark, 1280 and 390 px, with screenshots; Chromium in a
                                          # container on the copy's network (ADR 0037); refuses the live address always; the
                                          # rehearsal runs it whole; --list, --clean (removes the image), --self-test
-(cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the
+(cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=<copy-url> ./scripts/test-restore-runbook.sh)   # the
                                          # backup and restore runbook's blocks as written, on a copy (the rehearsal runs it);
                                          # refuses 18450; the copy folder's slot is the one its name says
 CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
@@ -96,7 +99,7 @@ CUBEBI_SLOT=N ./scripts/test-proxy.sh    # the proxy's entry point and the one a
 ```sh
 CUBEBI_SLOT=0 ./scripts/seed-demo.sh     # demo dashboard on the live stack (skips if one exists); refused outside the main
                                          # checkout, where CUBEBI_SLOT=N CUBEBI_URL=<the slot's copy> seeds the copy
-CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of
+CUBEBI_SLOT=N CUBEBI_PREFIX=<copy-prefix> CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of
                                          # realm cubebi on a copy (the rehearsal does it); forced password change without
                                          # --unforced; the prefix cubebi (the default) is refused without --live, which needs
                                          # the owner and the main checkout

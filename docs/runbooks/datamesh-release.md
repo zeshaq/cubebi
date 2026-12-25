@@ -111,6 +111,25 @@ In the lab, check two different users with the same dashboard, a user without me
 a session refresh, sign-out, view-as refusal, cancellation and service throttling. Check that the
 service sees a separate exchange per request. Retain only sanitized outcomes and timing counts.
 
+## Record the governed load run
+
+For [5.10.6](/roadmap/phase-5-ops-modeling-lakes#_5-10-cubebi-on-datamesh), agree on the test window,
+load limits and acceptable latency and error rates with DataMesh before starting. Use the approved
+lab and distinct test accounts with different access. Start with one dashboard view per account.
+Check each result and visible member list against the expected policy. Stop on any unexpected access.
+
+Repeat the same dashboard concurrently across accounts for the agreed duration. Include overlapping
+sessions for one person and cancellation during a queued load. Confirm that metadata and tiles share
+the configured per-person limit, cancelled requests stop, and other users can still complete queries.
+Check the service counts for token exchanges and retry attempts. Check each account's results again
+after the run. The development replay in `scripts/dashboard-load.mjs` uses local demo users and cannot
+establish governed capacity.
+
+Record the commit, platform process count, configured limit, duration, number of distinct users and
+sessions, completed views, latency percentiles, errors, throttles, retries, cancellations and the
+pass or fail result against each agreed limit. Include the isolation verdict. Keep identities, queries,
+tokens, returned rows and deployment details private. A missing run leaves 5.10.6 open.
+
 ## Run the read-only check
 
 From `/app` inside the running platform container, with its existing process environment, run:

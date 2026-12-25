@@ -53,9 +53,22 @@ function useHash(draftGuard) {
         const saved = await guard.check();
         if (turn !== ticket || next !== (window.location.hash || '#/dashboards')) return;
         if (!saved && draftGuard.current === guard) {
-          window.history.replaceState(window.history.state, '', guard.source);
+          // The browser has already moved. Return to the editor's actual
+          // entry so Back still reaches the previous page after recovery.
+          const navigation = window.navigation;
+          const source = navigation?.entries().find(item => item.key === guard.entry);
+          if (source && source.index !== navigation.currentEntry.index) {
+            window.history.go(source.index - navigation.currentEntry.index);
+          } else {
+            // Older browsers and replaced entries have no traversable key.
+            window.history.replaceState(window.history.state, '', guard.source);
+          }
           return;
         }
+      }
+      if (guard && path === guard.source.split('?')[0]) {
+        guard.source = next;
+        guard.entry = window.navigation?.currentEntry?.key;
       }
       setHash(next);
     };

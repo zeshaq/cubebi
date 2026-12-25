@@ -9,9 +9,10 @@ export async function chartFit(page) {
     await page.goto('#/dashboards');
     await page.eval(long => {
       const read = window.fetch;
+      window.restoreChartFetch = () => { window.fetch = read; delete window.restoreChartFetch; };
       window.fetch = async (url, init) => {
         const answer = await read(url, init);
-        if (!String(url).startsWith('/cubejs-api/v1/load')) return answer;
+        if (answer.status !== 200 || !String(url).startsWith('/cubejs-api/v1/load')) return answer;
         const body = await answer.json();
         for (const result of body.results) {
           for (const row of result.data) {
@@ -42,6 +43,7 @@ export async function chartFit(page) {
     await page.waitFor(text => document.querySelector('[data-tile="3"] table')?.textContent.includes(text),
       'the full category name in the table', { args: [label] });
   } finally {
+    await page.eval(() => { window.restoreChartFetch?.(); });
     await page.setWidth('narrow');
   }
 }

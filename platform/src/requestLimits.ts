@@ -2,6 +2,15 @@
 // This is a traffic budget only. No identity or permission is derived from the header.
 import type { RequestHandler } from 'express';
 import { isIP } from 'node:net';
+import ipaddr from 'ipaddr.js';
+
+// Count a network with IPv6 privacy addresses as a single client. Treat an
+// IPv4 address identically whether the socket represents it as IPv4 or IPv6.
+function clientKey(address: string): string {
+  if (isIP(address) !== 6) return address;
+  const ip = ipaddr.process(address.split('%')[0]!);
+  return ip instanceof ipaddr.IPv6 ? ip.parts.slice(0, 4).join(':') : ip.toString();
+}
 
 interface Budget {
   at: number;
@@ -44,7 +53,7 @@ export function requestLimits(now = () => performance.now()): RequestHandler {
     const ip = req.get('X-CubeBI-Client-IP');
     const address = ip && isIP(ip) ? ip : (req.socket.remoteAddress ?? 'unknown');
     const take = req.path === '/api/auth/login' || req.path === '/api/auth/callback' ? login : api;
-    const wait = take(address, now());
+    const wait = take(clientKey(address), now());
     if (!wait) return next();
     res
       .set('Cache-Control', 'no-store')

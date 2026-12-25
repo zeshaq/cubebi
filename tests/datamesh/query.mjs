@@ -25,14 +25,15 @@ export function validateQuery(q, names = [...measures, ...dimensions], max = lim
   if (!within(limit, max.rows) || !limit || !within(offset, max.offset) || !plain(timezone, 64) ||
       !/^[a-z][a-z0-9_+-]*(\/[a-z0-9_+-]+){0,2}$/i.test(timezone)) return false;
   const known = name => names.includes(name);
-  if (!selected.every(known) || !by.every(known)) return false;
+  if (!selected.every(name => known(name) && measures.includes(name)) ||
+      !by.every(name => known(name) && dimensions.includes(name))) return false;
   const pairs = record(order) ? Object.entries(order) : order;
   if (!Array.isArray(pairs) || pairs.length > max.members || !pairs.every(pair =>
     Array.isArray(pair) && pair.length === 2 && known(pair[0]) && ['asc', 'desc'].includes(pair[1]))) return false;
 
   const dateText = value => plain(value, max.text) && /^[a-z0-9 :.+-]+$/i.test(value);
   for (const t of time) {
-    if (!object(t, ['dimension', 'granularity', 'dateRange']) || !known(t.dimension)) return false;
+    if (!object(t, ['dimension', 'granularity', 'dateRange']) || t.dimension !== 'orders.day' || !known(t.dimension)) return false;
     if (t.granularity != null && !(plain(t.granularity, max.text) && /^[a-z_]\w{0,63}$/i.test(t.granularity))) return false;
     if ('dateRange' in t) {
       const range = Array.isArray(t.dateRange) ? t.dateRange : [t.dateRange];

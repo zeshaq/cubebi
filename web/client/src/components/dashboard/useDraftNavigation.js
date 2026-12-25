@@ -18,7 +18,7 @@ export default function useDraftNavigation(guard, editing, queue, errors, unsave
       if (!saved) setBlocked(true);
       return saved;
     };
-    guard.current = { source, check };
+    guard.current = { source, check, entry: window.navigation?.currentEntry?.key };
     return () => { guard.current = null; };
   }, [guard, editing, queue, errors]);
 
