@@ -122,6 +122,10 @@ jobs:
       - name: DataMesh sign-in and measures tests (offline, with the built platform)
         working-directory: .
         run: node --test 'tests/datamesh/*.test.mjs'
+      - name: Validate the pinned DataMesh release inputs and read-only checks
+        working-directory: .
+        run: node --test tests/operations/datamesh-release.test.mjs
+
       - name: Check the Compose limits
         working-directory: .
         run: node --test tests/operations/container-limits.test.mjs

@@ -25,6 +25,26 @@ docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U owner -d owner \
 cd platform
 export APP_DB_URL="postgres://bi_app@localhost/bi_app?host=$dir/socket"
 node dist/migrate-main.js
+# Check the release probe against a migrated database as the unprivileged application role.
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { databaseReady } from './dist/release-check.js';
+const pool = new pg.Pool({ connectionString: process.env.APP_DB_URL, max: 1 });
+try {
+  assert.equal(await databaseReady(pool), true);
+  // Within this disposable database only, verify the probe refuses missing audit protection.
+  await pool.query('ALTER TABLE public.audit_log DISABLE TRIGGER audit_log_append_only');
+  try {
+    assert.equal(await databaseReady(pool), false);
+  } finally {
+    await pool.query('ALTER TABLE public.audit_log ENABLE TRIGGER audit_log_append_only');
+  }
+  assert.equal(await databaseReady(pool), true);
+} finally {
+  await pool.end();
+}
+JS
 # Exercise the rolling-window calculations before the worker fixtures insert any data.
 node --input-type=module <../tests/operations/performance.mjs
 node --input-type=module <<'JS'
