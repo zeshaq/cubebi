@@ -5,6 +5,9 @@
 Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). Editors can publish shared drafts and restore
 earlier versions. Readers can switch fields and time grains. Explore supports ranking and period comparisons.
 
+The [dashboard hardening tasks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) track the
+production review findings separately from this completed feature milestone.
+
 **Depends on:** Phase 1 (reports, permissions). **Research:** [01 Charts and dashboards](/cloud-vs-core/findings/01-charts-dashboards),
 [02 Exploration](/cloud-vs-core/findings/02-explore-analyze).
 
@@ -168,3 +171,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
   dashboard drill-through and table formatting. Draft and publication history remain in 2.1.3.
 - 2026-12-24: Recorded shared drafts and publication history in [ADR 0075](/decisions/0075-dashboard-history),
   portable copies in [ADR 0056](/decisions/0056-content-files) and workbooks in [ADR 0059](/decisions/0059-workbooks).
+- 2026-12-25: Linked the eight dashboard review findings to epic 6.7. The original feature tasks remain complete.

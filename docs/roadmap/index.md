@@ -7,6 +7,8 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 The [AI check](/guide/ai-check) can suggest a sample question from visible model metadata. It is off by default. [Local agent tools](/guide/agent-tools) can query and convert Semantic SQL. [Private threads](/reference/http-api#chat-threads), [configuration validation](/guide/agent-config) and [usage recording](/guide/agent-safety) are in place. The [Chat page and dashboard panel](/guide/chat-history) stream responses with tool results. Users can share dashboard context, select workflows, rate answers and open query results in Explore or save them as reports. Administrators can set [spending limits and inspect usage](/guide/ai-usage). Chat supports certified examples, dashboard analysis and temporary filter previews. The [AI data guide](/guide/ai-and-your-data) explains sharing and the configurable row limit. Sample answers have been checked against Cube. An offline evaluation runner checks grading and budget stops. Live model grading and full outbound isolation remain open. See [known limitations](/guide/limitations).
 
+**Next dashboard work.** The [production review](phase-6-hardening-packaging#_6-7-dashboard-hardening) identified four release blockers (6.7.1–6.7.4) and four follow-ups (6.7.5–6.7.8). Prioritise editor permissions, accurate figures during filter changes, recovery of unsaved edits and printing the selected tab. [Track 5D](phase-5-ops-modeling-lakes#_5-10-cubebi-on-datamesh) records DataMesh 19c acceptance and the remaining CubeBI checks.
+
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
 [Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. The CLI creates private copies with browser approval. In-place updates, scheduled delivery and bundle signing remain open.
@@ -44,7 +46,7 @@ The Monitor menu gives Developers and Admins [query history](/guide/query-histor
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | In progress |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | In progress |
 | M5 | **Operable and extensible** | Query history and performance views, a pre-aggregation console, a reviewed model workflow, data-lake sources | [Phase 5](phase-5-ops-modeling-lakes) | 6–9 weeks | In progress |
-| M6 | **Version 1.0** | Hardened, backed up, upgradable, and installable from an offline bundle | [Phase 6](phase-6-hardening-packaging) | 3–5 weeks | Not started |
+| M6 | **Version 1.0** | Hardened, backed up, upgradable, and installable from an offline bundle | [Phase 6](phase-6-hardening-packaging) | 3–5 weeks | In progress |
 
 **Total remaining: roughly 29–43 engineer-weeks (7–10 months for one engineer).** These are planning estimates,
 not commitments. They assume the scope on the phase pages and no rework from open decisions. Re-estimate each
@@ -68,12 +70,11 @@ Everything deliberately left out of 1.0 is listed in the [post-1.0 backlog](back
 - **Phases 2 and 3 can run in parallel** after Phase 1. The Dashboard Agent (epic 3.9) needs Phase 2's dashboard
   state.
 - **Phase 4** needs reports and dashboards (Phases 1–2). Its scheduled agent tasks (epic 4.7) need Phase 3.
-- **Track 5D** (CubeBI on DataMesh, O20 and O21) needs Phase 1's epic 1.4 and DataMesh's side; it is independent of
-  Phases 2 to 4 and starts as soon as DataMesh is ready.
-- **Phase 5** is three independent tracks. 5A (ops console) only needs Phase 0's query log. 5B (model workflow)
-  and 5C (data lakes) need Phase 1.
-- **Phase 6** comes last, but its security tasks (dependency scanning, headers, container hardening) should be
-  pulled forward whenever a phase touches them.
+- **Phase 5** has four tracks. 5A (ops console) needs only Phase 0's query log. 5B (model workflow) and
+  5C (data lakes) need Phase 1. With epic 1.4 complete and DataMesh 19c accepted, 5D (CubeBI on DataMesh,
+  O20 and O21) can proceed independently of Phases 2 to 4.
+- **Phase 6** ends with the 1.0 release. Work on security and dashboard hardening starts earlier so the
+  production review in 5.10.6 can verify the fixes.
 
 ## Recommended sequence for one engineer
 
