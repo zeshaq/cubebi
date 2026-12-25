@@ -214,6 +214,7 @@ export default defineConfig({
           { text: 'Bill of materials', link: '/reference/versions' },
           { text: 'Configuration', link: '/reference/configuration' },
           { text: 'Test and tooling', link: '/reference/testing' },
+          { text: 'Agent commands', link: '/reference/agent-commands' },
           { text: 'HTTP API', link: '/reference/http-api' },
           { text: 'Dashboard format', link: '/reference/dashboard-format' },
           { text: 'Charts', link: '/reference/charts/' },

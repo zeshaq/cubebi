@@ -39,16 +39,19 @@ function Note({ widget, editing, save }) {
 }
 
 function Group({ widget, context }) {
-  const [tabId, setTabId] = useState(null);
+  const [editorTab, setEditorTab] = useState(null);
+  const tabId = context.editing ? editorTab : context.activeTabs?.get(widget.id);
+  const select = id => context.editing ? setEditorTab(id) : context.onTabChange(widget.id, id);
   const tab = widget.tabs?.find((entry) => entry.id === tabId) || widget.tabs?.[0];
   const widgets = tab?.widgets || widget.widgets;
   const stack = widget.type === 'stack';
   return (
     <section className={'canvas-group' + (stack ? ' canvas-stack' : '')}>
-      {tab && (
+      {tab && context.paper && <h3>{tab.title}</h3>}
+      {tab && !context.paper && (
         <div className="canvas-tabs" role="group" aria-label="Dashboard tabs">
           {widget.tabs.map((entry) => (
-            <Button key={entry.id} aria-pressed={tab.id === entry.id} onClick={() => setTabId(entry.id)}>
+            <Button key={entry.id} aria-pressed={tab.id === entry.id} onClick={() => select(entry.id)}>
               {entry.title}
             </Button>
           ))}

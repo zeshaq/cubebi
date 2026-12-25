@@ -40,13 +40,28 @@ const Groups = route(() => import('./pages/Groups.jsx'));
 const Reports = route(() => import('./pages/Reports.jsx'));
 const ReportView = route(() => import('./pages/ReportView.jsx'));
 
-function useHash() {
+function useHash(draftGuard) {
   const [hash, setHash] = useState(window.location.hash || '#/dashboards');
   useEffect(() => {
-    const f = () => setHash(window.location.hash || '#/dashboards');
+    let ticket = 0;
+    const f = async () => {
+      const turn = ++ticket;
+      const next = window.location.hash || '#/dashboards';
+      const path = next.split('?')[0];
+      const guard = draftGuard.current;
+      if (guard && path !== guard.source.split('?')[0] && path !== '#/sign-in' && path !== '#/signed-out') {
+        const saved = await guard.check();
+        if (turn !== ticket || next !== (window.location.hash || '#/dashboards')) return;
+        if (!saved && draftGuard.current === guard) {
+          window.history.replaceState(window.history.state, '', guard.source);
+          return;
+        }
+      }
+      setHash(next);
+    };
     window.addEventListener('hashchange', f);
     return () => window.removeEventListener('hashchange', f);
-  }, []);
+  }, [draftGuard]);
   return hash;
 }
 
@@ -180,7 +195,8 @@ function useUnsaved() {
 }
 
 export default function App() {
-  const hash = useHash();
+  const draftGuard = useRef(null);
+  const hash = useHash(draftGuard);
   const path = hash.split('?')[0];
   const [, section, id] = path.split('/');
   const navigate = (h) => { window.location.hash = h; };
@@ -193,7 +209,9 @@ export default function App() {
   const [unsaved, tellUnsaved] = useUnsaved();
   const { latest, held } = useSessionInStep(user, unsaved);
   const [status, setStatus] = useState(null);
-  const eligible = user && !held && !user.viewAs && !latest?.viewAs && can('content.read');
+  // The renderer may only read the printed object, current identity and tile data.
+  const paper = printRoute(hash);
+  const eligible = user && !paper && !held && !user.viewAs && !latest?.viewAs && can('content.read');
   const chat = eligible && status?.user === user && status.enabled ? status : null;
   useEffect(() => {
     if (!eligible) return;
@@ -271,7 +289,7 @@ export default function App() {
   else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'people') page = can('admin') ? <People key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'groups') page = can('admin') ? <Groups key={id || 'list'} id={id} /> : <NotForRole />;
-  else if (section === 'dashboards' && id) page = <Dashboard chat={chat} key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
+  else if (section === 'dashboards' && id) page = <Dashboard chat={chat} draftGuard={draftGuard} key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
   else page = <Dashboards navigate={navigate} />;
 
   const onSignedOut = (everywhere = false) => {
@@ -281,7 +299,6 @@ export default function App() {
   };
 
   const context = contextSentence(latest);
-  const paper = printRoute(hash);
   if (paper) {
     return (
       <main className="paper">

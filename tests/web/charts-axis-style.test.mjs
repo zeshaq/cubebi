@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+const { fitDrawing } = await import(new URL('../../web/client/src/components/charts/fitDrawing.js', import.meta.url).href);
 const { cartesian } = await import(new URL('../../web/client/src/components/charts/cartesian.js', import.meta.url).href);
 const { styleAxes } = await import(new URL('../../web/client/src/components/charts/axisStyle.js', import.meta.url).href);
 const pal = JSON.parse(readFileSync(new URL('fixtures/charts/palettes.json', import.meta.url), 'utf8')).light;
@@ -90,4 +91,16 @@ test('a reference outside the data expands an automatic range without hiding zer
   assert.equal(yAxis.max({ min: 1200, max: 3400 }), 4000);
   assert.equal(yAxis.min({ min: -100, max: 5000 }), undefined);
   assert.equal(yAxis.max({ min: -100, max: 5000 }), undefined);
+});
+
+test('short plots reduce vertical ticks without changing explicit bounds, titles or formats', () => {
+  const full = styled({ as: 'line' }, { category: { title: 'Month' }, value: { min: 10, max: 100, decimals: 2 } });
+  const compact = fitDrawing(full, 120);
+  assert.equal(compact.yAxis.splitNumber, 2);
+  assert.deepEqual(compact.yAxis, { ...full.yAxis, splitNumber: 2 });
+  assert.equal(compact.xAxis, full.xAxis);
+  assert.equal(fitDrawing(full, 300), full);
+  assert.equal(full.yAxis.splitNumber, undefined);
+  const bars = make({ horizontal: true });
+  assert.equal(fitDrawing(bars, 120), bars);
 });

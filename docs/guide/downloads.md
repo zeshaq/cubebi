@@ -2,13 +2,21 @@
 
 With downloads enabled, choose **PNG** for an image or **PDF** for A4 landscape pages.
 The buttons appear in the published dashboard header, on a data tile when you hover or focus it,
-and on a saved report. The file uses the light print layout. It runs the queries again and uses the
-dashboard filters in the address. Unsaved edits, temporary report selections and custom report
-SQL parameter values are outside this workflow. Return to the saved report to download it.
+and on a saved report. Files use the light print layout and run the queries again.
+Dashboard files use the filters in the address and the selected tab in each tab group.
+Use **Print view** to check the selection before downloading the whole dashboard.
+
+During a temporary chat preview, CubeBI hides **Print view**, **PNG** and **PDF**. Choose
+**Reset chat view** to return to the previous view. Unsaved edits, temporary report selections
+and custom report SQL parameter values are outside this workflow. Return to the saved report
+to download it.
 
 The first 100 rows per table appear in an image and the first 500 in a PDF. A note marks shortened tables.
-The renderer handles one request at a time. Retry after a busy response. If a chart fails, the layout
-is too large, you lose access, or someone edits the object during rendering, refresh before trying again.
+The renderer handles one request at a time. If it is busy or the request times out, wait until
+the buttons are available and choose the format again. A timed-out request cannot start a late download.
+If a chart fails, the layout is too large, you lose access, or someone edits the object during rendering,
+refresh before trying again.
+
 A file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
 
 ## Enable on one Linux Docker host

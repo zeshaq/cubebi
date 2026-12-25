@@ -24,6 +24,7 @@ import SwitcherForm from '../components/dashboard/SwitcherForm.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
 import { refreshOptions, scheduleRefresh } from '../components/dashboard/refresh.js';
 import usePresentation from '../components/dashboard/usePresentation.js';
+import useDraftNavigation, { useUnloadWarning } from '../components/dashboard/useDraftNavigation.js';
 import useDashboardView from '../components/dashboard/useDashboardView.js';
 import ViewChips from '../components/dashboard/ViewChips.jsx';
 import { walk } from '../components/dashboard/layoutChanges.js';
@@ -271,6 +272,7 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
     completeAnswer(query, resultSet) && completeAnswer(base, full.resultSet);
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
+  const busy = loading || rewritten.loading || Boolean(compare && full.loading);
   const toggles = !paper && type !== 'table' && (type !== 'kpi' || onDrill);
   const onMark = onDrill && !sql && !loading && resultSet
     ? (mark, whole) => onDrill({ query: whole ? base : loaded, mark, answered: (whole || resultSet).query().timeDimensions }) : undefined;
@@ -302,12 +304,12 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
       <DataTable options={options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} />
       {paired && <><strong>All</strong><DataTable options={options} resultSet={full.resultSet} query={full.query} /></>}
     </>;
-    else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={options} resultSet={resultSet} query={loaded} type={type} height={height} />;
+    else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={loading ? undefined : onPick} options={options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
     body = <Skeleton lines={3} />;
   }
   return (
-    <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id}>
+    <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id} aria-busy={busy || undefined}>
       <div className="tile-head">
         <a href={reportHref(item.report, writes)} className="tile-title" title={writes && !sql ? strings.openExplore : strings.openReport}>
           {title || item.report.name}
@@ -318,7 +320,7 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
       {/* The action row (pattern 4): shown on hover and on focus within the tile, always where there is no hover. It is
           hidden by opacity only, so it keeps its place and its controls stay in the Tab order. */}
       <div className="tile-row">
-        {!paper && !editing && allowed && dashboardId && resultSet &&
+        {!paper && !editing && allowed && dashboardId && resultSet && !stopped && !loading &&
           <DownloadButtons kind="dashboard" id={dashboardId} tile={item.id} />}
         {fresh && (
           <span className="tile-fresh muted small">
@@ -331,7 +333,8 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
           </Button>
         )}
       </div>
-      {loading && <div className="loading-bar" aria-label={strings.loading} />}
+      {busy && <div className="loading-bar" aria-hidden="true" />}
+      {busy && resultSet && <span className="visually-hidden" role="status">{strings.loading}</span>}
       {slow && (
         <div className="tile-slow" role="status">
           <span>{strings.slow}</span>
@@ -340,7 +343,7 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
       )}
       {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
       {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
-      {resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
+      {!stopped && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
       <FilterReach warnings={[...mapping.warnings, ...switched.warnings]} />
       {body}
     </section>
@@ -354,9 +357,13 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
 function MetaInput({ value, onLeave, ...rest }) {
   const [draft, setDraft] = useState(null);
   const focusValue = useRef('');
+  const dirty = draft !== null && draft !== focusValue.current;
+  useUnloadWarning(dirty);
   return (
     <input
       {...rest}
+      data-draft-field=""
+      data-draft-dirty={dirty ? '' : undefined}
       value={draft ?? value}
       onFocus={() => {
         focusValue.current = value;
@@ -374,7 +381,22 @@ function MetaInput({ value, onLeave, ...rest }) {
 
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
-export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = false }) {
+// A confirmed refusal discards the whole editor, including its draft, panels,
+// queued intents and rejected edits. A later read always starts in view mode.
+export default function Dashboard(props) {
+  const [refused, setRefused] = useState(null);
+  if (!refused) return <DashboardPage {...props} onRefused={setRefused} />;
+  return (
+    <div className="page">
+      {isContentRefusal(refused.message) ? <ContentRefused title="dashboard" />
+        : isRoleRefusal(refused.message) ? <NoAccess />
+          : <ErrorState what={strings.loadFailed} message={refused.message} />}
+      {refused.status !== 401 && <Button onClick={() => setRefused(null)}>Open dashboard again</Button>}
+    </div>
+  );
+}
+
+function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGuard, onRefused }) {
   const [chatOpen, setChatOpen] = useState(false);
   const [highlight, setHighlight] = useState(false);
   const [drill, setDrill] = useState(null);
@@ -419,7 +441,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   const [toast, setToast] = useState({ id: 0, message: '' });
   const [del, setDel] = useState(closedDelete);
   const [shareOpen, setShareOpen] = useState(false);
-  const [accessLost, setAccessLost] = useState(false);
+  const [access] = useState(() => new AbortController());
   const queue = useRef(Promise.resolve());
   const [queued, setQueued] = useState(0); // the tasks of the queue that have not ended
   const addRef = useRef(null);
@@ -430,6 +452,18 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   const delWaitingNow = useRef(false);
   const focusAfter = useRef(null); // { button, places }: where focus goes when that button goes with its error (holdFocus)
 
+  // A draft read can confirm a missing dashboard. Other requests can also
+  // return 404 for a missing tile or version, or 403 for an invalid CSRF token.
+  const refused = (e, reading = false) => {
+    if (access.signal.aborted) return true;
+    if (!(e.status === 401 || isContentRefusal(e.message) || isRoleRefusal(e.message)
+      || (reading && [403, 404].includes(e.status)) || (e.status === 404 && e.message === 'Not found'))) return false;
+    access.abort();
+    delAbort.current?.abort();
+    historyRead.current++;
+    if (alive.current) onRefused(e);
+    return true;
+  };
   const show = (next) => {
     current.current = next;
     setD(next);
@@ -444,13 +478,12 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   // clears (clearReloads), whichever change's read it was.
   const readAgain = async (options) => {
     try {
-      const next = await api.get(editing ? path + '/draft' : path, options);
-      setAccessLost(false);
+      const next = await api.get(editing ? path + '/draft' : path, options || { signal: access.signal });
       show(next);
       updateErrors(clearReloads);
       return next;
     } catch (e) {
-      if (isContentRefusal(e.message)) setAccessLost(true);
+      if (!options?.signal?.aborted) refused(e, true);
       throw e;
     }
   };
@@ -471,6 +504,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   // For the app around the page: a change in the queue, or one that failed and was not settled, is not loaded away (a change
   // that was saved and only not read again is). Left with changes still in the queue, it says so until they have ended.
   const unsaved = transition || queued > 0 || Object.values(errors).some((e) => !e.reloadOnly);
+  const blocked = useDraftNavigation(draftGuard, isEditing, queue, errorsNow, unsaved);
   useEffect(() => { tellUnsaved(queue, unsaved); }, [unsaved, tellUnsaved]);
   useEffect(() => () => {
     const settle = () => {
@@ -528,7 +562,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   useEffect(() => {
     if (!chat || isEditing || presenting || shareOpen || history || drill) setChatOpen(false);
   }, [chat, isEditing, presenting, shareOpen, history, drill]);
-  const pause = paper || transition || isEditing || unsaved || shareOpen || accessLost;
+  const pause = paper || transition || isEditing || unsaved || shareOpen;
   useEffect(() => {
     if (pause || !refresh) return;
     return scheduleRefresh(refresh, async (signal) => {
@@ -542,30 +576,15 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         setRefreshFailed(false);
       } catch (e) {
         if (signal.aborted) return;
-        if ([401, 403, 404].includes(e.status) || isContentRefusal(e.message) || isRoleRefusal(e.message)) {
-          current.current = null;
-          setD(null);
-          setLoadError(e.message);
-        } else {
-          setRefreshFailed(true);
-        }
+        if (!refused(e, true)) setRefreshFailed(true);
       }
     });
   }, [path, refresh, pause]);
 
-  if (isContentRefusal(loadError) && !d) {
-    return (
-      <div className="page">
-        <ContentRefused title="dashboard" />
-      </div>
-    );
-  }
   if (loadError && !d) {
     return (
       <div className="page">
-        {isRoleRefusal(loadError)
-          ? <NoAccess />
-          : <ErrorState what={strings.loadFailed} message={loadError} onRetry={() => { setLoadError(null); load(); }} />}
+        <ErrorState what={strings.loadFailed} message={loadError} onRetry={() => { setLoadError(null); load(); }} />
       </div>
     );
   }
@@ -574,14 +593,16 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   // ---- The save queue ------------------------------------------------------------------------------------------------
   const enqueue = (task) => {
     setQueued((n) => n + 1);
-    const next = queue.current.then(task).catch(() => {}).finally(() => setQueued((n) => n - 1));
+    const next = queue.current.then(() => {
+      if (!access.signal.aborted) return task();
+    }).catch(() => {}).finally(() => setQueued((n) => n - 1));
     queue.current = next;
     return next;
   };
   const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
   const send = (request) => {
-    if (request.method === 'PUT') return api.put(request.path, request.body);
-    if (request.method === 'POST') return api.post(request.path, request.body);
+    if (request.method === 'PUT') return api.put(request.path, request.body, { signal: access.signal });
+    if (request.method === 'POST') return api.post(request.path, request.body, { signal: access.signal });
     if (request.method === 'DELETE') return api.del(request.path);
     throw new TypeError(`Unknown method ${request.method}`);
   };
@@ -665,6 +686,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         try {
           answer = await send(draftRequest(Number(id), before.revision, request));
         } catch (e) {
+          // Adding a report can be refused on the report itself. Ask for the
+          // draft in that case before deciding whether the editor lost access.
+          if (change.kind !== 'add' && refused(e)) return;
           if (e.status === 409) generation.current++;
           // Read the dashboard again before "Try again" is offered, so the page shows the saved state.
           let again = null;
@@ -846,7 +870,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile dashboardId={d.published_version === 0 ? null : id} paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
+      ? <Tile dashboardId={address.temporary || d.published_version === 0 ? null : id} paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
           ? source => setDrill({ ...source, tile: widget?.id }) : undefined} cycle={cycle} view={view} widget={widget}
           onPick={!paper && !isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
@@ -859,10 +883,10 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
     setShareOpen(false);
     setHistory({ versions: null });
     try {
-      const versions = await api.get(path + '/versions');
+      const versions = await api.get(path + '/versions', { signal: access.signal });
       if (ticket === historyRead.current) setHistory({ versions });
     } catch (e) {
-      if (ticket === historyRead.current) setHistory({ versions: null, error: e.message });
+      if (!refused(e, true) && ticket === historyRead.current) setHistory({ versions: null, error: e.message });
     }
   };
 
@@ -888,7 +912,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
           return;
         }
         const next = switching
-          ? await api.get(action === 'edit' ? path + '/draft' : path)
+          ? await api.get(action === 'edit' ? path + '/draft' : path, { signal: access.signal })
           : await send(action === 'publish' ? publishRequest(Number(id), revision) : restoreRequest(Number(id), revision, number));
         if (!alive.current) return;
         closeHistory();
@@ -896,12 +920,12 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         setAddingFilter(false);
         setAddingSwitch('');
         setShareOpen(false);
-        setAccessLost(false);
         show(next);
         if (switching) setEditing(action === 'edit');
         else say(action === 'publish' ? 'Published version ' + next.published_version + '.'
           : number === next.published_version ? 'Draft reset to the published version.' : 'Version ' + number + ' restored to draft.');
       } catch (e) {
+        if (refused(e, action === 'edit' || action === 'view')) return;
         if (e.status === 409) {
           closeHistory();
           try { await readAgain(); setDraftError('Another editor changed the draft. Review the latest revision before continuing.'); }
@@ -937,7 +961,10 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
           retrying={Boolean(error.retrying)}
           onRetry={() => retryError(key)}
           onDismiss={() => dismissError([key])}
+          dismissLabel={error.reloadOnly ? undefined : 'Discard edit'}
         />
+        {!error.reloadOnly && error.change.kind === 'meta' &&
+          <p className="small">Your unsaved value <strong>{error.change.value || '(empty)'}</strong></p>}
       </div>
     );
   };
@@ -970,7 +997,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
     );
   };
 
-  const canChat = chat && !accessLost && !address.loading && !paper && !presenting && !isEditing && !panelOpen && !shareOpen && !history && !drill;
+  const canChat = chat && !address.loading && !paper && !presenting && !isEditing && !panelOpen && !shareOpen && !history && !drill;
   const showChat = Boolean(canChat && chatOpen);
   return (
     <div aria-busy={transition} inert={transition} className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || history || drill || showChat ? ' with-panel' : ''}`}>
@@ -987,9 +1014,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         )}
         controls={paper ? <span>{shownRange || strings.asSaved}</span> : (
           <>
-            {!isEditing && !presenting && d.published_version !== 0 && <DownloadButtons kind="dashboard" id={id} />}
+            {!isEditing && !presenting && !address.temporary && d.published_version !== 0 && <DownloadButtons kind="dashboard" id={id} />}
             {canChat && <Button aria-expanded={showChat} onClick={() => setChatOpen(!chatOpen)}>Ask AI</Button>}
-            {!isEditing && !presenting && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
+            {!isEditing && !presenting && !address.temporary && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
             {!isEditing && !presenting && d.published_version !== 0 && <ExportContent id={id} />}
             <Field label={strings.dateRange} inline>
               <select value={shownRange || ''} onChange={(e) => chooseRange(e.target.value)}>
@@ -1031,7 +1058,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
       )}
       {!isEditing && layout?.timeZone && <p className="muted small">{strings.timeZone} · {layout.timeZone}</p>}
       {refresh && !pause && refreshFailed && <p role="status">{strings.refreshFailed}</p>}
-      {accessLost && <ContentRefused title="dashboard" />}
+      {blocked && <p role="alert" className="draft-notice">
+        Still editing. Retry or discard the unsaved changes before leaving.
+      </p>}
       {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
       {isEditing && (
         <div className="toolbar">
@@ -1093,11 +1122,11 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
           </>}
         </div>
       )}
-      {isEditing && <DraftBar key={"draft-" + d.revision} dashboard={d} busy={unsaved || accessLost}
+      {isEditing && <DraftBar key={"draft-" + d.revision} dashboard={d} busy={unsaved}
         onPublish={() => changeVersion('publish')} onDiscard={() => changeVersion('restore', d.published_version)}
         onHistory={openHistory} />}
       {isEditing && history && <HistoryPanel key={"history-" + d.revision} versions={history.versions} current={d.published_version}
-        error={history.error} retry={openHistory} busy={unsaved || accessLost} onClose={closeHistory}
+        error={history.error} retry={openHistory} busy={unsaved} onClose={closeHistory}
         onRestore={number => changeVersion('restore', number)} />}
       {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => show({ ...current.current, slug })} />}
       {isEditing && addingSwitch && <SwitcherForm key={addingSwitch} type={addingSwitch} cubes={view.cubes}
@@ -1126,7 +1155,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
       {!isEditing && !paper && !presenting && !address.loading && (
         <div className="row view-tools">
           {address.temporary ? <>
-            <span role="status">Temporary chat view · Changes stay in this tab until reset or reload.</span>
+            <span role="status">Temporary chat view · Changes stay in this tab until reset or reload. Reset to print or download the original view.</span>
             <Button onClick={address.resetPreview}>Reset chat view</Button>
           </> : <PresetsMenu key={id} id={id} view={address.encoded} apply={address.applyPreset} canWrite={roleWrites}
             canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />}
@@ -1148,6 +1177,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, chat, paper = fal
         <DashboardCanvas
           layout={layout}
           items={d.items}
+          paper={paper}
+          activeTabs={isEditing ? undefined : view.activeTabs}
+          onTabChange={(group, tab) => change({ activeTabs: new Map(view.activeTabs).set(group, tab) })}
           editing={isEditing}
           save={save}
           onSettings={openWidget}

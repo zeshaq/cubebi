@@ -24,9 +24,18 @@ export function isHostAllowed(header: string | undefined, allowed: ReadonlySet<s
   return allowed.has(hostName(header));
 }
 
-export function hostGuard(allowed: ReadonlySet<string>): RequestHandler {
+export function hostGuard(allowed: ReadonlySet<string>, publicUrl: string, port: number): RequestHandler {
+  const front = new URL(publicUrl);
   return (req, res, next) => {
-    if (!isHostAllowed(req.headers.host, allowed)) {
+    const host = req.headers.host;
+    // The HTTPS front has exactly one public authority. Keep local image health checks and
+    // the renderer's ticket-checked loopback requests working without allowing aliases at the front.
+    const local =
+      host === `127.0.0.1:${port}` &&
+      (req.socket.remoteAddress === '127.0.0.1' || req.socket.remoteAddress === '::ffff:127.0.0.1') &&
+      ((req.method === 'GET' && req.path === '/api/health') || req.get('X-Cubebi-Render') !== undefined);
+    const internal = host === `platform:${port}` && req.method === 'POST' && req.path === '/internal/query-log';
+    if (front.protocol === 'https:' ? host !== front.host && !local && !internal : !isHostAllowed(host, allowed)) {
       res.status(403).json({ error: 'Host not allowed' });
       return;
     }

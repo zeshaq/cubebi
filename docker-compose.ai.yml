@@ -39,6 +39,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
+    cpus: 1
     pids_limit: 64
   # Only this keyless relay has a route off the internal networks.
   egress:
@@ -52,6 +53,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 128m
+    cpus: 1
     pids_limit: 32
     networks: [agent-link, uplink]
 networks:

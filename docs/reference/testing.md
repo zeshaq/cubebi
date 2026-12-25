@@ -3,7 +3,9 @@
 Use this page to choose a test slot, configure an isolated copy and look up script options, checks and exit codes.
 Document new tests, guards and script settings here in the same pull request. Settings for the running stack belong in the [configuration reference](/reference/configuration).
 
-The [source builder pool](/guide/workflow#source-builders-and-test-workers) has 20 worktrees for code changes. Only the numbered test worktrees use the slot resources below.
+The [source builder pool](/guide/workflow#source-builders-and-test-workers) has 32 worktrees for code changes.
+Only the numbered test worktrees use the slot resources below. See [Agent commands](/reference/agent-commands)
+for examples of running tests on a copy.
 
 ## Slots
 

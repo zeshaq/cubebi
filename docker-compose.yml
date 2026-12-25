@@ -172,6 +172,12 @@ services:
       provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-platform:local
     container_name: cubebi-platform
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1024m
+    cpus: 2
+    pids_limit: 128
     restart: unless-stopped
     logging: *logging
     depends_on:
@@ -339,6 +345,12 @@ services:
       provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-proxy:local
     container_name: cubebi-proxy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 2
+    pids_limit: 128
     restart: unless-stopped
     logging: *logging
     depends_on:
@@ -354,8 +366,8 @@ services:
       # Host is redirected there (307, not cached), /auth answers only there, and the health check sends its Host.
       CUBEBI_PUBLIC_URL: *app-public-url
     tmpfs:
-      - /data:uid=65534,gid=65534,mode=0700
-      - /config:uid=65534,gid=65534,mode=0700
+      - /data:uid=65534,gid=65534,mode=0700,size=16m
+      - /config:uid=65534,gid=65534,mode=0700,size=16m
     ports:
       - "127.0.0.1:18450:8080"
       - "127.0.0.1:18456:8081"

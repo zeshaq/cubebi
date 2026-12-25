@@ -672,6 +672,6 @@ export default async function viewAs(t) {
       await page.waitFor(() => !document.querySelector('.app').dataset.overlay, 'the navigation to close');
     }
     await stopIn(t, page);
-    await tabOrder(t, page, USER, ['New report', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), 'Delete'])]);
+    await tabOrder(t, page, USER, ['Preview schedule', 'New report', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), 'View report', 'Duplicate', 'Delete'])]);
   });
 }

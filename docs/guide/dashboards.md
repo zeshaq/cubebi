@@ -8,7 +8,9 @@ published version. The file format is described in
 ## Create a dashboard
 
 1. Open **Dashboards**, type a name in **New dashboard name**, choose
-   **Only me** or **Everyone can view**, and choose **Create**.
+   **Only me** or **Everyone can view**, and choose **Create**. The button
+   stays disabled while CubeBI creates the dashboard. If creation fails,
+   check the error before you try again.
 2. The new dashboard opens as an unpublished draft. Only editors can open it
    until you publish it. You need the `content.write` permission. Viewers
    cannot create dashboards.
@@ -46,8 +48,12 @@ viewer while keeping the draft. The draft bar shows the state — for example
 
 In Edit mode, choose **Publish**, then **Confirm publish** to make the draft
 visible to everyone with access. Resolve or dismiss failed changes first.
-If another editor saved first, CubeBI refuses your stale change and reloads
-the draft. Review before retrying.
+
+If you follow a link while a change is saving, CubeBI waits for the result.
+If another editor saved first, the editor stays open. For a name or description
+conflict, compare the latest saved value in the field with your text beside
+the error. Choose **Try again** to apply your text to the newer draft or
+**Discard edit** to keep the saved value. Then follow the link again.
 
 - **Discard changes** → **Confirm discard** returns the draft to the current
   publication. It appears only once a version exists.
@@ -63,21 +69,30 @@ or full level. A person's role still limits what they can do. Sharing a
 dashboard leaves report permissions unchanged. Each reader needs access to
 the underlying reports and sees only the rows their data policies allow.
 People with view access can open the dashboard after the first publication.
+If your access changes while you edit, choose **Open dashboard again** to
+check what you can still open.
 
 ## View
 
 Viewers use the **Date range** control for this view only. A changed range
 shows **Changed for this view**, and **Reset to saved** restores the saved
-one. **Present** fills the screen (**Exit presentation** or Escape returns),
-**Print view** prepares A4 landscape output, and a tile's **Show table** /
-**Show chart** toggles its display. Clicking a tile title opens the report.
+one. **Present** fills the screen. Choose **Exit presentation** or press
+Escape to return. Use **Show table** or **Show chart** to change a tile’s
+display. Clicking a tile title opens the report.
+
+Select a tab in each group before choosing **Print view**. The A4 landscape
+preview and [PNG and PDF downloads](/guide/downloads) use those selections.
+During a temporary chat preview, choose **Reset chat view** to restore the
+previous view and its output controls.
 
 ### Filters, switchers and cross-filtering
 
 Filter controls change the dashboard for this view. **Apply** updates the
 tiles. **Clear** removes a condition, **Reset** restores that control's
 default, and **Reset filters** restores all controls. Active choices appear
-as removable chips above the canvas.
+as removable chips above the canvas. When a query changes, the affected
+tiles show a loading state until the matching results arrive. You can then
+select points and open the updated table.
 
 A **Time grain** switcher regroups already-grouped time dimensions (for
 example month to week) without changing the range. A **Field switcher**
@@ -95,11 +110,12 @@ away, and appear in the address.
 ### Links and saved views
 
 The address records view choices after the hash, including `range`,
-`f.<control-id>`, `x.<tile-id>`, `g.<id>` and `s.<id>`. Copy the address to
-share that exact view. Back and Forward revisit earlier choices. Values in
-the link are visible to anyone who receives it and may sit in browser
-history, so only share links with people who may see the selected values —
-opening one still requires access to the dashboard and its data.
+`f.<control-id>`, `x.<tile-id>`, `g.<id>`, `s.<id>` and `t.<group-id>` for
+a selected tab. Copy the address to share that exact view. Back and
+Forward revisit earlier choices. Values in the link are visible to anyone
+who receives it and may stay in browser history. Share links only with
+people who may see the selected values. Opening one still requires access
+to the dashboard and its data.
 
 Open **Saved views** to apply a named view or **Copy link** for the current
 one. People with `content.write` can save private views. Dashboard editors

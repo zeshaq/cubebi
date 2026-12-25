@@ -32,7 +32,7 @@ export interface Config {
   linkHosts: string[];
   timeZones: string[];
   /**
-   * CUBEBI_PUBLIC_URL is the app's loopback address and the only origin the CSRF check accepts.
+   * CUBEBI_PUBLIC_URL is the app's canonical address and the only origin the CSRF check accepts.
    */
   publicUrl: string;
   /** The 32 bytes of CUBEBI_SESSION_KEY, the key every sealing key is derived from (src/seal.ts). */
@@ -249,7 +249,7 @@ export function loadConfig(env: Env): Config {
   if (!parsedCube || !['http:', 'https:'].includes(parsedCube.protocol) || parsedCube.hostname === '') {
     throw new ConfigError('CUBE_URL is malformed: expected an http:// or https:// URL such as http://cube:4000');
   }
-  const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'));
+  const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'), env.CUBEBI_PROXY_TLS);
   const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
   const keycloakPublicUrl = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
   const keycloakUrl = checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
@@ -268,6 +268,7 @@ export function loadConfig(env: Env): Config {
     { keycloakPublicUrl, keycloakUrl, publicUrl },
     platformClientSecret,
   );
+  if (publicUrl.startsWith('https:')) checkHttpsProvider(provider);
   const cookiePrefix = checkCookiePrefix(optional(env, 'CUBEBI_COOKIE_PREFIX') ?? DEFAULT_COOKIE_PREFIX);
   // CubeBI's own Keycloak sits behind cubebi-proxy, which removes the app's cookies on the way to it by their names
   // (every cookie whose name starts with cubebi_, proxy/Caddyfile). Another prefix there would hand the app's cookies to
@@ -292,8 +293,8 @@ export function loadConfig(env: Env): Config {
     cubeApiSecret,
     appDbUrl,
     internalToken: env.CUBEBI_INTERNAL_TOKEN ?? '',
-    extraAllowedHosts: parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? ''),
-    linkHosts: parseLinkHosts(env),
+    extraAllowedHosts: frontHosts(env, publicUrl),
+    linkHosts: parseLinkHosts(env, publicUrl),
     timeZones: configuredTimeZones(env.CUBEBI_TIME_ZONES),
     publicUrl,
     sessionKey,
@@ -351,13 +352,10 @@ export function checkClientSecret(value: string, name = 'KEYCLOAK_PLATFORM_CLIEN
   return value;
 }
 
-/**
- * CUBEBI_PUBLIC_URL: exactly the shape proxy/entrypoint.sh accepts, http://127.0.0.1:<port> with a port from 1 to
- * 65535, no leading zero, not 80 (a browser leaves :80 out of Host and Origin, so nothing would ever match), no path,
- * no trailing slash, no query. https:// waits for task 6.1.5, which changes the proxy and the platform together. The
- * value is not a secret, but the message still does not repeat it.
- */
-export function checkPublicUrl(value: string): string {
+// Match the proxy entry point. Never accept an origin that a browser would normalise to another Host.
+export function checkPublicUrl(value: string, tls = '0'): string {
+  if (tls === '1') return checkHttpsOrigin(value);
+  if (tls !== '0') throw new ConfigError('CUBEBI_PROXY_TLS must be 0 or 1');
   const m = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(value);
   const port = m ? Number(m[1]) : NaN;
   if (!m || port > 65535 || port === 80) {
@@ -651,10 +649,10 @@ export function loadProvider(
 }
 
 // Public destinations for model links. An empty configuration permits no external sites.
-function parseLinkHosts(env: Env): string[] {
+function parseLinkHosts(env: Env, publicUrl: string): string[] {
   const raw = env.CUBEBI_LINK_HOSTS?.trim();
   if (!raw) return [];
-  const own = parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? '');
+  const own = frontHosts(env, publicUrl);
   const hosts = raw.split(',').map((h) => h.trim().toLowerCase());
   if (hosts.length > 50) throw new ConfigError('CUBEBI_LINK_HOSTS accepts up to 50 hosts');
   for (const [i, host] of hosts.entries()) {
@@ -697,4 +695,44 @@ export function parseRetention(value: string | undefined) {
   if (!/^[1-9][0-9]{0,3}$/.test(value) || Number(value) > 3650)
     throw new ConfigError('CUBEBI_AI_CHAT_RETENTION_DAYS must be empty or 1 to 3650');
   return Number(value);
+}
+
+// Keep the development allow-list unchanged. The TLS front accepts one authority, derived from its origin.
+function frontHosts(env: Env, publicUrl: string): string[] {
+  if (!publicUrl.startsWith('https:')) return parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? '');
+  const { hostname } = new URL(publicUrl);
+  if (env.CUBEBI_ALLOWED_HOSTS && env.CUBEBI_ALLOWED_HOSTS !== hostname) {
+    throw new ConfigError('CUBEBI_ALLOWED_HOSTS must be empty or match the HTTPS host exactly');
+  }
+  return [hostname];
+}
+
+function checkHttpsOrigin(value: string): string {
+  const url = parseUrl(value);
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.origin !== value ||
+    url.hostname.length > 253 ||
+    !url.hostname.includes('.') ||
+    /\.(?:localhost|[0-9]+)$/.test(url.hostname) ||
+    url.hostname.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+    url.port === '0'
+  ) {
+    throw new ConfigError('CUBEBI_PUBLIC_URL must be a canonical HTTPS origin with a lower-case DNS name');
+  }
+  return value;
+}
+
+function checkHttpsProvider(provider: ProviderSettings): void {
+  const urls = [
+    provider.issuer,
+    provider.authorizationUrl,
+    provider.tokenUrl,
+    provider.jwksUrl,
+    provider.revocationUrl,
+  ];
+  if (!provider.external || urls.some((url) => new URL(url).protocol !== 'https:')) {
+    throw new ConfigError('CUBEBI_PROXY_TLS requires an external provider with five HTTPS CUBEBI_OIDC addresses');
+  }
 }

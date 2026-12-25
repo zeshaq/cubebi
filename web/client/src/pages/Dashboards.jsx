@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
 import { createBody } from '../components/sharing/contentAccess.js';
 import { creationChoice } from '../components/sharing/sharing.js';
@@ -14,6 +14,8 @@ import Skeleton from '../ui/Skeleton.jsx';
 // Without content.write (a Viewer) there is no form to create a dashboard (plan 1.5 package 1).
 export default function Dashboards({ navigate }) {
   const [list, setList] = useState(null);
+  const creating = useRef(false);
+  const [pending, setPending] = useState(false);
   const [name, setName] = useState('');
   const [accessChoice, setAccessChoice] = useState('private');
   const [error, setError] = useState(null);
@@ -24,12 +26,18 @@ export default function Dashboards({ navigate }) {
   };
   useEffect(load, []);
   const submit = async () => {
-    if (!name.trim()) return;
+    // A second submit can arrive before React disables the form. Keep the
+    // lock through navigation after success, but let the user retry a failure.
+    if (creating.current || !name.trim()) return;
+    creating.current = true;
+    setPending(true);
     setError(null);
     try {
       const d = await api.post('/api/dashboards', createBody({ name: name.trim(), draft: true }, creationChoice(currentMe(), accessChoice)));
       navigate(`#/dashboards/${d.id}`);
     } catch (err) {
+      creating.current = false;
+      setPending(false);
       setError(err.message);
     }
   };
@@ -42,10 +50,10 @@ export default function Dashboards({ navigate }) {
       <PageHeader
         title="Dashboards"
         primary={can('content.write') && (
-          <form className="row" onSubmit={create}>
-            <input placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
-            <CreateAccess me={currentMe()} value={accessChoice} onChange={setAccessChoice} />
-            <Button variant="primary" type="submit">Create</Button>
+          <form className="row" onSubmit={create} aria-busy={pending}>
+            <input disabled={pending} placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
+            <CreateAccess disabled={pending} me={currentMe()} value={accessChoice} onChange={setAccessChoice} />
+            <Button variant="primary" type="submit" disabled={pending}>{pending ? 'Creating…' : 'Create'}</Button>
           </form>
         )}
       />

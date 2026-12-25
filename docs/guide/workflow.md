@@ -2,6 +2,8 @@
 
 The rules that keep this project rebuildable and understandable later. They apply to people and to AI coding
 agents alike. See `AGENTS.md` for the active Codex workflow and `CLAUDE.md` for the Claude Code workflow.
+The [command reference](/reference/agent-commands) is part of `CLAUDE.md` for CI, review and parallel work.
+The exception for changes to check counts follows those counts to the reference page.
 
 ## Lightweight Codex development (active)
 

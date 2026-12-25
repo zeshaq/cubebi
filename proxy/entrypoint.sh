@@ -10,6 +10,56 @@
 # anything else could change its meaning (a wildcard, a brace, a space). A port is not part of an entry.
 set -eu
 set -f
+# port_ok <port>: digits only, no leading zero, 1 to 65535.
+port_ok() {
+  case "$1" in "" | *[!0-9]* | 0*) return 1 ;; esac
+  [ "${#1}" -le 5 ] && [ "$1" -le 65535 ]
+}
+# An external identity provider uses a separate listener and an exact DNS authority.
+# No part of an unchecked URL is inserted into Caddy configuration or diagnostics.
+bad_tls() {
+  echo "cubebi-proxy: $1 is invalid for the HTTPS front" >&2
+  exit 1
+}
+start_tls() {
+  public_url="${CUBEBI_PUBLIC_URL:-}"
+  case "$public_url" in
+    https://*) authority="${public_url#https://}" ;;
+    *) bad_tls CUBEBI_PUBLIC_URL ;;
+  esac
+  name="${authority%%:*}"
+  if [ "$name" != "$authority" ]; then
+    port="${authority#*:}"
+    port_ok "$port" && [ "$port" != 443 ] || bad_tls CUBEBI_PUBLIC_URL
+  fi
+  case "$name" in
+    "" | *[!a-z0-9.-]* | .* | *. | *..* | *.localhost) bad_tls CUBEBI_PUBLIC_URL ;;
+    *.*) ;;
+    *) bad_tls CUBEBI_PUBLIC_URL ;;
+  esac
+  [ "${#name}" -le 253 ] || bad_tls CUBEBI_PUBLIC_URL
+  case "${name##*.}" in *[!0-9]*) ;; *) bad_tls CUBEBI_PUBLIC_URL ;; esac
+  # Reject a browser's alternative hexadecimal IPv4 spelling too.
+  case "${name##*.}" in 0x*) last="${name##*.}"; case "${last#0x}" in *[!0-9a-f]*) ;; *) bad_tls CUBEBI_PUBLIC_URL ;; esac ;; esac
+  IFS=.
+  for label in $name; do
+    case "$label" in -* | *-) bad_tls CUBEBI_PUBLIC_URL ;; esac
+    [ "${#label}" -le 63 ] || bad_tls CUBEBI_PUBLIC_URL
+  done
+  unset IFS
+  [ "${CUBEBI_ALLOWED_HOSTS:-$name}" = "$name" ] || bad_tls CUBEBI_ALLOWED_HOSTS
+  for file in /run/tls/cert.pem /run/tls/key.pem; do
+    [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || bad_tls "$file"
+  done
+  export CUBEBI_PUBLIC_HOSTPORT="$authority"
+  exec caddy run --config /etc/caddy/Caddyfile.https --adapter caddyfile
+}
+case "${CUBEBI_PROXY_TLS-0}" in
+  0) ;;
+  1) start_tls ;;
+  *) bad_tls CUBEBI_PROXY_TLS ;;
+esac
+
 hosts=""
 old_ifs=$IFS
 IFS=','
@@ -31,11 +81,6 @@ export CUBEBI_PROXY_HOSTS
 # KEYCLOAK_ADMIN_URL is the admin console's public base URL (docker-compose.yml; ADR 0022), for example
 # http://127.0.0.1:18456/auth. The admin listener answers only to the Host 127.0.0.1:<that port>. The value is placed
 # into the Caddyfile as text, so anything but this exact shape stops the proxy.
-# port_ok <port>: digits only, no leading zero, 1 to 65535.
-port_ok() {
-  case "$1" in "" | *[!0-9]* | 0*) return 1 ;; esac
-  [ "${#1}" -le 5 ] && [ "$1" -le 65535 ]
-}
 admin_url="${KEYCLOAK_ADMIN_URL:-}"
 case "$admin_url" in
   http://127.0.0.1:*/auth)

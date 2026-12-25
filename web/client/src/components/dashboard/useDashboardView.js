@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { currentMe, loadMeta } from '../../api.js';
+import { mayRun } from '../reportQuery.js';
+import { can, currentMe, loadMeta } from '../../api.js';
 import { defaults, formatView, parseView, viewModel } from './viewState.js';
 
 function address(path) {
@@ -23,7 +24,9 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   const [error, setError] = useState(null);
   const country = currentMe()?.country;
   const model = useMemo(() => viewModel(dashboard, meta, country), [dashboard, meta, country]);
-  const needsMeta = Boolean(dashboard);
+  // A dashboard made entirely of refused reports needs no Cube requests.
+  const needsMeta = Boolean(dashboard) && (editing || !dashboard.items.length ||
+    dashboard.items.some(item => item.report && mayRun(item.report, can)));
   const loading = needsMeta && !meta;
   useEffect(() => {
     if (!loading || error) return undefined;
@@ -96,7 +99,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   }
   function applyPreset(encoded) {
     const parsed = parseView(encoded, model);
-    change({ choices: parsed.choices, passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
+    change({ activeTabs: parsed.activeTabs, choices: parsed.choices, passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
     if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
   }
   const timeZone = dashboard?.layout?.timeZone;

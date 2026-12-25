@@ -42,7 +42,7 @@ async function enoughRecords(t, page) {
       const text = await answer.text();
       return { status: answer.status, body: text ? JSON.parse(text) : null };
     };
-    if ((await ask(`${path}?limit=${limit}`)).body.truncated) return 'enough';
+    // Always create a known grant. Earlier API tests may have filled the log with other principals.
     const headers = { 'X-CSRF-Token': (await ask('/api/me')).body.csrfToken, 'Content-Type': 'application/json' };
     for (const name of all) {
       const made = await ask('/api/reports', { method: 'POST', headers, body: JSON.stringify({ name, everyone: 'full', query: { measures: ['sales.revenue'] } }) });

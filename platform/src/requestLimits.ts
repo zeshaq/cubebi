@@ -1,0 +1,55 @@
+// The HTTPS proxy replaces X-CubeBI-Client-IP with the address of its direct peer.
+// This is a traffic budget only. No identity or permission is derived from the header.
+import type { RequestHandler } from 'express';
+import { isIP } from 'node:net';
+
+interface Budget {
+  at: number;
+  remaining: number;
+}
+
+// Most addresses make only a few requests. Track at most 4096 per class, in order
+// of last use. When full, new addresses share a budget until an old one expires.
+function limiter(burst: number, perSecond: number) {
+  const clients = new Map<string, Budget>();
+  const overflow: Budget = { at: 0, remaining: burst };
+  const period = 1000 / perSecond;
+  return (address: string, now: number) => {
+    for (const [key, budget] of clients) {
+      if (now - budget.at < burst * period) break;
+      clients.delete(key);
+    }
+    let budget = clients.get(address);
+    if (budget) clients.delete(address);
+    if (clients.size < 4096) {
+      budget ??= { at: now, remaining: burst };
+      clients.set(address, budget);
+    } else {
+      budget = overflow;
+    }
+    budget.remaining = Math.min(burst, budget.remaining + (now - budget.at) / period);
+    budget.at = now;
+    if (budget.remaining < 1) return Math.ceil(((1 - budget.remaining) * period) / 1000);
+    budget.remaining--;
+    return 0;
+  };
+}
+
+/** Install on the private platform behind the HTTPS proxy, before the session lookup. */
+export function requestLimits(now = () => performance.now()): RequestHandler {
+  const login = limiter(30, 0.5);
+  const api = limiter(300, 20);
+  return (req, res, next) => {
+    if (req.path === '/internal/query-log') return next();
+    const ip = req.get('X-CubeBI-Client-IP');
+    const address = ip && isIP(ip) ? ip : (req.socket.remoteAddress ?? 'unknown');
+    const take = req.path === '/api/auth/login' || req.path === '/api/auth/callback' ? login : api;
+    const wait = take(address, now());
+    if (!wait) return next();
+    res
+      .set('Cache-Control', 'no-store')
+      .set('Retry-After', String(wait))
+      .status(429)
+      .json({ error: 'Too many requests' });
+  };
+}

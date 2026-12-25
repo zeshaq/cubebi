@@ -73,19 +73,31 @@ Start with draft access and query changes. Keep each task open until the fix has
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.7.1 | **Blocker.** Verify that the editor enforces current permissions throughout a session. Cover draft and published views separately, including changes of access and delayed responses. | M | 1.6.3, 2.1.3 | ☐ |
-| 6.7.2 | **Blocker.** Keep tile values, labels, freshness and actions tied to the same query. Announce loading and prevent stale interactions during date, metric and time-grain changes, including reset and out-of-order responses. | M | 2.3.3, 2.3.5 | ☐ |
-| 6.7.3 | **Blocker.** Keep pending edits recoverable across navigation. Surface failed saves and revision conflicts, preserve the newer revision and let the editor recover or explicitly discard their changes. | M | 2.1.3 | ☐ |
-| 6.7.4 | **Blocker.** Preserve the selected dashboard tab in Print view. Check a non-first tab against print media and the rendered PDF and PNG, including a single tile from that tab. | M | 2.2.3, 4.2.2, 4.2.4 | ☐ |
-| 6.7.5 | **Follow-up.** Two rapid Create submissions should save one dashboard. Allow a deliberate retry after failure. Test clicks and keyboard submission. | S | 2.1.3 | ☐ |
-| 6.7.6 | **Follow-up.** Keep temporary chat filters private. Disable print and download during a preview or confirm the saved scope before output. Test both dashboard and tile actions. | S | 3.9.2, 4.2.4 | ☐ |
-| 6.7.7 | **Follow-up.** Cancel stalled downloads on timeout or navigation, release the controls and prevent late file saves. Test stalls before and during the response body. | S | 4.2.4 | ☐ |
+| 6.7.1 | **Blocker.** Verify that the editor enforces current permissions throughout a session. Cover draft and published views separately, including changes of access and delayed responses. | M | 1.6.3, 2.1.3 | ✅ |
+| 6.7.2 | **Blocker.** Keep tile values, labels, freshness and actions tied to the same query. Announce loading and prevent stale interactions during date, metric and time-grain changes, including reset and out-of-order responses. | M | 2.3.3, 2.3.5 | ✅ |
+| 6.7.3 | **Blocker.** Keep pending edits recoverable across navigation. Surface failed saves and revision conflicts, preserve the newer revision and let the editor recover or explicitly discard their changes. | M | 2.1.3 | ✅ |
+| 6.7.4 | **Blocker.** Preserve the selected dashboard tab in Print view. Check a non-first tab against print media and the rendered PDF and PNG, including a single tile from that tab. | M | 2.2.3, 4.2.2, 4.2.4 | ✅ |
+| 6.7.5 | **Follow-up.** Two rapid Create submissions should save one dashboard. Allow a deliberate retry after failure. Test clicks and keyboard submission. | S | 2.1.3 | ✅ |
+| 6.7.6 | **Follow-up.** Keep temporary chat filters private. Disable print and download during a preview or confirm the saved scope before output. Test both dashboard and tile actions. | S | 3.9.2, 4.2.4 | ✅ |
+| 6.7.7 | **Follow-up.** Cancel stalled downloads on timeout or navigation, release the controls and prevent late file saves. Test stalls before and during the response body. | S | 4.2.4 | ✅ |
 | 6.7.8 | **Follow-up.** Fit axis labels, legends and KPI content to the plot area. Reduce space above the first KPI on phones. Check both axes, long labels, keyboard access and 200% zoom. | M | 2.2.1, 2.6.2 | ☐ |
 
 Run the browser regressions on an isolated copy in both themes at desktop and phone widths. Use two sessions
 for permission changes and two editor tabs for conflicts. Include delayed and failed queries and compare
 print output with files from the renderer. Record the four blocker results in the
 [production review](/roadmap/phase-5-ops-modeling-lakes#_5-10-cubebi-on-datamesh) under 5.10.6.
+
+## Development checks
+
+The dashboard tests in `tests/ui/pages/` exercise revoked access, rejected saves, navigation, delayed
+queries and rapid creation. The offline browser suite checks temporary filters and stalled downloads.
+The renderer fixture in `tests/ui/demo/render-output.mjs` checks a non-first tab in PDF and PNG.
+Repeat the four blocker checks on the release candidate. Include metric and grain changes and late replies.
+
+For 6.1.2, the route inventory and dashboard permission tests supplement the endpoint review.
+For 6.1.4, Compose limits cover the platform, proxy and optional application services.
+Review the remaining infrastructure containers separately. For 6.1.5, verify the release certificate,
+browser cookie behaviour and network boundaries on the deployment configuration.
 
 ## Exit criteria
 

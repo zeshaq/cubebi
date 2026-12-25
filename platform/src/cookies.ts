@@ -4,7 +4,7 @@
 // set by something else for this host) mean no session, never a guess at which one is ours.
 //
 // The cookie is HttpOnly, Secure, SameSite=Strict, Path=/, host-only (no Domain). Strict works with this client: the
-// page never needs the cookie, only its same-origin fetch calls. The __Host- prefix waits for task 6.1.5 (D-1.3-g).
+// page never needs the cookie, only its same-origin fetch calls. The HTTPS front uses __Host- for the session.
 // The database keeps only the SHA-256 of the value (sessions.id_hash), so a copy of the table opens no session.
 //
 // The names of the three cookies (this one, the sign-in cookies and the signed-out marker of src/signinCookies.ts) come
@@ -28,11 +28,11 @@ export interface CookieNames {
 }
 
 /** The names of a prefix. Throws on a prefix that CUBEBI_COOKIE_PREFIX's rule refuses (never builds a loose pattern). */
-export function cookieNames(prefix: string): CookieNames {
+export function cookieNames(prefix: string, https = false): CookieNames {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(prefix))
     throw new Error('a cookie prefix is a letter, then letters, digits or _');
   return {
-    session: `${prefix}_session`,
+    session: `${https ? '__Host-' : ''}${prefix}_session`,
     signinPrefix: `${prefix}_signin_`,
     signinName: new RegExp(`^${prefix}_signin_[0-9a-f]{8}$`),
     marker: `${prefix}_signed_out`,

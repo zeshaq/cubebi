@@ -16,16 +16,21 @@ RUN npm run build
 
 # Stage 2: the official Caddy image (2.11.9, Alpine), with the configuration and the built files only.
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-COPY proxy/Caddyfile /etc/caddy/Caddyfile
-COPY proxy/entrypoint.sh /usr/local/share/cubebi/entrypoint.sh
+COPY --chmod=0444 proxy/Caddyfile proxy/Caddyfile.https /etc/caddy/
+COPY --chmod=0555 proxy/entrypoint.sh /usr/local/share/cubebi/entrypoint.sh
 COPY --from=client /src/web/client/dist /srv
 # Not root: the image's nobody user (65534). Port 8080 needs no capability, and the files above stay owned by root
 # and read-only to it. Caddy's data and config folders are tmpfs mounts owned by this user (docker-compose.yml).
 USER 65534:65534
-EXPOSE 8080 8081
+EXPOSE 8080 8081 8443
 # The health check asks for / with the app's public Host (127.0.0.1:<port>, from CUBEBI_PUBLIC_URL in the container's
 # environment, read by the check's shell when it runs): on any other Host / is a 307, which curl -f would count as
 # healthy without the client's files being served (plan 1.3 package 0). scripts/test-proxy.sh runs it.
-HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/ || exit 1
+HEALTHCHECK --interval=15s --timeout=5s CMD \
+    if [ "${CUBEBI_PROXY_TLS-0}" = 1 ]; then \
+      curl --noproxy '*' --connect-to ::127.0.0.1:8443 --cacert /run/tls/cert.pem -fsS -o /dev/null "$CUBEBI_PUBLIC_URL/" || exit 1; \
+    else \
+      curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/ || exit 1; \
+    fi
 ENTRYPOINT ["/bin/sh", "/usr/local/share/cubebi/entrypoint.sh"]
 CMD []

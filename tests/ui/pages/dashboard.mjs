@@ -41,7 +41,7 @@ export default async function dashboard(t) {
   await t.check('the donut\'s legend has the theme\'s text colour, and no two labels of a value axis overlap', async () => {
     const page = await t.page('demo-viewer');
     await openDemo(page);
-    const drawn = await page.eval((donut, bars) => {
+    const drawn = await page.eval((donut, bars, plots) => {
       const tile = (name) => [...document.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').innerText === name);
       const texts = (name) => [...tile(name).querySelectorAll('svg text')].filter((e) => e.textContent.trim());
       // The theme's colour for a chart's texts, as the browser computes it.
@@ -55,16 +55,53 @@ export default async function dashboard(t) {
         const low = Math.max(...all.map((x) => x.r.bottom));
         return all.filter((x) => low - x.r.bottom < 4).sort((a, b) => a.r.left - b.r.left);
       };
+      const vertical = plots.map(name => texts(name)
+        .filter(e => e.getAttribute('text-anchor') === 'end')
+        .map(e => e.getBoundingClientRect()).sort((a, b) => a.top - b.top));
+      const headline = tile('Monthly headline');
+      const wedges = [...tile(donut).querySelectorAll('svg path[d*="A"]')]
+        .map(e => e.getBoundingClientRect()).filter(r => r.height > 32);
+      const legendBottom = Math.max(...texts(donut).map(e => e.getBoundingClientRect().bottom));
       return {
+        overflow: headline.scrollHeight - headline.clientHeight,
+        firstValue: headline.querySelector('.kpi-value').getBoundingClientRect().top / innerHeight,
+        tickCounts: vertical.map(axis => axis.length),
+        verticalGaps: vertical.flatMap(axis => axis.slice(1).map((label, i) => label.top - axis[i].bottom)),
+        legendGap: wedges.length && Math.min(...wedges.map(r => r.top)) - legendBottom,
         ink,
         legend: texts(donut).map((e) => [e.textContent, getComputedStyle(e).fill]),
         labels: bars.map((name) => axis(name).map((x) => x.text)),
         overlaps: bars.flatMap((name) => axis(name).flatMap((x, i, row) => (i && row[i - 1].r.right > x.r.left ? [`${name}: ${row[i - 1].text} and ${x.text}`] : []))),
       };
-    }, 'Orders by channel', ['Revenue by category', 'Return rate by country']);
+    }, 'Orders by channel', ['Revenue by category', 'Return rate by country'], ['Revenue by channel', 'Quarterly revenue by segment']);
+    t.ok(drawn.tickCounts.every(n => n >= 2), 'both vertical axes have ticks');
+    t.ok(drawn.verticalGaps.every(gap => gap >= -1), 'the vertical ticks are separated');
+    t.ok(drawn.overflow <= 1, 'the headline fits its tile');
+    if (t.narrow) {
+      t.ok(drawn.firstValue < 0.55, 'the first headline value appears around the top half of the screen');
+      t.ok(drawn.legendGap > 0, 'the narrow legend is above the ring');
+    }
     t.ok(drawn.legend.length >= 2, `the legend of the donut has ${drawn.legend.length} name(s)`);
     t.ok(drawn.labels.every((row) => row.length >= 2), `the value axes have the labels ${JSON.stringify(drawn.labels)}`);
     t.equal([drawn.overlaps, drawn.legend.filter(([, fill]) => fill !== drawn.ink)], [[], []], `the labels that overlap, and the names of the legend in another colour than ${drawn.ink}`);
+  });
+
+  if (!t.narrow) await t.check('at 200% desktop zoom the dashboard reflows and the data table remains keyboard accessible', async () => {
+    const page = await t.page('demo-viewer');
+    await openDemo(page);
+    try {
+      // A 1280 x 900 viewport at 200% has 640 x 450 CSS pixels of available space.
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 450, deviceScaleFactor: 2, mobile: false });
+      await page.waitFor(() => document.querySelector('.dashboard-canvas.is-narrow'), 'the single column layout');
+      await page.settled();
+      await fits(t, page);
+      await page.focus('.tile-toggle');
+      await page.press('Enter');
+      await page.waitFor(() => document.querySelector('.tile:has(.tile-toggle) table'), 'the table behind a chart');
+      await fits(t, page);
+    } finally {
+      await page.setWidth('desktop');
+    }
   });
 
   // Exercise both refusal states without modifying the seeded dashboard.

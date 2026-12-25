@@ -16,7 +16,7 @@ A filter value can identify a person or customer. Only share values you are allo
 
 With sharing on, choose **Summarize dashboard** or select a tile and choose **Explain tile** or **Why did this change?** Review the draft question and comparison dates before sending. Query access depends on your role. Check the analysis against the original tile because saved calculations and filters may differ.
 
-For a suggested filter, time grain or cross-filter, review the proposal and choose **Apply to this view** to preview it. Reload or leave the dashboard to drop the preview. It changes neither the saved dashboard nor its shared URL.
+For a suggested filter, time grain or cross-filter, review the proposal and choose **Apply to this view** to preview it. The preview stays out of the saved dashboard and its URL. Choose **Reset chat view** to restore the previous view and its [print and download controls](/guide/downloads). Reloading or leaving the dashboard also drops the preview.
 
 ## Start with a question or skill
 

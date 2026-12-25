@@ -28,7 +28,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.9 | No superuser session in database `bi_app` runs code of the `bi_app` role: every `psql … -U cubebi_admin -d bi_app` that the scripts and the runbooks open (`scripts/verify.sh`, `scripts/test-restore-runbook.sh`, `scripts/test-api.sh`, `scripts/rehearse-rebuild.sh`, and the restore runbook's blocks in `docs/runbooks/backup-restore.md`, the restore's and the put-back's `DELETE FROM public.sessions` included) runs as a role without superuser rights, or reads only system catalogues with a search path of `pg_catalog`; its plan lists every such session it finds, so that an operator, function, trigger or view planted by someone holding the `bi_app` credential, or carried in a dump, cannot run with the superuser's rights (G1 pass 3 of plan 1.7 package 1, S2, reworded after pass 4's S1; added on the owner's behalf, 2026-12-15, D-1.7-f) | S | 1.7.1 | ✅ |
 | 1.1.10 | A browser driver for interface checks, kept in the repository: one script that drives headless Chrome against a slot's copy (signs in as the demo users, runs each page's checks, takes the light and dark screenshots), so that an interface package adds its checks to it and no longer writes a driver of its own in a scratch folder. Its plan also decides the shorter proof for a fix round that changes only the client: which checks stand in for the full rehearsal in that round, with the full rehearsal and CI still run on the head that is merged (added on the owner's word, 2026-12-18, from the measured cost of epic 2.0's builds). Carried here from plan 1.4 package 10: whether the API tests' session cases need to be faster, and the time of CI's `restore` job (26m56s of 35 minutes) | M | | ✅ |
 | ~~1.1.11~~ | ~~Trial of a cheaper Claude model as builder: one light- or standard-tier package built through a second builder definition on Claude Sonnet, under the same limits, guards and gates as `opus-builder`, with its fix rounds and its cost compared with an Opus build of the same size; security-tier packages stay with `opus-builder`. It changes the rule that a builder is `opus-builder` or Kimi (`CLAUDE.md`, the operating model, ADR 0017), so it is planned and reviewed at the security tier (added on the owner's word, 2026-12-18)~~ Moved 2026-12-22 to the [backlog](backlog) on the owner's word | ~~S~~ | | retired |
-| 1.1.12 | Shorten `CLAUDE.md`, which every agent loads whole: the long notes on each command move to a reference page it links to; no rule, limit or merge condition is removed or reworded. Security tier, because the file holds the rules; after 1.1.10 (added on the owner's word, 2026-12-18) | S | | ☐ |
+| 1.1.12 | Shorten `CLAUDE.md`, which every agent loads whole: the long notes on each command move to a reference page it links to; no rule, limit or merge condition is removed or reworded. Security tier, because the file holds the rules; after 1.1.10 (added on the owner's word, 2026-12-18) | S | | ✅ |
 | 1.1.13 | Nine build slots instead of three, building ahead on a finished package before it is merged, packages with disjoint files side by side whatever they change, and documentation merged while agents work (added on the owner's word, 2026-12-22) | M | 1.1.8 | ✅ |
 | 1.1.14 | Three API faults: a null report description, an id above 2147483647 and a fractional query-log `limit` answer 400 and name the value, instead of 500 (added on the owner's word, 2026-12-22; plan 2.7, "API faults") | S | 1.6.2 | ✅ |
 | 1.1.15 | Lightweight Codex development: project and optional agent configuration, direct build/test/PR loop, with Claude compatibility and deferred comprehensive review before DataMesh production (owner decision 2026-12-23). | S | 1.1.8 | ✅ |
@@ -129,6 +129,13 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 SCIM provisioning, custom roles, a full in-app user administration, SAML set-up guides for specific identity
 providers. See the [backlog](backlog).
+
+## Phase 1 verification
+
+For 1.8.3, check the [security evidence](/guide/security) against the exit criteria on this page.
+Record the rebuild, API and browser results for the same commit in the build log. Review the decision records
+for identity, row access, masking, sharing and audit. Confirm the private record for 1.8.11 with DataMesh
+before closing the phase. Keep environment details in that private record.
 
 ## Change log
 

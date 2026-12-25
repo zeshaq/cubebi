@@ -260,7 +260,7 @@ async function req(method, url, body, options = {}) {
 }
 
 export const api = {
-  download: (u, b, signal) => req('POST', u, b, { binary: true, signal }),
+  download: (u, b, signal) => req('POST', u, b, { binary: true, cancelOnAbort: true, signal }),
   get: (u, options) => req('GET', u, undefined, options),
   post: (u, b, options) => req('POST', u, b, options),
   put: (u, b, options) => req('PUT', u, b, options),

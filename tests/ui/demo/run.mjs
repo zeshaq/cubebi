@@ -1,3 +1,4 @@
+import { dashboardOutput } from './dashboardOutput.mjs';
 import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -322,6 +323,7 @@ try {
     me.role = 'viewer';
     api.set('/api/folders', []);
     api.set('/api/reports', reports);
+    if (width === 'desktop') await dashboardOutput(page, api);
     await chatJourney(page, api);
     await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
