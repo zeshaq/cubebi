@@ -11287,3 +11287,11 @@ Sixteen source drafts were reviewed in this session with Grok 4.7. The standing 
 A throwaway container on an internal network published `127.0.0.1:18559` and accepted the binding, then refused the connection. `cubebi-net` was therefore left as a normal bridge. Task 3.1.2 stays open. The base-isolation script is in the tree and is not called from `scripts/verify.sh`.
 
 The threat model, the dependency scan workflow, the secret-rotation runbook and the log checks are in this batch. Critical npm advisories block unless allowlisted. Trivy CRITICAL findings are reported and do not block. An unpaid eval preflight refuses the live address and a paid run. Live scoring under 3.6.2 stays open.
+
+## 2026-12-25 · Dashboard production review
+
+Reviewed [the dashboard at 9a54726](https://github.com/zeshaq/cubebi/commit/9a54726cdcb24989779166069ce6c331323755fa).
+The existing 56 dashboard browser checks passed on a seeded copy. Additional browser scenarios led to
+[four release blockers and four follow-ups](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening).
+All eight fixes remain open. The local load sample completed 96 views across 16 demo sessions.
+The full release rehearsal, rendered file comparisons and governed DataMesh load tests remain open.

@@ -1,12 +1,12 @@
 # Phase 6: Hardening and packaging
 
-**Milestone M6: Version 1.0 · Status: Not started · Rough effort: 3–5 weeks**
+**Milestone M6: Version 1.0 · Status: In progress · Rough effort: 3–5 weeks**
 
 Make the product safe to hand to someone else: reviewed for security, backed up, upgradable, sized, documented,
 and installable on a machine with no internet.
 
-**Depends on:** all earlier phases. Security tasks in 6.1 should be pulled forward whenever an earlier phase
-touches the same area.
+**Depends on:** all earlier phases for the final release. Security (6.1) and dashboard hardening (6.7)
+can proceed as soon as the affected features are available.
 
 ## Epics and tasks
 
@@ -66,6 +66,27 @@ touches the same area.
 | 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ☐ |
 | 6.6.5 | Release notes, version tag `v1.0.0`, final build-log entry | S | all | ☐ |
 
+### 6.7 Dashboard hardening
+
+The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
+Start with draft access and query changes. Keep each task open until the fix has a regression test.
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 6.7.1 | **Blocker.** Verify that the editor enforces current permissions throughout a session. Cover draft and published views separately, including changes of access and delayed responses. | M | 1.6.3, 2.1.3 | ☐ |
+| 6.7.2 | **Blocker.** Keep tile values, labels, freshness and actions tied to the same query. Announce loading and prevent stale interactions during date, metric and time-grain changes, including reset and out-of-order responses. | M | 2.3.3, 2.3.5 | ☐ |
+| 6.7.3 | **Blocker.** Keep pending edits recoverable across navigation. Surface failed saves and revision conflicts, preserve the newer revision and let the editor recover or explicitly discard their changes. | M | 2.1.3 | ☐ |
+| 6.7.4 | **Blocker.** Preserve the selected dashboard tab in Print view. Check a non-first tab against print media and the rendered PDF and PNG, including a single tile from that tab. | M | 2.2.3, 4.2.2, 4.2.4 | ☐ |
+| 6.7.5 | **Follow-up.** Two rapid Create submissions should save one dashboard. Allow a deliberate retry after failure. Test clicks and keyboard submission. | S | 2.1.3 | ☐ |
+| 6.7.6 | **Follow-up.** Keep temporary chat filters private. Disable print and download during a preview or confirm the saved scope before output. Test both dashboard and tile actions. | S | 3.9.2, 4.2.4 | ☐ |
+| 6.7.7 | **Follow-up.** Cancel stalled downloads on timeout or navigation, release the controls and prevent late file saves. Test stalls before and during the response body. | S | 4.2.4 | ☐ |
+| 6.7.8 | **Follow-up.** Fit axis labels, legends and KPI content to the plot area. Reduce space above the first KPI on phones. Check both axes, long labels, keyboard access and 200% zoom. | M | 2.2.1, 2.6.2 | ☐ |
+
+Run the browser regressions on an isolated copy in both themes at desktop and phone widths. Use two sessions
+for permission changes and two editor tabs for conflicts. Include delayed and failed queries and compare
+print output with files from the renderer. Record the four blocker results in the
+[production review](/roadmap/phase-5-ops-modeling-lakes#_5-10-cubebi-on-datamesh) under 5.10.6.
+
 ## Exit criteria
 
 1. A fresh machine with no internet installs from the bundle and passes `scripts/verify.sh`.
@@ -73,6 +94,7 @@ touches the same area.
 3. An upgrade from the previous tagged version keeps all content and passes `scripts/verify.sh`.
 4. The security review has no open high-severity findings.
 5. The load test meets the target agreed at the start of the phase, and the sizing guide is published.
+6. The release candidate passes the dashboard regression checks for 6.7.1–6.7.4.
 
 ## Change log
 
@@ -85,3 +107,4 @@ touches the same area.
   revision 3, D-1.3-i) the `[::1]` risk once there is a real host name.
 - 2026-12-06: Task 6.1.5's re-check of ADR 0025's cookie risks names point 3's `Partitioned` route, which the
   `__Host-` prefix does not close (G1 pass 3 of epic 1.3 package 1, note 4).
+- 2026-12-25: Added epic 6.7 for the dashboard production review and updated the phase status to reflect work already delivered.

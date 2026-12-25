@@ -2,10 +2,10 @@
 
 **Milestone M5: Operable and extensible · Status: In progress · Rough effort: 6–9 weeks**
 
-Three independent tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
-a review and a safe path to production. **5C** connects lakehouse data sources.
+Four tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
+a review and a safe path to production. **5C** connects lakehouse data sources. **5D** integrates CubeBI with DataMesh.
 
-**Depends on:** 5A needs only Phase 0. 5B and 5C need Phase 1. **Research:**
+**Depends on:** 5A needs only Phase 0. 5B and 5C need Phase 1. 5D builds on epic 1.4 and the accepted DataMesh interfaces. **Research:**
 [06 Monitoring](/cloud-vs-core/findings/06-admin-ai-ops), [04 Pre-aggregations](/cloud-vs-core/findings/04-preaggs-recipes),
 [03 Model tooling](/cloud-vs-core/findings/03-data-modeling), [05 Data sources](/cloud-vs-core/findings/05-connect-deploy).
 
@@ -102,18 +102,24 @@ CubeBI's live install runs as an application package that DataMesh starts and ru
 platform, its own database and a migration step, built by DataMesh from a CubeBI commit it pins. People sign in
 through DataMesh's identity provider; governed measures come only through DataMesh's measures service, as the person,
 with no cache. CubeBI's own Keycloak, Cube and sample data stay in its development stack. A release goes live after
-DataMesh's acceptance run of that commit. Independent of Phases 2 to 4; it starts when DataMesh's side is ready.
+DataMesh's acceptance run of that commit. Integration work can proceed independently of Phases 2 to 4.
 
 ### 5.10 CubeBI on DataMesh
+
+The owner confirmed acceptance of **DataMesh 19c** on 2026-12-25. CubeBI still needs its own integration
+tests, production review (5.10.6) and a recorded lab acceptance run for the release commit (5.10.5).
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 5.10.1 | HTTPS front: `cubebi-proxy` serves HTTPS with a certificate and key given as settings, and accepts only its configured host and port (part of 6.1.5) | M | 1.4.8 | ☐ |
-| 5.10.2 | Stand-ins for DataMesh's interfaces in CubeBI's CI: an identity provider with DataMesh's sign-in behaviour, and a measures-service stand-in with its token and query-shape rules | M | 1.4.8 | ☐ |
-| 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9). Carried from plan 1.4 package 8 (task 1.4.6, O18): a request to governed data is refused while the session holds a "view as" context, and never carries one | L | 1.4.1, 1.4.8, 5.10.2 | ☐ |
+| 5.10.2 | Stand-ins for DataMesh's interfaces in CubeBI's CI: an identity provider with DataMesh's sign-in behaviour, and a measures-service stand-in with its token and query-shape rules. Exercise concurrent dashboard reads and throttling against the accepted service limits. | M | 1.4.8 | ☐ |
+| 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9). Carried from plan 1.4 package 8 (task 1.4.6, O18): a request to governed data is refused while the session holds a "view as" context, and never carries one. Bound concurrent reads per person, cancel obsolete queries and respect server backoff on limited retries of safe reads. Never retry access refusals. | L | 1.4.1, 1.4.8, 5.10.2 | ☐ |
 | 5.10.4 | Releases for DataMesh: build steps and lock files a build at a pinned commit can follow, the list of what the build downloads (for the owner's approval), the package's settings and secrets by name, and a read-only check command CubeBI ships in each release. From epics 4.1 and 4.2 on, the release also names the worker (the platform's image, another command, no port) and the renderer (its image, no network, the limits of plan 4.1), the browser image the renderer is built on, by digest, in the list of downloads, and the small in-memory volumes through which the renderer talks to the platform and the worker, which must therefore run on the same host. Carried from 1.4.8's review (G1, 2026-12-19): the proxy removes only cookies named `cubebi_…` on the way to CubeBI's own Keycloak, so a package that keeps that Keycloak in the stack and sets another `CUBEBI_COOKIE_PREFIX` must make the proxy's rule follow the prefix, or leave that Keycloak out | M | 5.10.1 | ☐ |
 | 5.10.5 | The live switch: DataMesh's acceptance run of a CubeBI release on its lab, its report filed, and the release taken live by DataMesh, only once Phase 1 is complete (O22). Reconcile identity-provider changes: stored ownership and user grants use subjects without issuer; prevent collisions from inheriting existing access and handle orphaned subjects before the live switch (1.6.3). | S | 5.10.3, 5.10.4, Phase 1, 5.10.6 | ☐ |
-| 5.10.6 | Before production: restore the comprehensive review and release verification procedure, independently review the production candidate and data-access guarantees, run full rebuild/upgrade/restore and CI checks, address material findings, and complete the deferred hardening evidence (owner decision 2026-12-23). | M | 5.10.3, 5.10.4 | ☐ |
+| 5.10.6 | Before production: restore the comprehensive review and release verification procedure, independently review the production candidate and data-access guarantees, run full rebuild/upgrade/restore and CI checks, address material findings, and complete the deferred hardening evidence (owner decision 2026-12-23). Verify the four dashboard release blockers (6.7.1–6.7.4) on the candidate. | M | 5.10.3, 5.10.4 | ☐ |
+
+For 5.10.6, include the [dashboard regression checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening)
+and a sustained multi-user run against the governed service. The local demo load test does not establish DataMesh capacity.
 
 ## Exit criteria
 
@@ -145,3 +151,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-22: O20 widened by two parts, decided by the orchestrator under the owner's standing approval and reported to the owner (plan 4.1, decision 8): from epics 4.1 and 4.2 on, the live CubeBI also has a **worker** (the platform's image with another command) and a **renderer** (an image of its own, without any network). They run CubeBI's own jobs only: its schedules, alerts, deliveries and downloads. Everything else in O20, and O14, stays as decided. Task 5.10.4 names both parts. Nothing changes on the live install before a release that holds them has passed the acceptance run.
 
 - 2026-12-23: Added 5.10.6 as a prerequisite of the DataMesh live switch after the owner approved a lightweight development workflow. The full production verification is deferred to that checkpoint.
+- 2026-12-25: Recorded DataMesh 19c acceptance and added dashboard coverage to 5.10.2, 5.10.3 and 5.10.6.
