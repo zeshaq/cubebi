@@ -56,6 +56,7 @@ one's status is updated to say so.
 | [0059](0059-workbooks) | Workbooks as ordered report folders | Accepted | 2026-12-24 |
 | [0073](0073-inbox) | The inbox | Accepted | 2026-12-24 |
 | [0075](0075-dashboard-history) | Shared dashboard drafts and publication history | Accepted | 2026-12-24 |
+| [0076](0076-provider-client-authentication) | Client authentication for DataMesh | Accepted | 2026-12-25 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

@@ -150,6 +150,12 @@ services:
     image: cubebi-platform:local   # built by the platform service below; never pulled from a registry
     pull_policy: never
     container_name: cubebi-migrate
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    pids_limit: 256
+    mem_limit: 512m
     command: ["node", "dist/migrate-main.js"]
     restart: "no"
     logging: *logging
@@ -215,6 +221,7 @@ services:
       CUBEBI_OIDC_TOKEN_URL: ${CUBEBI_OIDC_TOKEN_URL:-}
       CUBEBI_OIDC_JWKS_URL: ${CUBEBI_OIDC_JWKS_URL:-}
       CUBEBI_OIDC_REVOCATION_URL: ${CUBEBI_OIDC_REVOCATION_URL:-}
+      CUBEBI_OIDC_CLIENT_AUTH: ${CUBEBI_OIDC_CLIENT_AUTH:-}
       CUBEBI_OIDC_CLIENT_ID: ${CUBEBI_OIDC_CLIENT_ID:-}
       CUBEBI_OIDC_CLIENT_SECRET: ${CUBEBI_OIDC_CLIENT_SECRET:-}
       CUBEBI_OIDC_SCOPES: ${CUBEBI_OIDC_SCOPES:-}
@@ -237,6 +244,12 @@ services:
       provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-db-setup:local
     container_name: cubebi-db-setup
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    pids_limit: 256
+    mem_limit: 512m
     restart: "no"
     logging: *logging
     depends_on:
@@ -308,6 +321,11 @@ services:
       provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-realm:local
     container_name: cubebi-realm
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    pids_limit: 256
     restart: "no"
     logging: *logging
     depends_on:
@@ -326,7 +344,8 @@ services:
       CUBEBI_FIRST_ADMIN_PASSWORD: ${CUBEBI_FIRST_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
       KCADM_CONFIG_DIR: /run/cubebi-kcadm
     tmpfs:
-      - /run/cubebi-kcadm:uid=1000,gid=0,mode=0700
+      - /run/cubebi-kcadm:uid=1000,gid=0,mode=0700,size=8m
+      - /tmp:uid=1000,gid=0,mode=0700,size=64m
     mem_limit: 512m
     networks: [cubebi-net]
 

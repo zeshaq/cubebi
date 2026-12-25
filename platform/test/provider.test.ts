@@ -104,6 +104,7 @@ describe('the settings with none of the keys (step 2: nothing changes)', () => {
   it('every key empty is the same as unset (docker-compose.yml passes empty strings)', () => {
     const keys = [
       ...PROVIDER_ADDRESS_KEYS,
+      'CUBEBI_OIDC_CLIENT_AUTH',
       'CUBEBI_OIDC_CLIENT_ID',
       'CUBEBI_OIDC_CLIENT_SECRET',
       'CUBEBI_OIDC_SCOPES',
@@ -114,7 +115,7 @@ describe('the settings with none of the keys (step 2: nothing changes)', () => {
       'CUBEBI_OIDC_ROLE_NAMES',
       'CUBEBI_COOKIE_PREFIX',
     ];
-    expect(keys).toHaveLength(14);
+    expect(keys).toHaveLength(15);
     const empty = Object.fromEntries(keys.map((k) => [k, '']));
     const c = loadConfig({ ...base, ...empty });
     expect(c.provider).toEqual(loadConfig(base).provider);
@@ -485,6 +486,31 @@ describe('the client id, the issuer and the transport in the library (step 4)', 
     url.search = new URLSearchParams({ code, state, iss }).toString();
     return oidc.redeem(url, { verifier, state, nonce });
   }
+
+  it('requires an external provider and HTTPS for both credential endpoints with form authentication', () => {
+    const key = 'CUBEBI_OIDC_CLIENT_AUTH';
+    const post = { [key]: 'client_secret_post' };
+    refusedNaming(key, 'unknown-method', IDP);
+    expect(refusal({ ...base, ...post }).message).toContain(key);
+    for (const endpoint of ['CUBEBI_OIDC_TOKEN_URL', 'CUBEBI_OIDC_REVOCATION_URL']) {
+      expect(refusal({ ...base, ...IDP, ...post, [endpoint]: 'http://idp:8080/endpoint' }).message).toContain(key);
+    }
+    expect(loadConfig({ ...base, ...IDP, ...post }).provider.clientAuth).toBe('client_secret_post');
+    expect(loadConfig({ ...base, [key]: 'client_secret_basic' }).provider).toEqual(loadConfig(base).provider);
+  });
+
+  it('never retries a rejected form credential with Basic or puts it in the authorization URL', async () => {
+    const s = settings({ clientAuth: 'client_secret_post' });
+    const kc = new FakeKeycloak(shape(s));
+    const oidc = new Oidc(s, IDP_SECRET, { fetch: kc.fetch, log: () => {} });
+    const url = new URL(oidc.authorizationUrl({ state: 's', nonce: 'n', codeChallenge: 'c', promptLogin: false }));
+    expect(url.searchParams.has('client_secret')).toBe(false);
+    await expect(redeem(kc, oidc, s.issuer)).rejects.toThrow();
+    expect(kc.requests).toHaveLength(1);
+    expect(kc.requests[0]?.authorization).toBeNull();
+    expect(kc.requests[0]?.form.getAll('client_secret')).toEqual([IDP_SECRET]);
+    expect(kc.requests[0]?.form.getAll('client_id')).toEqual([s.clientId]);
+  });
 
   it('signs in with another client id: Basic with that id and the configured secret; the authorization URL', async () => {
     const s = settings();

@@ -40,9 +40,9 @@ function check(service, name) {
   }
 }
 
-test('the platform and proxy have read-only roots, no capabilities and bounded resources', () => {
+test('the platform, proxy and setup containers have read-only roots, no capabilities and bounded resources', () => {
   const base = services([]);
-  for (const name of ['platform', 'proxy']) check(base[name], name);
+  for (const name of ['platform', 'proxy', 'migrate', 'db-setup', 'realm']) check(base[name], name);
 });
 
 test('optional services keep the same controls and do not weaken the platform', () => {

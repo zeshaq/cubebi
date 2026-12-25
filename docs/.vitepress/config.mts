@@ -74,6 +74,7 @@ const adrs = [
   ['0073-inbox', '0073 The inbox'],
   ['0074-query-metrics', '0074 Query metrics'],
   ['0075-dashboard-history', '0075 Dashboard history'],
+  ['0076-provider-client-authentication', '0076 Provider client authentication'],
 ]
 
 export default defineConfig({

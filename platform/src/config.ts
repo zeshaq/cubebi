@@ -52,7 +52,7 @@ export interface Config {
   /** The identity provider the platform signs people in with (plan 1.4 package 4): its addresses, client and claims. */
   provider: ProviderSettings;
   /**
-   * The client secret sent to the provider (HTTP Basic, D-1.4-r): CUBEBI_OIDC_CLIENT_SECRET, else
+   * The client secret sent to the provider (HTTP Basic by default, D-1.4-r): CUBEBI_OIDC_CLIENT_SECRET, else
    * KEYCLOAK_PLATFORM_CLIENT_SECRET (CubeBI's own Keycloak only: with another provider's addresses the key is required).
    */
   oidcClientSecret: string;
@@ -87,6 +87,8 @@ export interface ProviderSettings {
   revocationUrl: string;
   /** The platform's callback, the redirect URI registered with the provider: CUBEBI_PUBLIC_URL + /api/auth/callback. */
   redirectUri: string;
+  /** HTTP Basic unless an external HTTPS provider requires credentials in the form body. */
+  clientAuth?: 'client_secret_basic' | 'client_secret_post';
   /** CUBEBI_OIDC_CLIENT_ID (default bi-platform). */
   clientId: string;
   /** CUBEBI_OIDC_SCOPES (default openid): the scope asked for, names separated by single spaces. */
@@ -593,6 +595,22 @@ export function loadProvider(
       jwksUrl: checkBackChannelUrl('CUBEBI_OIDC_JWKS_URL', required(env, 'CUBEBI_OIDC_JWKS_URL')),
       revocationUrl: checkBackChannelUrl('CUBEBI_OIDC_REVOCATION_URL', required(env, 'CUBEBI_OIDC_REVOCATION_URL')),
     };
+  }
+
+  const auth = optional(env, 'CUBEBI_OIDC_CLIENT_AUTH');
+  if (auth !== undefined && auth !== 'client_secret_basic' && auth !== 'client_secret_post') {
+    throw new ConfigError('CUBEBI_OIDC_CLIENT_AUTH must be client_secret_basic or client_secret_post');
+  }
+  if (auth === 'client_secret_post') {
+    if (
+      !provider.external ||
+      [provider.tokenUrl, provider.revocationUrl].some((u) => new URL(u).protocol !== 'https:')
+    ) {
+      throw new ConfigError(
+        'CUBEBI_OIDC_CLIENT_AUTH requires an external provider with HTTPS token and revocation URLs',
+      );
+    }
+    provider.clientAuth = auth;
   }
 
   const rawSecret = optional(env, 'CUBEBI_OIDC_CLIENT_SECRET');

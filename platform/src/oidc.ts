@@ -152,7 +152,8 @@ export function buildConfiguration(
     id_token_signed_response_alg: OIDC_SETTINGS.idTokenAlg,
     [client.clockTolerance]: OIDC_SETTINGS.clockToleranceSeconds,
   };
-  const config = new client.Configuration(server, p.clientId, metadata, client.ClientSecretBasic(clientSecret));
+  const authenticate = p.clientAuth === 'client_secret_post' ? client.ClientSecretPost : client.ClientSecretBasic;
+  const config = new client.Configuration(server, p.clientId, metadata, authenticate(clientSecret));
   if (!opts.withoutSignatureCheck) client.enableNonRepudiationChecks(config);
   // Plain HTTP only where an address is http (by default the whole stack until task 6.1.5, ADR 0021).
   if (needsInsecureRequests(p)) client.allowInsecureRequests(config);
