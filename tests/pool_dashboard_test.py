@@ -18,7 +18,7 @@ class Dashboard(unittest.TestCase):
         slots = dashboard['slots']
         with patch.dict(slots.__globals__, locked=lambda: set(), busy=lambda *_: True):
             builders, workers = slots([], 10, {})
-        self.assertEqual([b['route'] for b in builders], ['gpt-6.3-astra'] * 32)
+        self.assertEqual([b['route'] for b in builders], ['gpt-6.2-sol'] * 32)
         self.assertTrue(all('route' not in worker for worker in workers))
 
     def test_batch(self):
@@ -114,12 +114,26 @@ class Dashboard(unittest.TestCase):
                 pool_review.review(b'patch', 7)
 
     def test_groups(self):
-        paths = [f'file{i}' for i in range(32)]
-        with patch.object(pool_review.subprocess, 'check_output',
-                          side_effect=[('\0'.join(paths)+'\0').encode()] + [b'diff']*8) as git:
-            self.assertEqual(len(list(pool_review.patches('.', 'base', 'head'))), 8)
-            names = [p for call in git.call_args_list[1:] for p in call.args[0][-4:]]
-            self.assertCountEqual(names, [':(literal)' + name for name in paths])
+        small = b'diff --git a/file b/file\n+diff --git unchanged\n'
+        large = small + b'+' + b'x' * 47000 + b'\n'
+        for diff, expected in [(small * 32, [small * 32]), (large * 2, [large, large])]:
+            with patch.object(pool_review.subprocess, 'check_output', return_value=diff):
+                self.assertEqual(list(pool_review.patches('.', 'base', 'head')), expected)
+        for diff in [b'', large * 9, large + b'x' * 1000, b'Binary files a and b differ']:
+            with patch.object(pool_review.subprocess, 'check_output', return_value=diff), self.assertRaises(RuntimeError):
+                list(pool_review.patches('.', 'base', 'head'))
+
+    def test_builder_route_and_batch_tokens(self):
+        slots = dashboard['slots']
+        row = dict(event='start', task='1.2.3', slot=1, time=1, job='x',
+                   kind='builder', model='gpt-6.3-astra')
+        with patch.dict(slots.__globals__, locked=lambda: set(), busy=lambda *_: True):
+            builders, _ = slots([row], 10, {})
+        self.assertEqual(builders[0]['route'], 'gpt-6.3-astra')
+        stats, _ = dashboard['summarize']([row, dict(row, event='finish', time=5,
+                         usage=dict(input_tokens=12, cached_input_tokens=5, output_tokens=4))], 6)
+        self.assertEqual(stats['tokens'], dict(attempts=1, missing=0, input_tokens=12,
+                                             cached_input_tokens=5, output_tokens=4))
 
 
 if __name__ == '__main__':

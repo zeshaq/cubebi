@@ -319,3 +319,4 @@ before closing the phase. Keep environment details in that private record.
   [test and tooling](/reference/testing) references. Existing bookmarks still work. The contributor guide is in `CONTRIBUTING.md`.
 - 2026-12-26: The owner retired Muse. All 32 source builder slots use Codex with GPT-6.3 Astra. Claude advisory review and the four test workers remain available.
 - 2026-12-26: Task 1.1.3 split the realm suite into three parallel CI jobs alongside Keycloak. Local rehearsals still run the full sequence. Compare hosted timings before considering additional hardware.
+- 2026-12-26: Task 1.1.3 added effort-based Codex routing, six concurrent pool builds by default, focused source excerpts, grouped advisory diffs and local builder token reporting by roadmap task. Measure savings on comparable completed work.

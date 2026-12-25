@@ -289,7 +289,10 @@ function render(data) {
     metric('Drafts completed',number(p.built),'',number(p.reviewed)+' reviewed',chart(points,'built')),
     metric('Roadmap delivery',number(merged,2),'tasks/h',number(p.merged)+' merged · '+number(p.open)+' open')
   );
-  $('builder-model').textContent = 'Codex · '+builders[0].route;
+  const t = p.tokens;
+  $('builder-model').textContent = 'Codex · '+p.limit+' concurrent by default'+
+    (t?.attempts ? ' · Builder tokens '+number(t.input_tokens)+' in ('+number(t.cached_input_tokens)+
+      ' cached), '+number(t.output_tokens)+' out'+(t.missing ? ' · '+t.missing+' unreported' : '') : '');
   renderSlots(builders,workers);
   $('load').textContent = 'Load '+number(host.load,2)+' · '+number(host.cores)+' cores';
   $('host').replaceChildren(...[['CPU',host.cpu],['RAM',host.ram],['I/O wait',host.ioWait],['Swap',host.swap]].map(([name,v])=>{
