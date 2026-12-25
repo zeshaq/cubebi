@@ -79,37 +79,26 @@ hr {border:none; border-top:1px solid var(--grid); margin:14px 0}
 .worker {font-size:12px; padding:9px 10px; border-radius:7px}
 .worker b,.worker span {display:block; overflow-wrap:anywhere}
 .worker span {margin-top:2px}
-.gpu+.gpu {border-top:1px solid var(--grid); margin-top:22px; padding-top:20px}
-.gpu .rate {font-size:17px; letter-spacing:-.5px; font-weight:670}
-#gpu-note {margin-top:17px}
-.gpu h3 {font-family:ui-monospace,monospace}
-.gpu-summary {font-size:12px; color:var(--muted); column-gap:15px; margin:6px 0 12px}
-.card-grid {display:grid; align-items:center; grid-template-columns:auto 1fr minmax(116px,auto) auto; gap:10px 16px; font-size:12px}
-.card-grid .bar {display:grid; grid-template-columns:1fr 40px; align-items:center; gap:5px; text-align:right}
 .track {height:7px; border-radius:4px; background:var(--grid); overflow:hidden}
 .fill {background:var(--accent); height:100%; border-radius:4px}
-.gpu .fill {background:var(--running)}
-.card-grid .small,.right {text-align:right}
 table {border-collapse:collapse; width:100%; font-size:13px}
 th,td {text-align:right; padding:10px 3px; border-bottom:1px solid var(--grid)}
 th {color:var(--muted); font-size:12px; font-weight:500}
 td:first-child,th:first-child {text-align:left; padding-left:0}
 td:last-child,th:last-child {padding-right:0}
 tbody tr:last-child td {border-bottom:0}
-.empty {color:var(--muted); padding:18px 0; font-size:13px}
 #host {display:grid; gap:12px 20px; grid-template-columns:repeat(2,minmax(0,1fr)); font-size:13px}
 #host .track {margin-top:6px}
 #ci {gap:8px 16px; font-size:13px; color:var(--muted); margin-top:9px}
 #ci-info {margin-top:9px}
 #ci span {border-radius:5px; padding:4px 9px}
 .critical {color:var(--failed)}
-.waiting {color:var(--review)}
 #interval {margin-top:14px}
+@media(min-width:841px) { .sections > section:first-child {grid-row:span 2} }
 @media(max-width:1000px) {
   .metric svg {width:25%; height:34px; right:9px}
   .panel:not(.summary),.metric {padding:16px}
   .sections {grid-template-columns:1fr 1fr; gap:12px}
-  .card-grid {gap:10px 8px}
   .slot {gap:4px}
 }
 @media(max-width:840px) {
@@ -135,9 +124,6 @@ tbody tr:last-child td {border-bottom:0}
   #builders,#workers {gap:4px}
   .worker {padding:7px; font-size:11px}
   .legend {column-gap:12px}
-  .card-grid {grid-template-columns:auto 1fr auto; gap:10px 8px}
-  .card-grid .watts {display:none}
-  .gpu-summary {gap:5px 11px}
   th,td {font-size:11px}
 }
 </style>
@@ -165,6 +151,7 @@ tbody tr:last-child td {border-bottom:0}
   <div class="sections">
     <section class="panel">
       <div class="row split"><h2>Source builders</h2><small id="count"></small></div>
+      <p class="muted" id="builder-model"></p>
       <div class="legend row" id="legend"></div>
       <div id="builders"></div>
       <p id="detail" aria-live="polite">Select a builder to inspect it.</p>
@@ -172,7 +159,7 @@ tbody tr:last-child td {border-bottom:0}
       <div class="row split"><h2>Test workers</h2><small id="test-count"></small></div>
       <div id="workers"></div>
     </section>
-    <section class="panel"><div class="row split heading"><h2>Inference</h2><small>GPU load &amp; memory</small></div><div id="gpus"></div><p class="small" id="gpu-note">Request metrics include all clients on each server.</p></section>
+
     <section class="panel">
       <div class="row split"><h2>Batch pipeline</h2><small id="ready"></small></div>
       <p class="muted">Reviewer configuration · Claude Opus 5.6 · High effort</p>
@@ -289,51 +276,21 @@ function meter(value) {
   track.append(fill);
   return track;
 }
-function gpuPanel(g, builders) {
-  const root = element('div','gpu');
-  const head = element('div','row split');
-  const rate = element('span','rate',number(g.tps,1));
-  rate.append(element('small','',' tok/s'));
-  const title = element('div','row');
-  const route = builders.filter(b=>b.route===g.name);
-  title.append(element('h3','',g.name),element('small','',counts(route,'running')+' / '+route.length+' builders'));
-  head.append(title,g.error ? element('small','critical','Telemetry unavailable') : rate);
-  root.append(head);
-  const summary = element('div','gpu-summary row');
-  summary.append(element('span','',number(g.running)+' requests running'),element('span',g.waiting>0?'waiting':'',number(g.waiting)+' waiting'),
-    element('span','','KV cache '+percent(g.cache)), element('span','',number(g.preemptions)+' preemptions'));
-  root.append(summary);
-  const grid = element('div','card-grid');
-  (g.cards||[]).forEach((c,i)=>{
-    const load = element('div','bar');
-    load.append(meter(c.util),element('span','',percent(c.util)));
-    const mem = Number.isFinite(c.used) && c.total > 0 ? number(c.used/1024,1)+' / '+number(c.total/1024,1)+' GiB' : '–';
-    grid.append(element('span','small','Card '+i),load,element('span','small',mem),element('span','small watts',number(c.watts)+' W'));
-  });
-  root.append(grid);
-  if (!grid.childElementCount) root.append(element('p','empty','Waiting for card metrics.'));
-  return root;
-}
 function render(data) {
-  const {builders,workers,gpus,host={},pipeline:p={},history=[]} = data;
+  const {builders,workers,host={},pipeline:p={},history=[]} = data;
   const running = counts(builders,'running'), busy = counts(workers,'running');
   const points = history.slice(-120);
-  const validRates = gpus.filter(g=>Number.isFinite(g.tps) && !g.error);
-  const rate = validRates.length ? validRates.reduce((t,g)=>t+g.tps,0) : null;
   const merged = p.hours > 0 && Number.isFinite(p.merged) ? p.merged/p.hours : null;
-  const waiting = gpus.reduce((t,g)=>t+(g.waiting||0),0);
   $('batch').textContent = data.batch ? (p.ended ? 'Completed · ' : 'Batch · ')+data.batch : 'No batch recorded';
   $('elapsed').textContent = p.hours>0 ? 'Elapsed '+duration(p.hours*3600) : '';
   $('summary').replaceChildren(
     metric('Builders running',running,'/ '+builders.length,counts(builders,'review')+' awaiting review',chart(points,'running',builders.length)),
     metric('Test queue',number(p.queued),'',busy+' of '+workers.length+' workers busy',chart(points,'queued')),
-    metric('Generation',number(rate),'tok/s',validRates.length===gpus.length && gpus.length ? waiting+' requests waiting' : 'Partial telemetry',chart(points,'tps')),
+    metric('Drafts completed',number(p.built),'',number(p.reviewed)+' reviewed',chart(points,'built')),
     metric('Roadmap delivery',number(merged,2),'tasks/h',number(p.merged)+' merged · '+number(p.open)+' open')
   );
+  $('builder-model').textContent = 'Codex · '+builders[0].route;
   renderSlots(builders,workers);
-  $('gpus').replaceChildren(...gpus.map(g=>gpuPanel(g,builders)));
-  $('gpu-note').hidden = !gpus.length;
-  if (!gpus.length) $('gpus').append(element('p','empty','No inference servers reporting.'));
   $('load').textContent = 'Load '+number(host.load,2)+' · '+number(host.cores)+' cores';
   $('host').replaceChildren(...[['CPU',host.cpu],['RAM',host.ram],['I/O wait',host.ioWait],['Swap',host.swap]].map(([name,v])=>{
     const box = element('div'), label = element('div','row split');
@@ -388,7 +345,7 @@ async function refresh() {
     const response = await fetch('/api/status',{signal:controller.signal,cache:'no-store'});
     if (!response.ok) throw Error();
     const data = await response.json();
-    if (!Number.isFinite(data.time) || ![data.builders,data.workers,data.gpus].every(Array.isArray)) throw Error();
+    if (!Number.isFinite(data.time) || ![data.builders,data.workers].every(Array.isArray)) throw Error();
     render(data);
     last = new Date(data.time*1000);
     $('stamp').textContent = last.toLocaleTimeString();

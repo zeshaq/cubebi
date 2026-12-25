@@ -29,7 +29,18 @@ wait "$first"
 wait "$second"
 ```
 
-Use `--base REF` on `init` or `build` to pin a different base; the default is `main`. Each build pins its base once and refuses a busy builder, unexpected branch, dirty worktree (including ignored files) or a history that cannot fast-forward. Review a failed builder's edits before reusing its worktree. Builders use `comptech/comptech-ai` by default; an optional alias-only `~/.config/cubebi/builder-models.json` assigns models round-robin by builder number. `status` shows the assignment.
+Use `--base REF` on `init` or `build` to pin a different base; the default is `main`. Each build pins its base once and refuses a busy builder, unexpected branch, dirty worktree (including ignored files) or a history that cannot fast-forward. Review a failed builder's edits before reusing its worktree. The pool uses GPT-6.3 Astra for all 32 builders. Run `codex login status` on the coordinator host first.
+The default reasoning effort is medium. Add `--effort high` for security work.
+
+Shell and web search are disabled. Supply the relevant code in the brief or use `--context` once per tracked
+UTF-8 file. Codex receives the brief and attached source through standard input using the signed-in account.
+Keep sensitive material out of both. The coordinator reviews the resulting edits in the assigned worktree.
+A missing CLI, failed turn or incomplete result stops the job. There is no automatic fallback.
+
+```sh
+./scripts/builder-pool.py build 3 /path/to/brief.txt --effort high \
+  --context platform/src/permissions.ts --context platform/test/permissions.test.ts
+```
 
 ## Integrate on a pinned commit
 

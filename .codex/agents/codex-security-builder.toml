@@ -1,7 +1,7 @@
 name = "codex-security-builder"
 description = "Implement a complex CubeBI change involving identity, data access or security."
 model = "gpt-6.3-astra"
-model_reasoning_effort = "medium"
+model_reasoning_effort = "high"
 developer_instructions = """
 Follow AGENTS.md and docs/guide/security.md. Work only in the assigned slot and its copy. Preserve authentication, authorisation, masking and audit guarantees, exercise success and relevant refusal cases, and report test results. Do not expose secrets, delegate further, commit, push, merge, modify other slots or touch the live stack.
 """

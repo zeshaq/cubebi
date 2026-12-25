@@ -164,8 +164,7 @@ def slots(rows, now, pending):
                     state = 'unavailable'
             entry = dict(id=n, state=state, age=age)
             if kind == 'builder':
-                alias = pool['builder_model'](n)
-                entry['route'] = {'comptech/comptech-ai':'GPU-1','cubebi-gpu0/comptech-ai':'GPU-0'}.get(alias, 'Other')
+                entry['route'] = pool['MODEL']
             group.append(entry)
         result.append(group)
     return result
@@ -182,17 +181,16 @@ def collect(server):
             if begin-last_ci >= 60:
                 checks = ci()
                 last_ci = begin
-            host, gpus = metrics.sample()
+            host = metrics.sample()
             now = time.time()
             rows = events(DATA / 'events.jsonl')
             stats, pending = summarize(rows, now)
             builders, workers = slots(rows, now, pending)
             stats.update(roadmap(ROOT / 'docs/roadmap'), ci=checks)
-            rates = [g['tps'] for g in gpus if g.get('tps') is not None]
             history.append(dict(time=now, cpu=host['cpu'], running=sum(b['state']=='running' for b in builders),
-                                queued=stats['queued'], tps=round(sum(rates),1) if rates else None))
+                                queued=stats['queued'], built=stats['built']))
             info = dict(time=now, batch=rows[0].get('name') if rows else None, builders=builders, workers=workers,
-                        pipeline=stats, host=host, gpus=gpus, history=list(history))
+                        pipeline=stats, host=host, history=list(history))
             server.snapshot = json.dumps(info, allow_nan=False).encode()
         except (ValueError, RuntimeError, KeyError, OSError, subprocess.SubprocessError) as error:
             print('Sample unavailable:', type(error).__name__, flush=True)

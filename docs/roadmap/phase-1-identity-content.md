@@ -317,3 +317,4 @@ before closing the phase. Keep environment details in that private record.
 
 - 2026-12-23: Task 1.8.13 split the [operator configuration](/reference/configuration) and
   [test and tooling](/reference/testing) references. Existing bookmarks still work. The contributor guide is in `CONTRIBUTING.md`.
+- 2026-12-26: The owner retired Muse. All 32 source builder slots use Codex with GPT-6.3 Astra. Claude advisory review and the four test workers remain available.

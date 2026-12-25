@@ -22,14 +22,12 @@ Before final review, check every finding left unchanged. Give it a row, a roadma
 ### Source builders and test workers
 See [parallel development](/guide/parallel-development) for dependencies, concurrent documentation changes and handoff.
 
-The Codex coordinator can launch up to **32 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
+The Codex coordinator can launch up to **32 Codex builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
 
-OpenCode defaults to `comptech/comptech-ai`. A host with two approved Muse endpoints can set
-`~/.config/cubebi/builder-models.json` to `["comptech/comptech-ai", "cubebi-gpu0/comptech-ai"]`.
-The pool assigns aliases in order by builder number, repeating the list. Odd slots use the first endpoint and even slots
-use the second. Check the assignments with `./scripts/builder-pool.py status`. The file contains aliases only.
-Keep provider URLs and keys in the local OpenCode configuration. Move the routing file aside to restore the default
-for new launches. Existing processes keep their chosen endpoint. A failed job stays on its worktree for review.
+The pool runs the signed-in Codex CLI with GPT-6.3 Astra and medium reasoning effort.
+Use `--effort high` for changes involving identity, data access or security. Check the CLI login
+with `codex login status`. The pool ignores previous host routing settings. If Codex fails, review
+the worktree before retrying. The coordinator keeps the separate Claude review workflow.
 
 Use `scripts/builder-pool.py batch LABEL` before a trial. Record reviews with `scripts/builder-pool.py review accepted 1 2` (or `reworked` or `discarded`) and finished roadmap work with `scripts/builder-pool.py merged 2.3.1` after merge. These commands only record local events under `.git/cubebi-pool/`. Use a non-sensitive label.
 
@@ -46,7 +44,6 @@ The advisor scans the range for secrets and divides changed files among up to ei
 Install the Claude CLI on the coordinator host and check its login with `claude auth status`.
 Each invocation uses `claude --print --model claude-opus-5-6 --effort high` and sends its diff to
 Anthropic using the signed-in account. Errors or unexpected model usage fail the review.
-OpenCode and the local Muse endpoints still handle builds.
 Each reviewer receives only its diff in a temporary directory with tools denied. Check findings and cross-file
 behavior yourself. Use a smaller range if a group exceeds 48 KB. The advisory result never approves a merge.
 Adding `--ref` to an accepted or corrected review pins the commit and immediately queues web tests,
@@ -54,13 +51,12 @@ waiting for a worker and returning its result. Use `test` to retry or request a 
 End the batch after recording reviews and any merged roadmap IDs. Begin another batch before new work.
 
 Run `python3 -B scripts/pool-dashboard.py` on the development host and open
-[the local pool dashboard](http://127.0.0.1:18732/). Set `CUBEBI_GPU_HOSTS` to a comma-separated list
-of trusted SSH aliases in GPU number order to include host-wide inference samples. The dashboard
+[the local pool dashboard](http://127.0.0.1:18732/). The dashboard
 uses local pool events, Linux counters and recent GitHub CI runs. The chart keeps 120 samples in memory.
 Batch totals survive restarts. Ready counts only check listed prerequisites. Review time includes
 waiting for the coordinator. Only explicitly recorded roadmap IDs contribute to delivery rate.
 
-From the main checkout, use Python 3, Git and OpenCode with the locally configured model alias `comptech/comptech-ai`. Keep credentials out of briefs. For example, after preparing two independent text briefs outside the checkout, run the following commands.
+From the main checkout, use Python 3, Git and the Codex CLI. Keep credentials out of briefs. For example, after preparing two independent text briefs outside the checkout, run the following commands.
 
 ```sh
 ./scripts/builder-pool.py init
@@ -73,7 +69,7 @@ wait "$first"
 wait "$second"
 ```
 
-Each run pins `main` or the supplied `--base REF` once. A busy builder, unexpected branch, dirty worktree (including ignored files) or history that cannot fast-forward is refused. Review all edits even after a failed run. The temporary OpenCode settings disable shell, delegation, external directories and web tools. They are tool permissions, not an OS sandbox. The coordinator checks the diff, runs the secret check from the main checkout with `--repo` pointing to the source worktree, and commits the accepted files there. Reuse a branch after its commits are merged. Preserve divergent work before switching to another task.
+Each run pins `main` or the supplied `--base REF` once. A busy builder, unexpected branch, dirty worktree (including ignored files) or history that cannot fast-forward is refused. Review all edits even after a failed run. Each ephemeral Codex job uses the workspace-write sandbox with shell, web search and subagents disabled. It receives the brief and any attached source through standard input. Attach tracked UTF-8 files from the pinned commit with a separate `--context FILE` for each one. The coordinator checks the diff, runs the secret check from the main checkout with `--repo` pointing to the source worktree, and commits the accepted files there. Reuse a branch after its commits are merged. Preserve divergent work before switching to another task.
 
 **Testing.** Workers 1, 2, 4 and 9 are the four candidates. To reserve one, first confirm its existing work is idle and clean and it has no kept stack. In that numbered worktree create the branch `test-worker/N` from main (replace N with its slot number). On later updates fast-forward that branch to main while idle. Use the existing scratch directories under `/tmp/cubebi-scratch` and rehearsal tickets. Do not use reserved workers manually. To release a worker for another workflow, wait for its jobs to finish and switch it off that branch.
 
