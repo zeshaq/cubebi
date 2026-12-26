@@ -75,6 +75,14 @@ Reject the copy on any error. The verifier checks the signatures on `RELEASE.sha
 
 Only after success, use a separate disposable copy of `bundle/` for the isolated installation. Keep the review, reports and signatures outside that directory. Neither a one-time test key nor a persistent private distribution key grants production approval. See the [standalone acceptance record](/runbooks/standalone#test-candidate-and-release-acceptance).
 
+### Private installation check, 26 December 2026
+
+The [60be023 candidate](https://github.com/zeshaq/cubebi/commit/60be0235469600c9d4d6ea0958b5721ac2a09e49) used `--with-ai` in development mode. On a clean Ubuntu 24.04 guest with no cached Docker images or default internet route, the operator checked the manifest against a separately retained digest. The installer loaded all eleven images, started the base profile with AI off and passed all 207 checks.
+
+The operator then started the optional agent, relay and delivery worker with `--no-build --pull never`, synthetic settings and mail disabled. The internal agent connection and isolation checks passed, the proxy returned HTTP 200 for `/api/health` and the database contained zero schedules.
+
+A dedicated private signing key signed the file list, bundle manifest and inventory. The verifier checked all three signatures, 1,085 files and eleven CycloneDX reports on the build host and on a separate transfer to the guest. Neither pinned Cube image had a verified publisher signature. Keep release mode blocked until both checks pass.
+
 ## Recover on a clean host
 
 This procedure is for a backup made by an installation of the same offline bundle with snapshot support.

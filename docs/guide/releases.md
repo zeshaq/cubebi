@@ -30,20 +30,21 @@ Clone the project, check out the full SHA with `git checkout --detach <sha>`, an
 | `cubebi-platform`, `cubebi-proxy` (client stage) | `node:22-alpine` by digest | Docker Hub (`platform/Dockerfile`, `proxy/Dockerfile`) |
 | `cubebi-proxy` (runtime) | `caddy:2.11.9-alpine` by digest | Docker Hub (`proxy/Dockerfile`) |
 | `cubebi-keycloak`, `cubebi-realm` | `quay.io/keycloak/keycloak:26.8.2` by digest | quay.io (`keycloak/Dockerfile`) |
-| Platform and client packages | `platform/package-lock.json`, `web/package-lock.json` | The `resolved` URLs recorded in each lockfile (npm registry) |
+| Optional AI agent and relay | `node:22-alpine` by digest | Docker Hub (`agent/Dockerfile`, `egress/Dockerfile`) |
+| Platform, client and optional AI packages | `platform/package-lock.json`, `web/package-lock.json`, `agent/package-lock.json` | The `resolved` URLs recorded in each lockfile (npm registry) |
 | Docs site packages | `docs/package-lock.json` | The `resolved` URLs recorded in the lockfile (docs build only) |
 
 The [bill of materials](/reference/versions) lists image digests. The optional docs service reuses the proxy's Node and Caddy pins. The Node stages run `npm ci`. For a complete list of package URLs for a checkout, including optional platform packages, run
 
 ```sh
-node -e 'for (const dir of ["platform","web","docs"]) for (const pkg of Object.values(require("./"+dir+"/package-lock.json").packages)) if (pkg.resolved) console.log(pkg.resolved)' | sort -u
+node -e 'for (const dir of ["platform","web","docs","agent"]) for (const pkg of Object.values(require("./"+dir+"/package-lock.json").packages)) if (pkg.resolved) console.log(pkg.resolved)' | sort -u
 ```
 
 The Compose pull and build logs show the images selected for the host architecture. Retain these with the commit and lockfiles. The [offline docs instructions](getting-started#offline-documentation) cover transferring the built documentation image.
 
 ## Distribution checks
 
-Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker, delivery and standalone HTTPS Compose files, which use the base images. Provision SMTP separately. The optional AI service and test mailbox require their own images outside this archive.
+Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker, delivery and standalone HTTPS Compose files, which use the base images. Provision SMTP separately. The nine-image base archive omits AI. [Build with `--with-ai`](/runbooks/offline-bundle#include-the-optional-ai-services) to include the agent and relay. Both profiles omit the optional renderer and Mailpit test mailbox.
 
 Generate a [local CycloneDX inventory](/runbooks/offline-bundle#generate-a-local-software-bill-of-materials) from the saved images using the separately retained manifest digest. Keep this evidence with the build record.
 

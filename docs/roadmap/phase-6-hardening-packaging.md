@@ -16,11 +16,11 @@ can proceed as soon as the affected features are available.
 |---|---|---|---|---|
 | 6.1.1 | Threat model for the whole stack: who can reach what, with which token. Written in the design pages for boundaries and for the token on each hop. | M | | ✅ |
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ✅ |
-| 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy). Critical npm advisories block unless allowlisted. Trivy reports critical filesystem findings. Image-level clearance remains to be demonstrated at release. | S | 1.1.3 | ✅ |
+| 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy). Critical npm advisories block unless allowlisted. The Trivy filesystem check is report-only. CI coverage of built images remains open. | S | 1.1.3 | ☐ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ✅ |
 | 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test). The runbook names every key. A source test rejects secret environment values in console calls, and Cube proxy errors drop URL passwords. | S | | ✅ |
-| 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
+| 6.1.7 | Independent security review of the finished code and release images. Resolve all high-severity findings before release. | M | 6.1.2 | ☐ |
 
 ### 6.2 Backup, restore and upgrades
 
@@ -133,3 +133,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 
 - 2026-12-26: For 6.1.5, confirmed trusted HTTPS sign-in forms on Chromium, Firefox and Linux WebKit on the private pilot. Verified SMTP submission and a streamed synthetic DeepSeek answer. Native Safari and the remaining cookie checks are still pending. The review of deployment guidance clarified HTTPS request limits and worker spending settings.
 - 2026-12-26: For 6.3.2, added an optional eleven-image AI bundle, exact inventory checks and a release build mode requiring the vendor’s verified Cube and Cube Store identity. The pinned images still need verifiable vendor signatures. Keep 6.1.7 and 6.6.5 open for review of the final revision and publication.
+- 2026-12-26: Recorded [inbox delivery and the independent review](/runbooks/standalone#subsequent-private-pilot) and the [signed eleven-image installation](/runbooks/offline-bundle#private-installation-check-26-december-2026). Reopened 6.1.3 because Trivy checks the filesystem only. The private review leaves 6.1.7 open. Native Safari and cookie checks, vendor verification and publication remain pending under 6.1.5, 6.3.2 and 6.6.5.
