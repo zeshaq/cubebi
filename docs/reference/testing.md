@@ -660,6 +660,13 @@ npm --prefix web run build
 ./scripts/test-demo-ui.sh
 ```
 
+For the production review, run `./scripts/test-demo-ui.sh --release` after the same build.
+The release checks hold a measure response until a newer grain response has arrived, verify the
+loading state and reset, and emulate print media on the second dashboard tab. They run in both
+themes at desktop and phone widths. Run the full copy tests separately for changes in grants,
+conflicting edits and date filters. Run the renderer fixture in `tests/ui/demo/render-output.mjs`
+for dashboard and tile files in both formats.
+
 The static job runs the built client in Chromium. The container has only loopback access. It uses the seven report
 definitions from `scripts/seed-demo.sh` with fixed local API and Cube responses, including fixed dates. A new demo seed
 enables cross-filtering. Existing dashboards keep their settings. The browser chooses Last 90 days, filters by product,

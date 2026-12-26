@@ -92,7 +92,8 @@ print output with files from the renderer. Record the four blocker results in th
 The dashboard tests in `tests/ui/pages/` exercise revoked access, rejected saves, navigation, delayed
 queries and rapid creation. The offline browser suite checks temporary filters and stalled downloads.
 The renderer fixture in `tests/ui/demo/render-output.mjs` checks a non-first tab in PDF and PNG.
-Repeat the four blocker checks on the release candidate. Include metric and grain changes and late replies.
+The [candidate record](/history/datamesh-review) identifies the checks for all four blockers.
+Run `scripts/test-demo-ui.sh --release` after the web build to include metric and grain changes and late replies.
 
 The 6.1.2 matrix checks exact permission names across registered routes, CSRF on writes and Cube
 requests under simulated roles. The independent review in 6.1.7 remains open.

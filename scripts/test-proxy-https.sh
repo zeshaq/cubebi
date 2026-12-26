@@ -10,7 +10,7 @@ node_image=$(awk '$1=="FROM" && $2 ~ /^node:/ { print $2; exit }' proxy/Dockerfi
 cleanup() {
   docker rm -f "$tag-backend" "$tag" "$tag-default" >/dev/null 2>&1 || :
   docker image rm "$image" >/dev/null 2>&1 || :
-  rm -r -- "$tmp"
+  rm -rf -- "$tmp"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM

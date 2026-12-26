@@ -123,7 +123,9 @@ synthetic limits and the accepted 19c settings. Deployment values stay private. 
 [release runbook](/runbooks/datamesh-release) covers the product declaration, pinned inventory, build,
 settings and read-only checks. The governed platform uses external sign-in and measures without local Cube or Keycloak.
 
-For 5.10.6, include the [dashboard regression checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening)
+The [5.10.6 review record](/history/datamesh-review) tracks the code candidate, independent
+review, local checks and remaining deployment evidence. The [load procedure](/runbooks/datamesh-release#record-the-governed-load-run)
+requires an approved DataMesh lab. For 5.10.6, include the [dashboard regression checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening)
 and a sustained multi-user run against the governed service. The local demo load test does not establish DataMesh capacity.
 
 ## Exit criteria

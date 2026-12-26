@@ -68,10 +68,28 @@ describe('HTTPS request budgets', () => {
     expect(ask('/cubejs-api/v1/load', '').status).toBe(200);
   });
 
+  it('shares a budget within an IPv6 /64 and normalizes mapped IPv4 peers', () => {
+    const { ask } = service();
+    const path = '/api/auth/login';
+    for (let i = 0; i < 30; i++) {
+      expect(ask(path, '2001:db8:0:1::' + i.toString(16)).status).toBe(200);
+      expect(ask(path, '192.0.2.1').status).toBe(200);
+    }
+    expect(ask(path, '2001:0DB8:0:1::ff').status).toBe(429);
+    expect(ask(path, '2001:db8:0:2::1').status).toBe(200);
+    expect(ask(path, '::ffff:192.0.2.1').status).toBe(429);
+    expect(ask(path, '::ffff:c000:201').status).toBe(429);
+    expect(ask(path, '192.0.2.2').status).toBe(200);
+    for (const prefix of ['64:ff9b::', '::']) {
+      for (let i = 0; i < 30; i++) expect(ask(path, prefix + '192.0.2.1').status).toBe(200);
+      expect(ask(path, prefix + 'c000:201').status).toBe(429);
+    }
+  });
+
   it('bounds tracking, shares overflow and reclaims idle addresses without evicting active ones', () => {
     const { ask, advance } = service();
     const path = '/api/auth/login';
-    for (let i = 0; i < 4096; i++) expect(ask(path, '2001:db8::' + i.toString(16)).status).toBe(200);
+    for (let i = 0; i < 4096; i++) expect(ask(path, '2001:db8:' + i.toString(16) + '::1').status).toBe(200);
     for (let i = 0; i < 30; i++) expect(ask(path, '192.0.2.3').status).toBe(200);
     expect(ask(path, '192.0.2.4').status).toBe(429);
     expect(ask(path, '2001:db8::1').status).toBe(200);

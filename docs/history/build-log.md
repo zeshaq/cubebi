@@ -11295,3 +11295,16 @@ The existing 56 dashboard browser checks passed on a seeded copy. Additional bro
 [four release blockers and four follow-ups](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening).
 All eight fixes remain open. The local load sample completed 96 views across 16 demo sessions.
 The full release rehearsal, rendered file comparisons and governed DataMesh load tests remain open.
+
+## 2026-12-26 · DataMesh production review
+
+The [candidate review](/history/datamesh-review) covers the governed client from
+[PR 132](https://github.com/zeshaq/cubebi/pull/132) and the fixes in
+[PR 133](https://github.com/zeshaq/cubebi/pull/133). The initial simulator run used a source archive.
+The inventory check needs Git history, so we repeated the run in an isolated checkout. All 34 tests passed.
+
+For Phase 1, the evidence follows ADRs 0025 and 0028 for sign-in and per-person identity, 0030 for
+row access and masking, 0031 and 0041 for roles and sharing, and 0032 for the audit trail.
+The fresh and upgraded copies both passed 211 verification checks on `222b41d`. The PR records the
+API and browser results for the same revision. The private environment record remains unconfirmed.
+No phase tag or live switch was made.

@@ -8,8 +8,8 @@ mount=()
 if [[ $# == 1 && $1 == --record ]]; then
   test -f "$reference" || touch "$reference"
   mount=(-v "$PWD/$reference:/ui/demo/sales-overview.json:rw")
-elif (( $# )); then
-  echo 'usage: scripts/test-demo-ui.sh [--record]' >&2
+elif (( $# )) && [[ $# != 1 || $1 != --release ]]; then
+  echo 'usage: scripts/test-demo-ui.sh [--record | --release]' >&2
   exit 2
 fi
 test -s web/client/dist/index.html || { echo 'Build web/ first' >&2; exit 1; }

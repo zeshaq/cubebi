@@ -99,9 +99,26 @@ export default async function dashboardEditor(t) {
       t.ok((await tab.text('.save-errors')).includes('Keep this text'), 'rejected text is available');
       t.equal(await tab.eval(() => document.querySelector('.toolbar input').value), 'Newer draft', 'latest draft shown');
       await tab.click('.save-errors button', 'Discard edit');
-      await tab.follow('#/dashboards');
-      t.equal(await tab.text('h1'), 'Dashboards', 'can leave after discarding');
+      await tab.eval(() => history.back());
+      await tab.waitFor(() => document.querySelector('h1')?.innerText === 'Dashboards', 'Back after discarding');
       t.equal((await request(owner, 'GET', path + '/draft')).body.description, 'Newer draft', 'no automatic replay');
+    }));
+
+  await t.check('a blocked Back preserves the list entry and the latest editor address', () =>
+    withDashboard(t, async ({ owner, path, address, edit }) => {
+      const tab = await owner.tab();
+      await openEditor(tab, address);
+      await edit('Another revision');
+      tab.allowStatus(path + '/draft', 409);
+      await tab.fill('.toolbar input', 'Keep after Back');
+      await tab.eval(() => history.back());
+      await tab.waitFor(hash => location.hash === hash && document.querySelector('.save-errors'),
+        'return to the editor with the conflict', { args: [address] });
+      t.ok((await tab.text('.save-errors')).includes('Keep after Back'), 'rejected edit stays available');
+      await tab.click('.save-errors button', 'Discard edit');
+      await tab.eval(() => history.back());
+      await tab.waitFor(() => document.querySelector('h1')?.innerText === 'Dashboards', 'original list entry');
+      t.equal((await request(owner, 'GET', path + '/draft')).body.description, 'Another revision', 'newer draft preserved');
     }));
 
   await t.check('Back saves a focused description before leaving', () =>

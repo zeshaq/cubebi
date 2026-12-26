@@ -433,7 +433,7 @@ The development Compose stack keeps its loopback addresses. For the external ide
 set `CUBEBI_PROXY_TLS=1` and the same `CUBEBI_PUBLIC_URL` on the proxy and platform. Use a lower-case
 HTTPS origin such as `https://reports.example.test` with no trailing slash. Include a port only when it
 differs from 443. Leave `CUBEBI_ALLOWED_HOSTS` empty or set it to that single hostname without the port.
-Only development mode needs `KEYCLOAK_PUBLIC_URL` set to the origin followed by `/auth`.
+Unless governed measures are configured, set `KEYCLOAK_PUBLIC_URL` to the origin followed by `/auth`, even with external sign-in.
 Supply all five external OIDC addresses over HTTPS and the external client credentials.
 
 Map the public port to the proxy's 8443 listener. Mount the certificate chain at `/run/tls/cert.pem`
@@ -442,7 +442,8 @@ private. Only the proxy should supply the client address header. The proxy repla
 address, limits backend bodies to 1 MiB and sends HSTS for the configured authority. There is no local
 Keycloak listener in this mode. The session cookie uses the `__Host-` prefix.
 
-Each platform process allows a burst of 30 login and callback requests per address, refilling one every
+Each platform process counts clients by IPv4 address or IPv6 /64 network. IPv4-mapped IPv6 addresses
+share the corresponding IPv4 budget. Each client can burst to 30 login and callback requests, refilling one every
 two seconds. Other API requests have a burst of 300 and refill at 20 per second. A refusal returns 429
 with `Retry-After`. Clients behind one upstream proxy share its budget. Run `scripts/test-proxy-https.sh`
 for the isolated certificate, host and request checks.

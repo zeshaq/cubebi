@@ -22,6 +22,9 @@ test('a single grouped query can select a measure or dimension and use dashboard
 test('the fixture refuses unsupported, malformed or unrecognised queries including nested settings', () => {
   for (const value of [null, false, [], 'sql', {}, { measures: null }, { measures: [] }]) assert.equal(validateQuery(value), false);
   for (const patch of [
+    { dimensions: ['orders.count'] }, { measures: ['orders.region'] },
+    { timeDimensions: [{ ...time, dimension: 'orders.count' }] },
+    { timeDimensions: [{ ...time, dimension: 'orders.kind' }] },
     { sql: 'unsupported' }, { measures: ['other.count'] }, { dimensions: ['orders.region.day'] },
     { timeDimensions: [{ ...time, dateRange: 'today\n' }] },
     { timeDimensions: [{ ...time, compareDateRange: ['today'] }] },

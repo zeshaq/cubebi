@@ -9,7 +9,8 @@ The [AI check](/guide/ai-check) can suggest a sample question from visible model
 
 **Dashboard hardening.** The [production review](phase-6-hardening-packaging#_6-7-dashboard-hardening) identified four release blockers (6.7.1–6.7.4) and four follow-ups (6.7.5–6.7.8). Development tests cover all eight items, including long labels and KPI sizing at phone widths. Repeat the blocker checks on the release candidate. [Track 5D](phase-5-ops-modeling-lakes#_5-10-cubebi-on-datamesh) records DataMesh 19c acceptance and the remaining CubeBI checks.
 
-The [DataMesh release handoff](/runbooks/datamesh-release) and offline 19c fixtures are ready. The governed client (5.10.3) passes offline integration checks. Production review (5.10.6) and DataMesh lab acceptance (5.10.5) remain open.
+The [DataMesh release handoff](/runbooks/datamesh-release) and offline 19c fixtures are ready. The governed client (5.10.3) passes offline integration checks. The [production review](/history/datamesh-review) is in progress.
+The governed load run (5.10.6) and DataMesh lab acceptance (5.10.5) remain open.
 
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
