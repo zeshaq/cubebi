@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import nodemailer from 'nodemailer';
+import { isRelayHost } from '../passthrough.js';
 
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -27,13 +28,17 @@ function smtpConfig() {
   const {
     CUBEBI_SMTP_HOST: host,
     CUBEBI_SMTP_PORT: portText,
+    CUBEBI_SMTP_PASSTHROUGH: passthrough = 'false',
     CUBEBI_SMTP_FROM: from,
     CUBEBI_SMTP_USER: user = '',
     CUBEBI_SMTP_PASSWORD: pass = '',
   } = process.env;
+  if (passthrough !== 'true' && passthrough !== 'false') return;
   if (!host || (!isHostname(host) && !isIP(host)) || !from || !isMailbox(from)) return;
   if (!portText || !/^[1-9]\d{0,4}$/.test(portText) || Number(portText) > 65535) return;
   const port = Number(portText);
+  const relay = passthrough === 'true';
+  if (relay && (!isRelayHost(host) || (port !== 465 && port !== 587))) return;
   const mailpit = host === 'mailpit' && port === 1025;
   if (user || pass) {
     if (mailpit || !user.trim() || !pass.trim() || CONTROL.test(user) || CONTROL.test(pass)) return;
@@ -42,13 +47,18 @@ function smtpConfig() {
   return {
     from,
     options: {
-      host,
-      port,
+      // Only the TCP destination changes. The upstream selects the TLS mode and identity.
+      host: relay ? 'smtp-egress' : host,
+      port: relay ? 2525 : port,
       ...(user ? { auth: { user, pass } } : {}),
       secure: port === 465,
       requireTLS: !mailpit && port !== 465,
       ignoreTLS: mailpit,
-      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' as const },
+      tls: {
+        rejectUnauthorized: true,
+        minVersion: 'TLSv1.2' as const,
+        ...(relay ? { servername: host } : {}),
+      },
       dnsTimeout: 5_000,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,

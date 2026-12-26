@@ -89,8 +89,9 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 |---|---|---|
 | `CUBEBI_DELIVERIES` | Off in the base stack | The delivery overlay sets `true` on platform and worker. Include the worker overlay first. Delivery requires the local Keycloak directory, its directory client secret and standalone Cube. |
 | `CUBEBI_MAIL_ENABLED` | `false` | Set to `true` for the email option on both services. The recipient is the subscriber's current verified Keycloak address. |
-| `CUBEBI_SMTP_HOST` | Empty | Worker only. Use the relay hostname or IP address, without a URL scheme or port. |
+| `CUBEBI_SMTP_HOST` | Empty | Use the relay hostname or IP address without a URL scheme or port. The isolated SMTP profile requires a fully qualified DNS name and passes it to the worker and TCP forwarder. |
 | `CUBEBI_SMTP_PORT` | `587` | Integer from 1 through 65535 without leading zeros. The worker uses implicit TLS on 465 and requires STARTTLS on other relay ports. The local Mailpit exception is described below. |
+| `CUBEBI_SMTP_PASSTHROUGH`, `CUBEBI_SMTP_PEER` | Unset | Fixed by the [isolated SMTP overlay](/runbooks/standalone#isolate-a-fresh-https-copy). The worker connects through `smtp-egress:2525` and verifies the original hostname. Only upstream 465 and 587 are supported. The forwarder accepts only the worker’s private IPv4 address. |
 | `CUBEBI_SMTP_FROM` | Empty | A single sender mailbox with a dotted domain, without a display name. |
 | `CUBEBI_SMTP_USER`, `CUBEBI_SMTP_PASSWORD` | Both empty | Supply both privately to authenticate to a relay. Leave both empty for local capture. Only the worker needs these settings. |
 | `CUBEBI_PUBLIC_URL` | `http://127.0.0.1:18450` | The worker uses this for report links. The standalone HTTPS overlay requires a canonical HTTPS origin and applies it to the worker, platform, proxy, Keycloak and realm setup together. The base app uses a fixed Compose anchor. |
@@ -98,7 +99,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The Mailpit overlay sets mail on, overrides the worker's destination with `mailpit:1025`, sets the sender to `reports@cubebi.test` and clears both credentials. Only this host and port combination permits plaintext SMTP. The overlay sets `NODE_ENV=development` on the worker so it accepts an HTTP loopback report link. Mailpit sets `MP_MAX_MESSAGES=100`. Use synthetic data and protect access to the [capture page](/runbooks/standalone#test-scheduled-mail-locally).
 
-The base proxy and platform default to `CUBEBI_PROXY_TLS=0`. Setting it to `1` alone requires an external identity provider with five HTTPS addresses. Scheduled delivery requires local Keycloak. For a fresh [standalone HTTPS rehearsal](/runbooks/standalone#rehearse-https-with-local-keycloak), the final overlay also sets `CUBEBI_LOCAL_KEYCLOAK_TLS=1` on the platform, proxy and worker. It pins `KEYCLOAK_URL` to `https://keycloak:8443/auth`, mounts the internal CA from `CUBEBI_TLS_DIR` and sets `CUBEBI_OIDC_CA_FILE` on the platform and worker. Keep all other `CUBEBI_OIDC_*` settings empty and the default cookie prefix. Never combine this profile with Mailpit or an external provider.
+The base proxy and platform default to `CUBEBI_PROXY_TLS=0`. Setting it to `1` alone requires an external identity provider with five HTTPS addresses. Scheduled delivery requires local Keycloak. For a fresh [standalone HTTPS rehearsal](/runbooks/standalone#rehearse-https-with-local-keycloak), the standalone HTTPS overlay also sets `CUBEBI_LOCAL_KEYCLOAK_TLS=1` on the platform, proxy and worker. It pins `KEYCLOAK_URL` to `https://keycloak:8443/auth`, mounts the internal CA from `CUBEBI_TLS_DIR` and sets `CUBEBI_OIDC_CA_FILE` on the platform and worker. Keep all other `CUBEBI_OIDC_*` settings empty and the default cookie prefix. Never combine this profile with Mailpit or an external provider.
 
 ### Optional AI and rendering services
 

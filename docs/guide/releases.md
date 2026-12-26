@@ -44,7 +44,7 @@ The Compose pull and build logs show the images selected for the host architectu
 
 ## Distribution checks
 
-Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker, delivery and standalone HTTPS Compose files, which use the base images. Provision SMTP separately. The nine-image base archive omits AI. [Build with `--with-ai`](/runbooks/offline-bundle#include-the-optional-ai-services) to include the agent and relay. Both profiles omit the optional renderer and Mailpit test mailbox.
+Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker, delivery, standalone HTTPS and optional network isolation Compose files, which use the base images. Provision SMTP separately. The nine-image base archive omits AI. [Build with `--with-ai`](/runbooks/offline-bundle#include-the-optional-ai-services) to include the agent and relay. Both profiles omit the optional renderer and Mailpit test mailbox.
 
 Generate a [local CycloneDX inventory](/runbooks/offline-bundle#generate-a-local-software-bill-of-materials) from the saved images using the separately retained manifest digest. Keep this evidence with the build record.
 

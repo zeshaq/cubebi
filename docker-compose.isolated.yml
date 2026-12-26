@@ -1,0 +1,57 @@
+# Fresh standalone HTTPS installations only. Apply after standalone-https.
+# Keep the base services internal. Docker needs a normal bridge to publish
+# the loopback port, so only a keyless TCP forwarder sits on that bridge.
+services:
+  # Only the isolated SMTP overlay can enable mail in this profile.
+  platform:
+    environment:
+      CUBEBI_MAIL_ENABLED: "false"
+  worker:
+    environment:
+      CUBEBI_MAIL_ENABLED: "false"
+  proxy:
+    ports: !reset []
+    networks:
+      front-link:
+        ipv4_address: &proxy 10.246.30.50
+  https-entry:
+    image: cubebi-platform:local
+    pull_policy: never
+    command: ["node", "dist/passthrough-main.js", "https"]
+    depends_on: [proxy]
+    # Keep the destination local even when the proxy is being recreated.
+    extra_hosts:
+      proxy: *proxy
+    ports:
+      - "127.0.0.1:18450:8443"
+    networks:
+      front-link:
+        ipv4_address: 10.246.30.51
+      front-port: {}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 32
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(8443,'127.0.0.1').on('connect',function(){this.end()})"]
+      timeout: 5s
+      interval: 30s
+networks:
+  cubebi-net:
+    internal: true
+  front-link:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.246.30.48/28
+  front-port:
+    ipam:
+      config:
+        - subnet: 10.246.30.64/28

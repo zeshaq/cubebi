@@ -1,0 +1,49 @@
+# Optional, after docker-compose.isolated.yml. No credentials on the TCP relay.
+services:
+  platform:
+    environment:
+      CUBEBI_MAIL_ENABLED: ${CUBEBI_MAIL_ENABLED:-false}
+  worker:
+    depends_on:
+      smtp-egress: { condition: service_started }
+    environment:
+      CUBEBI_MAIL_ENABLED: ${CUBEBI_MAIL_ENABLED:-false}
+      CUBEBI_SMTP_PASSTHROUGH: "true"
+    networks:
+      smtp-link:
+        ipv4_address: &worker 10.246.30.82
+  smtp-egress:
+    image: cubebi-platform:local
+    pull_policy: never
+    command: ["node", "dist/passthrough-main.js", "smtp"]
+    environment:
+      CUBEBI_SMTP_HOST: ${CUBEBI_SMTP_HOST:?set the approved SMTP hostname}
+      CUBEBI_SMTP_PORT: ${CUBEBI_SMTP_PORT:-587}
+      CUBEBI_SMTP_PEER: *worker
+    networks:
+      smtp-link:
+        ipv4_address: 10.246.30.83
+      smtp-uplink: {}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 32
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      disable: true
+networks:
+  smtp-link:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.246.30.80/28
+  smtp-uplink:
+    ipam:
+      config:
+        - subnet: 10.246.30.96/28
