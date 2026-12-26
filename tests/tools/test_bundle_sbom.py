@@ -14,6 +14,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts/bundle-sbom.py"
 REVISION = "0123456789abcdef" * 2 + "01234567"
 PREFIX = f"cubebi-build-{REVISION[:12]}-abcdefghij"
 NAMES = "cube db-setup docs keycloak platform proxy realm store postgres".split()
+AI_NAMES = NAMES + ["agent", "egress"]
 
 
 def digest(data):
@@ -83,8 +84,11 @@ class BundleSbomTest(unittest.TestCase):
         syft.chmod(0o700)
         (self.root / "python3").symlink_to(sys.executable)
         (self.bundle / "REVISION").write_text(REVISION + "\n")
+        self.write_mapping(NAMES)
+
+    def write_mapping(self, names):
         (self.bundle / "IMAGES").write_text("".join(
-            f"{PREFIX}-{name}:local cubebi-{name}:local\n" for name in NAMES
+            f"{PREFIX}-{name}:local cubebi-{name}:local\n" for name in names
         ))
 
     def make_bundle(self, names=NAMES):
@@ -125,15 +129,22 @@ class BundleSbomTest(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.output))
 
     def test_inventory(self):
-        checksum = self.make_bundle()
+        self.assert_inventory(NAMES)
+
+    def test_ai_inventory(self):
+        self.write_mapping(AI_NAMES)
+        self.assert_inventory(AI_NAMES)
+
+    def assert_inventory(self, names):
+        checksum = self.make_bundle(names)
         result = self.invoke(checksum)
         self.assertEqual(result.returncode, 0, result.stderr)
         inventory = json.loads((self.output / "inventory.json").read_bytes())
         self.assertEqual(inventory["revision"], REVISION)
         self.assertEqual(inventory["manifestSha256"], checksum)
         images = inventory["images"]
-        self.assertCountEqual([i["tag"] for i in images], [f"cubebi-{n}:local" for n in NAMES])
-        self.assertCountEqual(self.log.read_text().splitlines(), [f"cubebi-{n}" for n in NAMES])
+        self.assertCountEqual([i["tag"] for i in images], [f"cubebi-{n}:local" for n in names])
+        self.assertCountEqual(self.log.read_text().splitlines(), [f"cubebi-{n}" for n in names])
         for entry in images:
             name = entry["tag"].split(":")[0]
             service = name[len("cubebi-"):]
@@ -169,6 +180,31 @@ class BundleSbomTest(unittest.TestCase):
         mapping = self.bundle / "IMAGES"
         mapping.write_text(mapping.read_text().replace(" cubebi-cube:local", " cubebi-extra:local"))
         self.reject(self.make_bundle())
+        self.assertFalse(self.log.exists())
+
+    def test_incomplete_ai_pair(self):
+        for service in ("agent", "egress"):
+            with self.subTest(only=service):
+                names = NAMES + [service]
+                self.write_mapping(names)
+                self.reject(self.make_bundle(names))
+                self.assertFalse(self.log.exists())
+
+    def test_ai_bundle_requires_all_base_images(self):
+        names = AI_NAMES[1:]
+        self.write_mapping(names)
+        self.reject(self.make_bundle(names))
+        self.assertFalse(self.log.exists())
+
+    def test_extra_ai_bundle_image(self):
+        names = AI_NAMES + ["extra"]
+        self.write_mapping(names)
+        self.reject(self.make_bundle(names))
+        self.assertFalse(self.log.exists())
+
+    def test_duplicate_ai_mapping(self):
+        self.write_mapping(AI_NAMES + ["agent"])
+        self.reject(self.make_bundle(AI_NAMES))
         self.assertFalse(self.log.exists())
 
     def test_input_symlink(self):

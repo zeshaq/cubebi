@@ -15,6 +15,12 @@ The private test candidate for [`664b109`](https://github.com/zeshaq/cubebi/comm
 
 Local mail capture and simulated AI runs leave external delivery and paid model quality unmeasured. Keep those channels disabled until separately approved. Tagging and publication (6.6.5) remain pending.
 
+### Subsequent private pilot
+
+The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The mail server accepted one test link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
+
+These observations do not establish native Safari behavior, delivery into the inbox, measured model quality or release approval. Preserve the evidence for the final release separately. For AI packaging, see [the optional bundle profile](/runbooks/offline-bundle#include-the-optional-ai-services).
+
 ## Start a new installation
 
 From the repository root on a clean host, run the following commands.

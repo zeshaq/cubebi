@@ -8,6 +8,12 @@ import re
 import subprocess
 
 
+BASE_TAGS = {f'cubebi-{name}:local' for name in (
+    'cube', 'db-setup', 'docs', 'keycloak', 'platform', 'postgres', 'proxy', 'realm', 'store'
+)}
+EXTENDED_TAGS = BASE_TAGS | {'cubebi-agent:local', 'cubebi-egress:local'}
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -44,6 +50,22 @@ def manifest(path, names):
     return entries
 
 
+def image_tags(path, revision):
+    sources = set()
+    targets = set()
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        require(len(fields) == 2, 'invalid image mapping')
+        source, target = fields
+        require(target in EXTENDED_TAGS and target not in targets, 'duplicate or unexpected target')
+        pattern = 'cubebi-build-' + revision[:12] + '-[a-z0-9]+-' + re.escape(target.removeprefix('cubebi-'))
+        require(re.fullmatch(pattern, source) and source not in sources, 'invalid build tag')
+        sources.add(source)
+        targets.add(target)
+    require(targets in (BASE_TAGS, EXTENDED_TAGS), 'incomplete image list')
+    return targets
+
+
 def verify(root, fingerprint, revision):
     require(re.fullmatch('[0-9a-f]{64}', fingerprint), 'expected a SHA-256 public key fingerprint')
     require(re.fullmatch('[0-9a-f]{40}', revision), 'expected a full Git revision')
@@ -76,9 +98,8 @@ def verify(root, fingerprint, revision):
     index = json.loads((root / 'inventory/inventory.json').read_bytes())
     require(index['revision'] == revision and index['manifestSha256'] == outer['bundle/SHA256SUMS'],
             'inventory does not match bundle')
-    tags = [line.split()[1] for line in (root / 'bundle/IMAGES').read_text().splitlines()]
-    require(len(tags) == len(set(tags)) == 9 and
-            sorted(image['tag'] for image in index['images']) == sorted(tags), 'inventory image mismatch')
+    tags = image_tags(root / 'bundle/IMAGES', revision)
+    require(sorted(image['tag'] for image in index['images']) == sorted(tags), 'inventory image mismatch')
     reports = {name for name in names if name.startswith('inventory/') and name != 'inventory/inventory.json'}
     require(len(reports) == len(tags), 'unexpected inventory files')
     for image in index['images']:
@@ -87,7 +108,7 @@ def verify(root, fingerprint, revision):
                 outer['inventory/' + name] == image['sha256'],
                 'inventory report mismatch')
         reports.remove('inventory/' + name)
-    print(f'Verified test candidate {revision}: 3 signatures, {len(outer)} files, 9 image reports.')
+    print(f'Verified test candidate {revision}: 3 signatures, {len(outer)} files, {len(tags)} image reports.')
 
 
 if __name__ == '__main__':

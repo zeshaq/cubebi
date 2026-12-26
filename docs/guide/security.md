@@ -334,10 +334,9 @@ they are named here by number. The other items are the invariants the decision r
 These are gaps in the controls above that a decision record, a roadmap task or the configuration reference already
 records, each with the task that would close it, or "no roadmap task". The list is not complete: other recorded
 limitations (about `.env` and backups, restores and roll-backs, and narrower cases) appear in [Known limitations](/guide/limitations).
-Further hardening (a threat model, container hardening, dependency scanning, secret rotation and an independent
-review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
+[Epic 6.1](/roadmap/phase-6-hardening-packaging) records the threat model, container controls, dependency checks and rotation procedures. Final HTTPS acceptance and independent release review remain open.
 
-- **Plain HTTP on loopback.** No TLS, no `Strict-Transport-Security`, a session cookie without the `__Host-` prefix,
+- **Base profile on loopback.** Plain HTTP with no TLS, no `Strict-Transport-Security`, a session cookie without the `__Host-` prefix,
   and the sign-in library's `allowInsecureRequests` on. The install must not be exposed beyond localhost
   ([ADR 0021](/decisions/0021-caddy-single-entry), [ADR 0025](/decisions/0025-sign-in-and-sessions)). Closed by task
   [6.1.5](/roadmap/phase-6-hardening-packaging).
@@ -352,9 +351,7 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
   the real one, and so capture the password ([ADR 0025](/decisions/0025-sign-in-and-sessions)). `verify.sh` detects
   such a listener on this host, not on the machine of a person who comes in through an SSH tunnel; task 6.1.5
   re-checks it once there is a real host name.
-- **No rate limits** on sign-in and the APIs. Realm `cubebi`'s brute-force detection, which locks an account after
-  failed passwords, is a separate control, and it does not cover realm `master` (next item). Rate limits are part of
-  task 6.1.5.
+- **Rate limits depend on the profile.** The base HTTP platform has none. The HTTPS profile limits platform sign-in and callback requests separately from other API calls. This does not cover password entry handled by Keycloak. Realm `cubebi` has separate brute-force detection, which does not cover realm `master`.
 - **Realm `master` has no brute-force detection.** The admin console on `127.0.0.1:18456` signs in to realm `master`,
   whose token endpoint is open there to every local user of the host; only the generated administrator password
   protects it ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy), consequences). That administrator sets every

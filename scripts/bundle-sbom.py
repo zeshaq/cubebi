@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 
 IMAGES = {'cube', 'db-setup', 'docs', 'keycloak', 'platform', 'postgres', 'proxy', 'realm', 'store'}
+AI_TARGETS = {'cubebi-agent:local', 'cubebi-egress:local'}
 INPUTS = ('REVISION', 'IMAGES', 'images.tar')
 
 
@@ -41,7 +42,7 @@ def snapshot(bundle, expected, work):
 
 def mappings(work, revision):
     tags = {}
-    remaining = {'cubebi-' + image + ':local' for image in IMAGES}
+    remaining = {'cubebi-' + image + ':local' for image in IMAGES} | AI_TARGETS
     for line in (work / 'IMAGES').read_text().splitlines():
         source, target = line.split()
         require(target in remaining, 'duplicate or unexpected target')
@@ -49,7 +50,7 @@ def mappings(work, revision):
         pattern = 'cubebi-build-' + revision[:12] + '-[a-z0-9]+-' + re.escape(target.removeprefix('cubebi-'))
         require(re.fullmatch(pattern, source) and source not in tags, 'invalid build tag')
         tags[source] = target
-    require(not remaining, 'incomplete image list')
+    require(not remaining or remaining == AI_TARGETS, 'incomplete image list')
     return tags
 
 
