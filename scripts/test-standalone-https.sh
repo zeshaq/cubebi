@@ -47,9 +47,9 @@ for pair in "${pairs[@]}"; do
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$name" \
     -addext "subjectAltName=DNS:$name" -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
   chmod 444 "$dir/cert.pem"
-  uid=1000
-  if [[ $name == reports.example.test ]]; then uid=65534; fi
-  setfacl -m "u:$uid:r" "$dir/key.pem"
+  # The 0700 parent stays private. Only the service mounting this
+  # subdirectory receives its key's group in the disposable copy.
+  chmod 440 "$dir/key.pem"
 done
 cp "$tmp/keycloak/cert.pem" "$tmp/ca.pem"
 chmod 444 "$tmp/ca.pem"
@@ -112,6 +112,11 @@ if isolated:
               socket => socket.end()).listen(465, '0.0.0.0');
         '''],
     }
+# Alpine sh tests mode bits for -r and can reject a valid named-user ACL.
+for service, folder in [('proxy', 'front'), ('keycloak', 'keycloak'), ('tls-fixture', 'smtp')]:
+    if service in services:
+        key = pathlib.Path(root) / folder / 'key.pem'
+        services[service]['group_add'] = [str(key.stat().st_gid)]
 if services['worker']['environment']['CUBEBI_MAIL_ENABLED'] != 'false':
     sys.exit('Expected mail off')
 (pathlib.Path(root) / 'copy.json').write_text(json.dumps({
