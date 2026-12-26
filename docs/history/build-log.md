@@ -11308,3 +11308,9 @@ row access and masking, 0031 and 0041 for roles and sharing, and 0032 for the au
 The fresh and upgraded copies both passed 211 verification checks on `222b41d`. The PR records the
 API and browser results for the same revision. The private environment record remains unconfirmed.
 No phase tag or live switch was made.
+
+## 2026-12-26 — Usage and recovery ([PR 134](https://github.com/zeshaq/cubebi/pull/134))
+
+Added aggregate Admin usage, retention and redaction, remaining Compose limits and private backup sets.
+Updated pre-migration restore fixtures to flatten partitions and refreshed the security guide after port lines moved.
+Backup scheduling and the clean-host drill remain open.

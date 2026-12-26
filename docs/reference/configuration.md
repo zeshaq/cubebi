@@ -86,6 +86,7 @@ checks `util.inspect` and `JSON.stringify`). The platform asks the identity prov
 |---|---|---|
 | `CUBEJS_API_SECRET` | none | Required, not empty |
 | `APP_DB_URL` | none | Required: a `postgres://` or `postgresql://` URL with a host and a database name |
+| `CUBEBI_QUERY_LOG_RETENTION_DAYS` | 30 | Whole days from 1 through 3650, each 24 hours. Applies only to query history |
 | `CUBEBI_INTERNAL_TOKEN` | empty | Optional; when empty, `/internal/query-log` refuses every request |
 | `CUBEBI_ALLOWED_HOSTS` | empty | Comma-separated host names, trimmed and lower-cased |
 | `CUBEBI_PUBLIC_URL` | none (`docker-compose.yml` sets the anchor `app-public-url`, `http://127.0.0.1:18450`) | Required: exactly the shape the proxy's entry point accepts, `http://127.0.0.1:<port>` with a port from 1 to 65535, not 80, no leading zero, and no path, trailing slash or query (`https://` waits for task 6.1.5, which changes the proxy and the platform together). It is the only `Origin` the CSRF check accepts |
@@ -1074,6 +1075,18 @@ identity, through cubesql.
 
 ### Query-log events
 
+Migration 0029 rewrites the history table under an exclusive lock. Allow downtime and disk space for a second copy and
+indexes, stop older writers and take a protected backup first. Eight hash partitions preserve unique IDs. The migration
+irreversibly removes old query bodies and replaces existing SQL and errors with redaction markers. Older dumps still
+contain the original data. The receiver rebuilds new summaries from at most 16 member names per list (measures,
+dimensions and segments), counts of filters and time dimensions, or a query count for arrays. It stores no raw SQL,
+error text, date ranges or predicate values. The bounds below describe transport to the receiver and container logging.
+Protect container logs separately.
+
+The history, performance and admin usage endpoints enforce the configured cutoff immediately. The platform also
+deletes up to 5,000 expired rows at startup and every ten minutes, repeating full batches after one second.
+Changing retention cannot recover deleted history. Audit records and AI calls have separate lifecycles.
+
 The hook keeps the generated SQL from `Load Request SQL` and writes a record when a request reaches a final event:
 `Load Request Success`, or one of the error events `UserError`, `User Error`, `Cube SQL Error`,
 `Orchestrator error`, `Internal Server Error` and `Forbidden` (event names as emitted by Cube 1.8.35; they are not
@@ -1153,7 +1166,7 @@ The receiver (`POST /internal/query-log`, at most 500 records a batch) builds ea
 stores the batch with one insert. A record whose values cannot be built (`null`, or a `query` the receiver's
 `JSON.stringify` cannot write; since the hook's depth bound of 100 levels, the hook no longer sends one, but a holder
 of the internal token could) is skipped. If Postgres refuses a record because of its values (SQLSTATE class 22 or 23; for
-example a query whose member name holds a NUL escape, which `jsonb` cannot store, and which any caller can send), it
+example an invalid timestamp), it
 inserts the records one by one and skips each refused one. The rest of the batch is stored either way. It then
 answers 204, also when every record was skipped, and writes one line `Query log records skipped` with the counts and
 the codes (the SQLSTATE codes, and `unbuildable` for a record whose values could not be built) to the

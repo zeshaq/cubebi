@@ -386,7 +386,7 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
   the same master account. A wrong password at Keycloak is recorded nowhere
   ([ADR 0032](/decisions/0032-audit-log)). No closing task; the record carries the open items to task 1.8.9.
 - **Content principal identity has limits.** A group grant follows its exact name, not an immutable directory id; renaming or reusing a name changes who receives it. Person lookup uses observed sign-ins. Ownership and person grants store subjects without issuer, so the DataMesh live switch must reconcile or reset them before accepting a different identity provider ([ADR 0041](/decisions/0041-content-permissions), task 5.10.5). The sharing API is available; the user-facing share panel follows in task 1.6.4.
-- **Content permissions hide saved content, not queries that were run.** Every Developer reads the query log, with the query and the user of each
+- **Content permissions hide saved content, not queries that were run.** Every Developer reads the query log, with the redacted summary and the user of each
   run, those of reports that are not shared with them included, though not the report's name ([ADR 0041](/decisions/0041-content-permissions)).
   Ids are serial, so 403 against 404 tells that an id exists. No roadmap task.
 - **A restore brings old access back:** grants return to the dump's time, and a dump from before migration 0009 opens everything in it to
