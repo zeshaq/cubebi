@@ -633,7 +633,7 @@ started, before a repeat and after a check that failed. And a password that Keyc
 because the sign-in fell in the whole second of the user's last sign-out (it is given in the next second, as the platform
 requires). A password Keycloak refused is never sent again: the run stops with exit 2.
 
-**Limits.** 30 seconds per wait, 90 where Cube answers, 15 minutes for the whole run. The container enforces the last one
+**Limits.** 30 seconds per wait, 90 where Cube answers, 20 minutes for the whole browser run. The container enforces the last one
 itself and ends when the script goes away, killed or not. After a `kill -9` of the script its objects stay, and the next
 run refuses: make a new copy. The same holds for a context that was left; it also goes with its session (30 idle minutes,
 then the purge, every 10). Nothing clears one by hand: the platform's own stop has an audit record.

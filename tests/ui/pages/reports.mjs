@@ -58,7 +58,7 @@ export default async function reports(t) {
     const page = await t.page('demo-explorer');
     await page.goto('#/reports');
     t.equal(await page.texts('.list-main strong'), REPORTS, 'the reports');
-    await tabOrder(t, page, 'demo-explorer', ['Preview schedule', 'New report', ...REPORTS.flatMap((c) => [link(c), 'View report', 'Duplicate', 'Delete'])]);
+    await tabOrder(t, page, 'demo-explorer', ['Preview schedule', 'New report', ...REPORTS.flatMap((c) => [link(c), `Schedule ${c}`, 'View report', 'Duplicate', 'Delete'])]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'list');
@@ -86,10 +86,18 @@ export default async function reports(t) {
     await escapeFromAccountMenu(t, page, 'demo-explorer');
   });
 
-  await t.check('a Viewer: the list is read-only', async () => {
+  await t.check('a Viewer: personal scheduling without report editing', async () => {
     const page = await t.page('demo-viewer');
     await page.goto('#/reports');
-    await tabOrder(t, page, 'demo-viewer', REPORTS.map(link));
+    await tabOrder(t, page, 'demo-viewer', REPORTS.flatMap((c) => [link(c), `Schedule ${c}`]));
+    await page.focus('.list-row button[aria-haspopup="dialog"]');
+    await page.press('Enter');
+    await page.waitFor(() => !!document.querySelector('.report-delivery textarea'), 'the personal schedule to load');
+    t.equal(await page.text('.report-delivery strong'), REPORTS[0], 'the selected report');
+    t.equal(await page.count('.report-delivery textarea:disabled'), 1, 'a Viewer cannot schedule AI');
+    await page.press('Escape');
+    await page.waitFor(() => !document.querySelector('.report-delivery'), 'schedule closed');
+    t.equal(await page.active(), `Schedule ${REPORTS[0]}`, 'focus returns to the same report');
     await fits(t, page);
   });
 
@@ -126,7 +134,7 @@ export default async function reports(t) {
         await reader.settled();
         const at = (await reader.texts('.list-main strong')).indexOf(name);
         t.ok(at >= 0, 'the shared report is visible');
-        t.equal(await reader.texts(`.list-row:nth-child(${at + 1}) button`), ['Duplicate'], 'delete requires full access');
+        t.equal(await reader.texts(`.list-row:nth-child(${at + 1}) button`), ['Schedule', 'Duplicate'], 'personal scheduling and copying are available without delete access');
         await reader.click(`.list-row:nth-child(${at + 1}) .list-main`);
         await reader.waitFor((n) => document.querySelector('.title-input')?.value === n || document.querySelector('.page-title h1')?.innerText === n, 'the report in Explore', { args: [name] });
         t.equal(await reader.count('.title-input'), level === 'edit' ? 1 : 0, 'renaming requires edit access');
@@ -162,6 +170,7 @@ export default async function reports(t) {
       await page.settled();
       const at = (await page.texts('.list-main strong')).indexOf(report.name);
       t.ok((await page.texts('.list-main'))[at].includes('Table · Semantic SQL'), 'the list does not say that the report is Semantic SQL');
+      t.equal(await page.count(`.list-row:nth-child(${at + 1}) button[aria-label^="Schedule "]`), 0, 'Semantic SQL reports have no scheduling action');
       await page.click(`.list-row:nth-child(${at + 1}) .list-main`);
       await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the report', { args: [report.name] });
       await page.settled();
