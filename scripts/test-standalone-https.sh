@@ -4,11 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
+# --browsers uses the private proxy, no published ports and an ephemeral trust store.
 overlays=()
 if [[ $# == 1 && $1 == --isolated ]]; then
   overlays=(-f docker-compose.isolated.yml -f docker-compose.isolated-smtp.yml -f docker-compose.isolated-keycloak-smtp.yml)
+elif [[ $# == 1 && $1 == --browsers ]]; then
+  command -v certutil >/dev/null || { echo 'Install NSS certutil for --browsers' >&2; exit 2; }
 elif [[ $# != 0 ]]; then
-  echo 'Usage: scripts/test-standalone-https.sh [--isolated]' >&2
+  echo 'Usage: scripts/test-standalone-https.sh [--isolated | --browsers]' >&2
   exit 2
 fi
 tmp=$(mktemp -d)
@@ -19,7 +22,7 @@ network=
 cleanup() {
   if [[ -f "$tmp/copy.json" ]]; then
     "${copy[@]}" down --timeout 5 >/dev/null 2>&1 || echo 'Check isolated test cleanup' >&2
-    for image in platform proxy keycloak realm db-setup; do
+    for image in platform proxy keycloak realm db-setup browser; do
       docker image rm "$project-$image:local" >/dev/null 2>&1 || :
     done
   fi
@@ -51,6 +54,25 @@ for pair in "${pairs[@]}"; do
   # subdirectory receives its key's group in the disposable copy.
   chmod 440 "$dir/key.pem"
 done
+if [[ ${1:-} == --browsers ]]; then
+  # A separate issuer stays outside all service mounts. Only its public certificate
+  # and an otherwise empty NSS certificate database go to the browsers.
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=CubeBI disposable test CA' \
+    -addext 'basicConstraints=critical,CA:TRUE' -keyout "$tmp/issuer.key" -out "$tmp/issuer.crt" 2>/dev/null
+  openssl req -new -key "$tmp/front/key.pem" -subj '/CN=reports.example.test' -out "$tmp/front.csr"
+  openssl x509 -req -in "$tmp/front.csr" -days 1 -CA "$tmp/issuer.crt" -CAkey "$tmp/issuer.key" \
+    -extfile <(printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'subjectAltName=DNS:reports.example.test' 'extendedKeyUsage=serverAuth') \
+    -out "$tmp/leaf.crt"
+  cat "$tmp/leaf.crt" "$tmp/issuer.crt" > "$tmp/front/chain.pem"
+  chmod 444 "$tmp/front/chain.pem" "$tmp/issuer.crt"
+  mv "$tmp/front/chain.pem" "$tmp/front/cert.pem"
+  mkdir "$tmp/nss"
+  certutil -N -d "sql:$tmp/nss" --empty-password
+  certutil -A -d "sql:$tmp/nss" -n cubebi-test -t 'C,,' -i "$tmp/issuer.crt"
+  chmod 444 "$tmp/nss/cert9.db"
+  # The container user can read these two test modules even under a private checkout umask.
+  install -m 0444 tests/ui/driver.mjs tests/operations/browser-session.mjs "$tmp/"
+fi
 cp "$tmp/keycloak/cert.pem" "$tmp/ca.pem"
 chmod 444 "$tmp/ca.pem"
 network=$(docker network create --internal --subnet 10.246.215.0/25 "$project")
@@ -140,6 +162,9 @@ if services['worker']['environment']['CUBEBI_MAIL_ENABLED'] != 'false':
 }))
 PY
 "${copy[@]}" build -q platform proxy keycloak realm db-setup
+if [[ ${1:-} == --browsers ]]; then
+  docker build -q -f renderer/Dockerfile -t "$project-browser:local" .
+fi
 "${copy[@]}" up --no-build --pull never --wait --wait-timeout 600
 if (( ${#overlays[@]} )); then
   addr=$("${copy[@]}" port https-entry 8443)

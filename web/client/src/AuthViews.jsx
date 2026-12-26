@@ -32,6 +32,13 @@ const SIGN_IN_ERRORS = {
   failed: 'CubeBI could not complete sign-in. Start again, or contact an administrator if it keeps failing.',
 };
 
+function CookieHelp() {
+  return (
+    <p className="muted">If this keeps happening, check that cookies are allowed for <code>{window.location.hostname}</code>.
+      You can clear this site’s cookies and try again. This signs you out of other tabs on the same site.</p>
+  );
+}
+
 export function SignInView({ hash }) {
   const code = new URLSearchParams(hash.split('?')[1] || '').get('error') || 'failed';
   // Only the four codes' own keys: a value such as __proto__ or constructor must not select an inherited property.
@@ -41,7 +48,7 @@ export function SignInView({ hash }) {
       <section className="card auth-card">
         <h1>Sign in to CubeBI</h1>
         <p className="error">{message}</p>
-        <p className="muted">If sign-in keeps returning here, delete the site data or cookies for 127.0.0.1 in your browser, then try again. A cookie planted with another path can otherwise keep the session cookie from being read.</p>
+        <CookieHelp />
         <Button variant="primary" onClick={restartSignIn}>Sign in</Button>
       </section>
     </main>
@@ -65,8 +72,10 @@ export function UnsupportedView() {
     <main className="auth-page">
       <section className="card auth-card">
         <h1>Sign-in could not keep a session</h1>
-        <p>The browser was sent to sign-in twice without a CubeBI session appearing. Until CubeBI has HTTPS, use Chrome at <code>http://127.0.0.1:18450</code>. Safari does not keep the required Secure cookie on plain HTTP.</p>
-        <p className="muted">If this happens in Chrome, delete the site data or cookies for 127.0.0.1 before trying again.</p>
+        <p>The browser returned from sign-in twice without a CubeBI session.</p>
+        {window.location.protocol === 'http:' && <p>Use Chrome for this local HTTP installation.
+          Safari does not keep the required Secure cookie on plain HTTP.</p>}
+        <CookieHelp />
       </section>
     </main>
   );

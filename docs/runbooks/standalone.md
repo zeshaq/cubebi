@@ -76,7 +76,11 @@ The Mailpit overlay enables mail for the platform and the worker. It sends to `m
 
 ## Rehearse HTTPS with local Keycloak
 
-Run `./scripts/test-standalone-https.sh` from a source checkout with Docker Compose, OpenSSL and Python 3. It creates its own internal network, temporary certificates, PostgreSQL database and owner. It publishes no ports, creates no schedules and sends no mail. It exercises the required password change, callback, directory lookup by the app and worker, and sign-out. It omits Cube and does not drive a browser.
+Run `./scripts/test-standalone-https.sh` from a source checkout with Docker Compose, OpenSSL and Python 3. It creates its own internal network, temporary certificates, PostgreSQL database and owner. It publishes no ports, creates no schedules and sends no mail. It exercises the required password change, callback, directory lookup by the app and worker, and sign-out. It omits Cube and uses curl by default.
+
+To test the same copy in browsers, install NSS `certutil` (`libnss3-tools` on Ubuntu) and run `./scripts/test-standalone-https.sh --browsers` instead. The script builds the pinned Playwright renderer image. Chromium, Firefox and Linux WebKit run on the internal network with temporary profiles. They trust the copy’s test issuer without changing host trust settings.
+
+Each browser checks that the sign-in recovery screens name the HTTPS site, follows the local Keycloak sign-in, checks HSTS and the sign-in and session cookie attributes, and verifies the owner identity. A logout without the CSRF token must fail and leave the session usable. Choosing **Sign out** from the account menu must remove the session cookie, set the signed-out marker and leave the identity endpoint inaccessible. These first-party checks leave native Safari and the [partitioned cookie case](/decisions/0025-sign-in-and-sessions) open for release acceptance.
 
 For a separate fresh test host, prepare a new private `.env` with `./scripts/init-env.sh` before starting any services. Do not apply this overlay to an existing installation. A new origin changes the issuer used for sessions and scheduled work. Neither the base installer nor the restore procedure migrates an issuer.
 

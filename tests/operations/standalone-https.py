@@ -117,3 +117,22 @@ check(request('/api/me')[0] == 200, 'Refused logout changed session')
 check(request('/api/auth/logout', {}, me['csrfToken'])[0] == 200, 'Sign-out failed')
 check(request('/api/me')[0] == 401, 'Session survived sign-out')
 print('Worker identity, CSRF refusal and sign-out passed')
+
+if sys.argv[3:] == ['--browsers']:
+    # No mount of the settings, trust-store directory or private keys. The browser
+    # uses the synthetic password once per engine, passed only over stdin.
+    mounts = {
+        Path(root) / 'issuer.crt': '/etc/ssl/certs/ca-certificates.crt',
+        Path(root) / 'nss/cert9.db': '/app/cert9.db',
+        Path(root) / 'driver.mjs': '/app/driver.mjs',
+        Path(root) / 'browser-session.mjs': '/app/browser-session.mjs',
+    }
+    browser = subprocess.run([
+        'docker', 'run', '--rm', '-i', '--init', '--pull', 'never', '--network', project,
+        '--add-host', 'reports.example.test:127.0.0.1', '--read-only', '--cap-drop', 'ALL',
+        '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777,size=1g',
+        '--shm-size', '512m', '--memory', '2g', '--pids-limit', '512',
+        *(arg for path, target in mounts.items() for arg in ('-v', f'{path}:{target}:ro')),
+        project + '-browser:local', 'timeout', '180', 'node', 'browser-session.mjs',
+    ], input=new, text=True)
+    check(browser.returncode == 0, 'Browser sign-in checks failed')
