@@ -139,6 +139,7 @@ jobs:
         run: |
           node --test tests/tools/offline-bundle.test.mjs
           python3 tests/tools/test_bundle_sbom.py
+          python3 tests/tools/test_verify_test_candidate.py
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck

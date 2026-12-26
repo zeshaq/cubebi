@@ -2,6 +2,19 @@
 
 The base stack includes PostgreSQL, Cube, Keycloak and the app. You can build and share reports locally with email and AI switched off. Use a development host with [Docker Compose and OpenSSL](/guide/getting-started#prerequisites). Keep the loopback listeners private.
 
+## Test candidate and release acceptance
+
+The private test candidate for [`664b109`](https://github.com/zeshaq/cubebi/commit/664b109c3df1ac1a9181b40933316b0daa6e31bf) is for **isolated testing only**. The checks below apply to that revision. Keep a separate record for the final build.
+
+| Area | Local evidence | Still needed before release |
+| --- | --- | --- |
+| HTTPS and delivery (6.1.5) | Local Keycloak and Firefox used a temporary trusted issuer with certificate checks enabled. Sign-in, directory lookup, CSRF refusal and sign-out passed. | Check the target hostname, certificate, network, browser cookies including Safari and partitioning, and approved SMTP relay. |
+| Controls (6.1.7) | Codex checked control regressions and a second Codex reviewer checked the evidence. | Obtain independent review of the finished release and resolve any high-severity findings. |
+| Offline transfer (6.3.2) | A one-time test key signed the file list, bundle manifest and inventory covering nine images. Follow [offline verification](/runbooks/offline-bundle#verify-a-signed-test-candidate). | Establish the trusted upstream Cube image identity, verify its signatures and obtain approval for release signing and inventory publication. |
+| Dashboards (6.7) | The network-isolated Chromium release suite passed with synthetic data in light and dark themes at desktop and narrow widths. | Repeat the [four blocker checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) on the final candidate, including permissions, concurrent edits and rendered output. |
+
+Local mail capture and simulated AI runs leave external delivery and paid model quality unmeasured. Keep those channels disabled until separately approved. Tagging and publication (6.6.5) remain pending.
+
 ## Start a new installation
 
 From the repository root on a clean host, run the following commands.

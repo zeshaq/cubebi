@@ -12,7 +12,7 @@ bundle="../cubebi-$(cat VERSION)-$(git rev-parse --short HEAD)"
 (cd "$bundle" && sha256sum SHA256SUMS)
 ```
 
-The builder reads the committed revision. It packages the standalone stack and docs, including nine images, migrations and the sample model. Optional renderer and external AI services are outside this profile. Retain the manifest digest separately through a trusted channel. Checksums detect damage but cannot authenticate a substituted bundle. Signing remains open under 6.3.2.
+The builder reads the committed revision. It packages the standalone stack and docs, including nine images, migrations and the sample model. Optional renderer and external AI services are outside this profile. Retain the manifest digest separately through a trusted channel. Checksums detect damage but cannot authenticate a substituted bundle. Production signing remains open under 6.3.2.
 
 Transfer the **entire directory**, including hidden files, preserving modes. Keep the destination private. Compare the manifest digest with the trusted value before executing anything. Inside the new directory run
 
@@ -35,6 +35,22 @@ Run this check on the build host from a trusted source checkout. Use Python 3.9 
 The output must be a new directory outside the bundle. The script checks the manifest digest and the three inputs it uses, `REVISION`, `IMAGES` and `images.tar`. It makes one temporary Docker archive per image and runs Syft with update checks and remote lookups disabled. It does not start or load the images. The inventory covers the nine runtime images in the standalone bundle. Optional services outside that archive and build-only packages are outside the scan.
 
 Check `inventory.json` for the revision and manifest digest. Each entry identifies the local tag, image configuration blob, CycloneDX file, component count and report SHA-256. A missing image, failed scan or empty component list stops generation before the output directory is created. Keep the reports separate from the bundle so they do not invalidate the installer’s file list. Review the reports before any distribution. This check does not authenticate the source of vendor images or replace the full bundle check, release signing or publication.
+
+## Verify a signed test candidate
+
+Use this check only for a private test transfer containing `bundle/`, `inventory/`, the test public key, review, instructions and detached signatures. A plain build from the steps above has no signatures. Keep the original unchanged. Work with a private, stationary copy on Linux and run the verifier from a **separate trusted checkout** with Python 3.9 or later and OpenSSL 3. Nothing in the transfer needs to run.
+
+Obtain the expected full Git commit and test key fingerprint through a trusted channel separate from the transfer. The fingerprint is the lowercase SHA-256 of the DER public key (SubjectPublicKeyInfo). Stop if either value is unavailable. Do not derive the expected fingerprint from the supplied key.
+
+```sh
+./scripts/verify-test-candidate.py "${candidate:?set the copy directory}" \
+  "${EXPECTED_KEY_SHA256:?supply the trusted fingerprint}" \
+  "${EXPECTED_REVISION:?supply the expected commit}"
+```
+
+Reject the copy on any error. The verifier checks the signatures on `RELEASE.sha256`, `bundle/SHA256SUMS` and `inventory/inventory.json`. It compares the two file lists and hashes the files once, including the image archive. It checks the inventory against the revision, bundle manifest, nine image tags and report digests. It rejects symbolic links, special files and unlisted files. The checks cover file contents. Preserve permissions separately. They do not rerun Syft or establish vendor identity.
+
+Only after success, use a separate disposable copy of `bundle/` for the isolated installation. Keep the review, reports and signatures outside that directory. A one-time test signature grants no production approval. See the [standalone acceptance record](/runbooks/standalone#test-candidate-and-release-acceptance).
 
 ## Recover on a clean host
 
