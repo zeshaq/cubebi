@@ -4,6 +4,8 @@ Use this page to configure the running stack, check its ports and services, and 
 Update it in the same pull request as any change to those settings.
 For isolated copies, script options and test commands, see the [test and tooling reference](/reference/testing).
 
+For [standalone PostgreSQL](/runbooks/standalone), start with the [private environment file](#secrets-and-settings-in-env), [delivery settings](#standalone-delivery-settings) and [AI and rendering services](#optional-ai-and-rendering-services). Leave the optional catalogue build argument `VITE_DATAMESH_CATALOGUE_URL` unset on a standalone installation. Build arguments in browser code are public.
+
 ## Governed measures
 
 The [DataMesh package](/runbooks/datamesh-release) supplies the following platform settings outside
@@ -35,7 +37,7 @@ SQL, extended metadata, the development query log, alerts and AI are unavailable
 
 ## Secrets and settings in `.env`
 
-Created by `scripts/init-env.sh`; documented in `.env.example`; never committed. On an existing install,
+The setup script creates a private file from `.env.example`. Add optional overlay settings separately. Never commit this file. On an existing install,
 `./scripts/init-env.sh --add-missing` appends only the keys `.env.example` names and the file lacks, with generated
 values (it never changes, removes or reorders a line, writes through a temporary file and an atomic rename, keeps
 mode 600 and prints key names only); the orchestrator runs it on the live `.env` before deploying a change that adds
@@ -60,10 +62,10 @@ made-up files.
 | `DEMO_USERS_PASSWORD` | `scripts/seed-users.sh` | The password of the demo users of realm `cubebi` ([Demo users](/guide/demo-users)). Read by the seed from `.env` (never a command line) and sent to Keycloak only in a JSON body on stdin; a user created by the default (forced) seed must change it at the first sign-in. The realm's password policy applies (12 to 128 characters; `init-env.sh` makes 48 hexadecimal characters). Changing it later changes no existing user: the seed sets a password only when it creates a user. Not used by any container; `verify.sh` checks the logs for it like every other value |
 | `CUBEBI_SESSION_KEY` | `cubebi-platform` | The session key ([ADR 0025](/decisions/0025-sign-in-and-sessions)): exactly 64 hexadecimal characters (32 bytes; `init-env.sh` makes it with `openssl rand -hex 32`, also under `--add-missing`). HKDF-SHA256 derives from it one key per use (the refresh token in `sessions`, and from package 2 the sign-in cookie and the signed-out marker). Compose refuses to start without it (`${CUBEBI_SESSION_KEY:?…}`), and the platform refuses any other shape. Changing it ends every session at its next request and every sign-in in progress: that is the rotation. `verify.sh` fails when the env file has none, and searches the logs for it like every other value |
 | `CUBEBI_FIRST_ADMIN_PASSWORD` | `cubebi-realm` | Temporary password of the once-only `owner` in realm `cubebi` (plan 1.3 package 4): 20–128 characters, no control character, not `owner`; `init-env.sh` makes 48 hexadecimal characters. Used only when `cubebi_first_admin` is absent and no exact owner exists; sent in JSON on stdin. It stays in `.env` and backup env copies as a dead value after the password change, but an older dump can restore the temporary credential and make it valid again |
-| `AI_ENABLED` | platform and agent | Optional [AI check](/guide/ai-check) overlay only. Defaults to false. Only the exact value `true` enables it. |
-| `CUBEBI_AI_ROW_CAP` | platform and agent | [Rows per AI query](/guide/ai-and-your-data#row-limits) in the AI overlay. Set both services to the same integer from 1 to 100. Empty or missing defaults to 100. |
-| `AI_AGENT_SECRET` | platform and agent | Shared credential of at least 32 printable ASCII characters without spaces. A missing or invalid value disables the check. |
-| `ANTHROPIC_API_KEY` | agent | Provider key for the optional AI check and Chat. Required for the agent to start when enabled. |
+| `AI_ENABLED` | platform, agent and optional scheduled AI worker | Set to `true` for the [AI service](/guide/ai-check). Defaults to `false`. Scheduled summaries also require the delivery AI overlay. |
+| `CUBEBI_AI_ROW_CAP` | platform, agent and optional scheduled AI worker | [Rows per AI query](/guide/ai-and-your-data#row-limits) in the AI overlay. Set all participating services to the same integer from 1 to 100. Empty or missing defaults to 100. |
+| `AI_AGENT_SECRET` | platform, agent and optional scheduled AI worker | Shared credential of at least 32 printable ASCII characters without spaces. An enabled agent refuses to start with a missing or invalid credential. |
+| `ANTHROPIC_API_KEY` | agent | Provider key for the AI check, Chat and scheduled summaries. Required for the agent to start when enabled. |
 | `CUBEBI_LINK_HOSTS` | `cubebi-platform` | Optional public destinations for model links. Empty by default. Not a `.env.example` key or an `init-env.sh` value: set it in `.env` by hand. Up to 50 exact HTTPS host names, comma separated, with a port for nonstandard ports. Wildcards, local addresses and IP literals are refused (see the platform table below). |
 | `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard, a leading or trailing dot or hyphen, a doubled dot, or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
 | `CUBEBI_OIDC_*`, `CUBEBI_COOKIE_PREFIX` | `cubebi-platform` | Optional, fifteen keys: the identity provider as settings (plan 1.4 package 4, [ADR 0035](/decisions/0035-identity-provider-settings)); with none set the platform signs people in through CubeBI's own Keycloak exactly as before. `.env.example` lists them commented out and `init-env.sh` generates none (so `--add-missing` adds none). Every key, default and rule: [The identity provider](#the-identity-provider). `check-secrets.sh` treats every `.env` value of 8 or more characters as a secret, so leave these unset in a checkout where commits are made (a provider address would otherwise be refused in every commit that names it); changing that list changes a guard and is the owner's |
@@ -71,6 +73,45 @@ made-up files.
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too
 (except `KEYCLOAK_DB_PASSWORD`, which `cubebi-db-setup` reconciles on every `up`).
 The first-start script reads the passwords inside `psql` (`\getenv`), so they never appear on a command line.
+
+### Standalone delivery settings
+
+Start with the [standalone runbook](/runbooks/standalone). Keep one private environment file for the Compose project. Only variables interpolated by the selected files take effect. Keep the same overlays on subsequent updates. For example, validate the local mail setup without printing resolved secrets.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.mailpit.yml config --quiet
+```
+
+| Setting | Default | Effect |
+|---|---|---|
+| `CUBEBI_DELIVERIES` | Off in the base stack | The delivery overlay sets `true` on platform and worker. Include the worker overlay first. Delivery requires the local Keycloak directory, its directory client secret and standalone Cube. |
+| `CUBEBI_MAIL_ENABLED` | `false` | Set to `true` for the email option on both services. The recipient is the subscriber's current verified Keycloak address. |
+| `CUBEBI_SMTP_HOST` | Empty | Worker only. Use the relay hostname or IP address, without a URL scheme or port. |
+| `CUBEBI_SMTP_PORT` | `587` | Integer from 1 through 65535 without leading zeros. The worker uses implicit TLS on 465 and requires STARTTLS on other relay ports. The local Mailpit exception is described below. |
+| `CUBEBI_SMTP_FROM` | Empty | A single sender mailbox with a dotted domain, without a display name. |
+| `CUBEBI_SMTP_USER`, `CUBEBI_SMTP_PASSWORD` | Both empty | Supply both privately to authenticate to a relay. Leave both empty for local capture. Only the worker needs these settings. |
+| `CUBEBI_PUBLIC_URL` | `http://127.0.0.1:18450` | The delivery overlay reads this variable for the worker's report links. The base platform and proxy use a fixed Compose anchor. Editing the worker value alone does not change sign-in or enable public access. |
+| `CUBEBI_SCHEDULED_AI` | Off | The delivery AI overlay sets `true` on platform and worker. Also enable the AI overlay and its credentials. The worker uses the shared agent credential and Cube signing secret. The provider key stays on the agent. |
+
+The Mailpit overlay sets mail on, overrides the worker's destination with `mailpit:1025`, sets the sender to `reports@cubebi.test` and clears both credentials. Only this host and port combination permits plaintext SMTP. The overlay sets `NODE_ENV=development` on the worker so it accepts an HTTP loopback report link. Mailpit sets `MP_MAX_MESSAGES=100`. Use synthetic data and protect access to the [capture page](/runbooks/standalone#test-scheduled-mail-locally).
+
+The base proxy and platform default to `CUBEBI_PROXY_TLS=0`. The HTTPS mode (`1`) requires a canonical HTTPS origin, matching host, certificate and key, and an external identity provider with HTTPS endpoints. Scheduled delivery requires local Keycloak and rejects an external provider. The supplied overlays therefore support local email rehearsal only. Keep external mail off until a standalone HTTPS configuration has been verified.
+
+### Optional AI and rendering services
+
+| Setting | Default | Effect |
+|---|---|---|
+| `CUBEBI_AI_CHAT_RETENTION_DAYS` | Empty | Disable automatic deletion when empty. Set 1–3650 whole days for [daily chat cleanup](/guide/chat-history#automatic-cleanup). Billing records are separate. |
+| `CUBEBI_AI_LIMIT_USER_DAY_USD` | `2` | Per user per UTC day. Applies to interactive and scheduled model calls. |
+| `CUBEBI_AI_LIMIT_MONTH_USD` | `25` | Total for all users per UTC calendar month. Keep the platform and worker limits consistent. |
+| `CUBEBI_AGENT_LOCAL_SUBNET` | `10.246.30.0/28` | Private network for the agent and services that communicate with it. |
+| `CUBEBI_AGENT_LINK_SUBNET` | `10.246.30.16/28` | Private connection from the agent to the egress relay. |
+| `CUBEBI_UPLINK_SUBNET` | `10.246.30.32/28` | Outbound network for the egress relay. Keep all three ranges disjoint from each other, the host, VPN and other Compose networks. |
+| `NODE_USE_ENV_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | `1`, `http://egress:8080`, `cube` | Fixed by the AI overlay on the agent. Provider calls use the [restricted relay](/guide/network-isolation#the-optional-agent-path). Cube stays local. |
+| `CUBEBI_RENDERER` | Off | The renderer overlay sets `1` on the platform and supplies the renderer and its shared sockets for [PNG and PDF downloads](/guide/downloads). |
+
+[Spending limits](/guide/ai-usage#spending-limits) accept nonnegative decimal amounts with up to nine whole digits and six decimal places. Empty values use the defaults. Zero or invalid settings block calls. Scheduled summaries also use `CUBEBI_AI_ROW_CAP`.
 
 ### Environment of `cubebi-platform`
 
@@ -98,10 +139,9 @@ checks `util.inspect` and `JSON.stringify`). The platform asks the identity prov
 | `KEYCLOAK_DIRECTORY_CLIENT_SECRET` | none | Required: at least 32 letters, digits or `. _ ~ -`, the same rule as above (the realm driver additionally refuses it when it equals `KEYCLOAK_PLATFORM_CLIENT_SECRET`). The message never holds the value |
 | `KEYCLOAK_ADMIN_URL` | none (`docker-compose.yml` sets the anchor `keycloak-admin-url`, `http://127.0.0.1:18456/auth`) | Required: exactly `http://127.0.0.1:<port>/auth` with a port from 1 to 65535, not 80, no leading zero. Used only for console links (`GET /api/admin/people/:id` and `/api/admin/groups/:id`); the directory reader always contacts `KEYCLOAK_URL` inside the network |
 | `CUBEBI_TIME_ZONES` | `UTC` (`docker-compose.yml`: `${CUBEBI_TIME_ZONES:-UTC}`) | Comma-separated zone names, at most 16 distinct, no whitespace, `UTC` included; every name must be recognised. Not a `.env.example` key: set it in `.env` by hand if the default is not wanted |
-| `AI_ENABLED` | `false` | Optional [AI check](/guide/ai-check) overlay only. Defaults to false. Only the exact value `true` enables it. |
-| `CUBEBI_AI_ROW_CAP` | `100` | [Rows per AI query](/guide/ai-and-your-data#row-limits) in the AI overlay. Set both services to the same integer from 1 to 100. Empty or missing defaults to 100. |
-| `AI_AGENT_SECRET` | empty | Shared credential of at least 32 printable ASCII characters without spaces. A missing or invalid value disables the check. |
-| `ANTHROPIC_API_KEY` | empty | Provider key for the optional AI check and Chat. Required for the agent to start when enabled. |
+| `AI_ENABLED` | `false` | Set to `true` for the [AI service](/guide/ai-check). Defaults to `false`. Scheduled summaries also require the delivery AI overlay. |
+| `CUBEBI_AI_ROW_CAP` | `100` | [Rows per AI query](/guide/ai-and-your-data#row-limits) in the AI overlay. Set all participating services to the same integer from 1 to 100. Empty or missing defaults to 100. |
+| `AI_AGENT_SECRET` | empty | Shared credential of at least 32 printable ASCII characters without spaces. An enabled agent refuses to start with a missing or invalid credential. |
 | `CUBEBI_LINK_HOSTS` | empty | Public destinations for model links: at most 50 host names (a port only for a non-standard port), each with a dot, valid labels, no IP-like trailing numeric label, not `*.localhost`, not a name in `CUBEBI_ALLOWED_HOSTS`; duplicates are dropped. Not a `.env.example` key: set it in `.env` by hand |
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
@@ -315,6 +355,21 @@ change to `cube/model/` or `cube/cube.js`, `docker compose up -d --build` rebuil
 containers (on this host the orchestrator deploys, loop step 10); `./scripts/verify.sh` with `CUBEBI_EXPECT_TREE=1`
 then checks that they run exactly the tree's files.
 
+### PostgreSQL and Cube Store
+
+The base Compose file supplies these runtime values. Use the [pilot profile](/runbooks/sizing#try-the-pilot-profile) to rehearse smaller limits on a separate copy.
+
+| Setting | Base value | Use |
+|---|---|---|
+| `POSTGRES_USER`, `POSTGRES_DB` | `cubebi_admin`, `postgres` | Initial administrative role and database. Keep these separate from application and warehouse credentials. |
+| `CUBEJS_DB_TYPE`, `CUBEJS_DB_HOST`, `CUBEJS_DB_PORT`, `CUBEJS_DB_NAME` | `postgres`, `db`, `5432`, `warehouse` | Cube API and refresh connect to the local warehouse on the Compose network. |
+| `CUBEJS_DB_USER`, `CUBEJS_DB_PASS` | `cube_reader`, from `CUBE_READER_PASSWORD` | Read-only warehouse role and password. |
+| `CUBEJS_CUBESTORE_HOST`, `CUBESTORE_SERVER_NAME` | `cubestore`, `cubestore:9999` | Internal store host and server identity. |
+| `CUBESTORE_DATA_DIR` | `/cube/data` | Persistent storage in the Cube Store volume. |
+| `CUBESTORE_SELECT_WORKERS`, `CUBESTORE_EVENT_LOOP_WORKER_THREADS` | `0`, `4` | Select workers and event loop threads. The pilot uses two threads and a two-CPU ceiling. |
+| `CUBEJS_CONCURRENCY`, `CUBEJS_DB_MAX_POOL` | Image defaults | The pilot sets query concurrency and database pool maximum to 4 and 12 on the API, 2 and 8 on refresh. |
+| `CUBEJS_REFRESH_WORKER_CONCURRENCY` | Image default | The pilot limits refresh worker concurrency to 1. |
+
 ### Health checks
 
 | Service | Healthy when |
@@ -340,6 +395,7 @@ All published on `127.0.0.1` only.
 | 18454 | nothing (reserved) | Cube's SQL API until task 1.4.10; reserved for CubeBI and unused since ([ADR 0029](/decisions/0029-sql-protocol-closed)). The guard scripts keep it in their port tables; `verify.sh` fails while anything listens there (on a copy, at the copy's `18554+10N`) |
 | 18455 | optional [offline docs](/guide/getting-started#offline-documentation) or docs dev server | HTTP |
 | 18456 | `cubebi-proxy` (its second listener, port 8081) | HTTP: Keycloak's admin console only, `Host: 127.0.0.1:18456` only ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Keycloak itself publishes no port |
+| 18570 | Optional Mailpit | Local HTTP capture page. This port overlaps slot 2. Use a separate host or coordinate a free loopback port before starting the overlay. |
 | 1855x | Temporary copy made by `scripts/rehearse-rebuild.sh` in slot 0 | |
 | 1856x to 1864x | Temporary copies of the slots 1 to 9, ten ports each: `18550+10N` to `18556+10N` in slot N ([Slots](/reference/testing#slots)) | |
 

@@ -60,7 +60,7 @@ can proceed as soon as the affected features are available.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.6.1 | Complete the guides: user, modeler, administrator, operator; every setting in the configuration reference | L | | ☐ |
+| 6.6.1 | Complete the guides: user, modeler, administrator, operator; every setting in the configuration reference | L | | ✅ |
 | 6.6.2 | The docs site served from the stack itself, so it is available offline | S | | ✅ |
 | 6.6.3 | Accessibility pass on the main flows (keyboard, contrast, screen reader) | M | | ✅ |
 | 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ✅ |
@@ -126,3 +126,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-26: Restricted remaining containers (6.1.4) and added guarded backup and single-database restore commands (6.2.1).
 - 2026-12-26: Completed 6.2.2 with an opt-in daily timer, verified set retention and a [two-guest offline restore](/runbooks/offline-bundle#clean-host-recovery-drill-26-december-2026). For 6.1.5, added HTTPS cookie and IPv6 loopback regression checks. Public certificate, browser partitioning and deployment acceptance remain open.
 - 2026-12-26: Added [local monitoring](/runbooks/monitoring) for 6.4.1 and 6.4.2, a measured optional [pilot profile and sizing guide](/runbooks/sizing) for 6.5.2 and [distribution checks](/guide/releases#distribution-checks) for 6.6.4. Verify sustained capacity on the target deployment.
+- 2026-12-26: Completed 6.6.1 with [role guides](/guide/getting-started#start-with-your-role), [standalone settings](/reference/configuration#standalone-delivery-settings) and [delivery troubleshooting](/runbooks/standalone#check-a-missing-delivery). For 6.1.5, validate standalone HTTPS sign-in with the local Keycloak directory before enabling real email. The existing HTTPS profile requires an external identity provider.

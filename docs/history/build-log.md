@@ -11331,3 +11331,7 @@ Browser and real-host acceptance remain open.
 ## 2026-12-26 · Standalone monitoring and packaging
 
 [Release readiness](https://github.com/zeshaq/cubebi/pull/138) adds opt-in request correlation, service metrics, a smaller pilot profile and release notices. An isolated PostgreSQL copy delivered one link to Mailpit and refused a disabled owner. A scoped summary used a simulated agent. The [short replay](/runbooks/sizing#try-the-pilot-profile) showed higher latency with the pilot profile at 16 concurrent requests, so the base remains unchanged. Rehearse sustained traffic on the release host before choosing limits. Review caught a port conflict that could interrupt service. Both metrics listeners now warn and leave the application running. The offline archive passed manifest checks for all nine images and included the notices.
+
+## 2026-12-26 · Standalone guides and configuration
+
+[Standalone guide checks](https://github.com/zeshaq/cubebi/pull/140) covered the environment template, all nine Compose files and runtime settings. Checked the documented local mail, scheduled AI and pilot configuration combinations with synthetic values. Documented the difference between local capture and external delivery. Local Keycloak and HTTPS still need a compatible production configuration under 6.1.5.
