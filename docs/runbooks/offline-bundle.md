@@ -83,6 +83,16 @@ The operator then started the optional agent, relay and delivery worker with `--
 
 A dedicated private signing key signed the file list, bundle manifest and inventory. The verifier checked all three signatures, 1,085 files and eleven CycloneDX reports on the build host and on a separate transfer to the guest. Neither pinned Cube image had a verified publisher signature. Keep release mode blocked until both checks pass.
 
+### Private installation check, 27 December 2026
+
+A second clean Ubuntu 24.04 guest verified [6cb65a3](https://github.com/zeshaq/cubebi/commit/6cb65a3464c9b4ee4fedc740cfeb9cc631b12613) with a separately transferred verifier, signer fingerprint and revision. It checked all three private signatures, 1,092 files and eleven CycloneDX reports. Docker had no cached images or volumes. The guest had no IPv4 or IPv6 default route.
+
+The installer loaded all eleven images from the archive and passed **207 startup checks** with Docker Compose 2.40.3.
+
+A disposable copy reused the packaged images with builds and pulls disabled. Both mail routes reached a local TLS fixture. The worker reached the offline agent. Sign-in, password change, directory lookup, authenticated Cube metadata and sign-out passed. The app refused anonymous access and logout without a CSRF token. No email or model request left the guest.
+
+The publisher signatures for the pinned Cube and Cube Store images remain unverified. Keep this development build private.
+
 ## Recover on a clean host
 
 This procedure is for a backup made by an installation of the same offline bundle with snapshot support.

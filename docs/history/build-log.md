@@ -11383,3 +11383,9 @@ The isolated worker can deliver report links, but its dedicated SMTP path exclud
 The Compose checks cover eight configurations. The [runtime check](/guide/network-isolation#what-the-checks-look-at) compares the requested services, internal networks, peer membership and HTTPS port. Target deployment evidence remains separate from these tests.
 
 An isolated VM with Docker Compose 2.40.3 rejected the disabled health check on the SMTP service during `up --wait`. Both mail forwarders now check their own listening socket on loopback. The peer check closes these local connections before the forwarder contacts a provider. The worker and directory wait for the corresponding listener.
+
+## 2026-12-27 · Private pilot deployment
+
+[PR 149](https://github.com/zeshaq/cubebi/pull/149) separated directory mail from scheduled report mail. The isolated rehearsal passed on Compose 5.1.1 and 2.40.3 after the readiness fixes. A clean guest verified the private signatures and passed [207 startup checks and a combined offline rehearsal](/runbooks/offline-bundle#private-installation-check-27-december-2026) with the packaged images.
+
+The [pilot update](/runbooks/standalone#isolated-private-pilot-27-december-2026) preserved both named volumes. The network checks covered all ten bridges, the host firewall, the two SMTP routes and the AI relay. The login form passed in three browser engines. Native Safari and partitioned cookies still need verification. Release image review and publisher verification remain open.
