@@ -110,7 +110,16 @@ if isolated:
     tls = pathlib.Path(root) / 'smtp'
     services['tls-fixture'] = {
         'image': entry['image'], 'read_only': True, 'cap_drop': ['ALL'],
-        'security_opt': ['no-new-privileges:true'], 'healthcheck': {'disable': True},
+        'security_opt': ['no-new-privileges:true'],
+        'healthcheck': {
+            'test': ['CMD', 'node', '-e', '''
+                const socket = require('node:tls').connect({
+                  host:'127.0.0.1', port:465, servername:'smtp.example.test',
+                  ca:require('node:fs').readFileSync('/tls/cert.pem'), rejectUnauthorized:true
+                }, () => socket.end());
+            '''],
+            'interval': '10s', 'timeout': '5s', 'retries': 3,
+        },
         'networks': {n: {'aliases': ['smtp.example.test']} for n in ('smtp-uplink', 'directory-uplink')},
         'volumes': [f'{tls}:/tls:ro'],
         'command': ['node', '-e', '''
