@@ -93,6 +93,25 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
   await inTransaction(pool, async (db) => {
     await db.query(`DELETE FROM public.job_runs WHERE id IN (
       SELECT id FROM public.job_runs WHERE ended_at < now()-interval '90 days' ORDER BY id LIMIT 500)`);
+    if (handlers.has('delivery')) {
+      await db.query(
+        "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL WHERE answered_at<=now()-interval '1 day'",
+      );
+      const pending = await db.query<{ id: number; schedule_id: number; owner_sub: string }>(`
+        SELECT d.id,s.id AS schedule_id,s.owner_sub FROM report_deliveries d
+        JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.issuer=d.issuer AND s.owner_sub=d.owner_sub
+        WHERE d.run_now AND s.state='active' ORDER BY d.id LIMIT 50 FOR UPDATE OF d,s SKIP LOCKED`);
+      for (const request of pending.rows) {
+        const queued = await db.query<{ id: number }>(
+          `
+          INSERT INTO job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger,status)
+          VALUES($1,$2,'delivery',$3,now(),'now','queued') ON CONFLICT DO NOTHING RETURNING id`,
+          [request.schedule_id, request.owner_sub, request.id],
+        );
+        if (queued.rows[0]) await enqueue(db, boss, queued.rows[0].id);
+        await db.query('UPDATE report_deliveries SET run_now=false WHERE id=$1', [request.id]);
+      }
+    }
     const { rows } = await db.query<ScheduleRow>(
       `
       SELECT id,kind,owner_sub,target_id,form,next_run_at,now() AS clock

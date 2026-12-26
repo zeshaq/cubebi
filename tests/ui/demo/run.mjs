@@ -44,9 +44,25 @@ api.set('/api/admin/ai', { enabled: true });
 api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
+let schedule = null;
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path === '/api/admin/model-drafts/sales') {
+    const yaml = 'views:\n  - name: sales\n';
+    return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
+      original: yaml, yaml, revision: req.method === 'PUT' ? 1 : 0, removed: [], added: [], affected: []
+    }));
+  }
+  if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    return req.on('end', () => {
+      if (req.method === 'PUT') schedule = { ...JSON.parse(raw), state: 'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      if (req.method === 'POST') schedule.lastStatus = 'queued';
+      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, delivery:schedule}));
+    });
+  }
   if (path.startsWith('/api/threads')) return chatFixture(req, res, path);
   if (path === '/api/admin/ai/check' && req.method === 'POST') {
     let data = '';
@@ -302,6 +318,24 @@ async function journey() {
     assert.deepEqual(aiChecks.slice(aiChecksBefore), [{}]);
     assert.equal(page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length, aiPosts + 1);
     assert.ok(await page.eval(() => [...document.querySelectorAll('body *')].some(e => e.childElementCount === 0 && e.textContent.trim() === 'Revenue by region')), 'plain text AI answer');
+    await page.click('a', 'Edit view YAML');
+    await page.waitFor(() => document.querySelector('#model-editor-yaml')?.value.includes('sales'), 'model draft');
+    await page.click('button', 'Validate');
+    await page.waitFor(() => document.body.innerText.includes('YAML is valid.'), 'preview model impact');
+    await page.click('button', 'Save draft');
+    await page.waitFor(() => document.body.innerText.includes('Shared draft saved'), 'model revision');
+    schedule = null;
+    await page.goto('#/reports');
+    await page.waitFor(() => document.querySelector('button[aria-label^="Schedule "]'), 'report scheduling');
+    await page.eval(() => document.querySelector('button[aria-label^="Schedule "]').click());
+    await page.waitFor(() => document.querySelector('dialog[open] input[type="checkbox"]')?.checked, 'email option');
+    await page.click('dialog[open] button', 'Save schedule');
+    await page.waitFor(() => document.body.innerText.includes('Run now'), 'saved schedule');
+    assert.equal(schedule.form.every, 'day');
+    assert.equal(schedule.email, true);
+    await page.click('dialog[open] button', 'Run now');
+    await page.waitFor(() => document.body.innerText.includes('Run queued.'), 'queued report');
+    assert.equal(schedule.lastStatus, 'queued');
     me.permissions.pop();
     me.permissions.splice(-2);
     me.role = 'viewer';

@@ -719,7 +719,7 @@ function configuredTimeZones(raw: string | undefined): string[] {
   }
 }
 
-function parseAiRows(raw: string | undefined): number {
+export function parseAiRows(raw: string | undefined): number {
   if (raw === undefined || raw === '') return 100;
   if (!/^(?:[1-9]\d?|100)$/.test(raw)) throw new ConfigError('CUBEBI_AI_ROW_CAP must be an integer from 1 to 100');
   return Number(raw);

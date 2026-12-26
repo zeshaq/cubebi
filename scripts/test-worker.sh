@@ -112,7 +112,7 @@ try {
     VALUES(2,'owner2','report.run',2,now(),'now')`);
   const once=new Map([['report.run',{repeatable:false,run:async()=>{runs.push(99);}}]]);
   await recover(pool,boss,once);
-  await query("ALTER TABLE public.job_runs ADD CHECK (status<>'ok') NOT VALID");
+  await query("ALTER TABLE public.job_runs ADD CONSTRAINT simulated_write_failure CHECK (status<>'ok') NOT VALID");
   await assert.rejects(dispatch(pool,boss,once),/Dispatch failed/);
   await recover(pool,boss,once);
   await dispatch(pool,boss,once);
@@ -177,6 +177,7 @@ try {
     assert.equal(next.next,null);
     assert.ok(next.items[0].id<page.next);
   } finally { server.close(); }
+  await query('ALTER TABLE public.job_runs DROP CONSTRAINT simulated_write_failure');
   console.log('Worker smoke test passed.');
 }finally{
   await boss.stop();
@@ -189,3 +190,4 @@ node --input-type=module <../tests/operations/chat-retention.mjs
 node --input-type=module <../tests/operations/chat-run.mjs
 node --input-type=module <../tests/operations/ai-spend.mjs
 node --input-type=module <../tests/operations/cache-usage.mjs
+node --input-type=module <../tests/operations/standalone.mjs

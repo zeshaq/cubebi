@@ -65,6 +65,9 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'chart.delete': { actor: ACTOR, action: 'chart.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'report.create': { actor: ACTOR, action: 'report.create', objectId: 7 },
   'report.update': { actor: ACTOR, action: 'report.update', objectId: 7 },
+  'delivery.save': { actor: ACTOR, action: 'delivery.save', objectId: 7 },
+  'delivery.delete': { actor: ACTOR, action: 'delivery.delete', objectId: 7 },
+  'delivery.now': { actor: ACTOR, action: 'delivery.now', objectId: 7 },
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'report.move': { actor: ACTOR, action: 'report.move', objectId: 7, detail: MOVED },
   'report.grant': { actor: ACTOR, action: 'report.grant', objectId: 7, detail: GRANTED },
@@ -133,12 +136,12 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0027 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0030 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0027_chat_controls.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0030_standalone.sql', import.meta.url), 'utf8');
     const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
     const objects =
@@ -153,6 +156,7 @@ describe('the lists', () => {
           a !== 'ai.check' &&
           a !== 'chat.delete-all' &&
           !a.startsWith('alert.') &&
+          !a.startsWith('delivery.') &&
           !a.startsWith('dashboard.preset.') &&
           !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
       ),
@@ -167,6 +171,7 @@ describe('the lists', () => {
         a !== 'ai.check' &&
         a !== 'chat.delete-all' &&
         !a.startsWith('alert.') &&
+        !a.startsWith('delivery.') &&
         !a.startsWith('dashboard.preset.') &&
         !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
     );
@@ -236,6 +241,9 @@ describe('auditRecord: every action and its detail keys', () => {
       'chart.delete': 'ok chart cascaded_items',
       'report.create': 'ok report ',
       'report.update': 'ok report ',
+      'delivery.save': 'ok report ',
+      'delivery.delete': 'ok report ',
+      'delivery.now': 'ok report ',
       'report.delete': 'ok report cascaded_items',
       'report.move': 'ok report from_folder_id,to_folder_id',
       'report.grant': 'ok report principal_type,principal,level,previous_level',

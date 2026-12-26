@@ -9,3 +9,5 @@
 platform/dist
 platform/coverage
 web/client/dist
+
+!cube/model/views/*.yml

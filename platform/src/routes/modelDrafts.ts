@@ -1,0 +1,73 @@
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import type { Express } from 'express';
+import type pg from 'pg';
+import type { Config } from '../config.js';
+import { inTransaction } from '../db.js';
+import { HttpError, wrap } from '../errors.js';
+import { validateModelDraft } from '../modelDraft.js';
+import { PATHS } from '../permissions.js';
+import { sessionOf } from '../session.js';
+
+const base = existsSync(new URL('../../model-views/', import.meta.url))
+  ? '../../model-views/'
+  : '../../../cube/model/views/';
+export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config) {
+  const handle = wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const session = sessionOf(res)!;
+    if (session.viewAs) throw new HttpError(409, 'End view as before editing models');
+    if (config.governed || config.provider.external) throw new HttpError(404, 'Standalone models only');
+    const name = req.params.name;
+    if (name !== 'sales' && name !== 'orders_overview') throw new HttpError(404, 'Unknown view');
+    const original = await readFile(new URL(base + name + '.yml', import.meta.url), 'utf8');
+    const result = await inTransaction(pool, async (db) => {
+      if (req.method === 'PUT') await db.query('SELECT pg_advisory_xact_lock(73201,hashtext($1))', [name]);
+      const current = (
+        await db.query<{ source: string; revision: number }>(
+          'SELECT source,revision FROM model_drafts WHERE name=$1 ORDER BY revision DESC LIMIT 1',
+          [name],
+        )
+      ).rows[0];
+      let revision = current?.revision ?? 0;
+      if (req.method === 'GET' || req.method === 'HEAD')
+        return { original, yaml: current?.source ?? original, revision };
+      const body = req.body as { yaml?: unknown; revision?: unknown } | undefined;
+      if (!body || typeof body.yaml !== 'string' || !Number.isSafeInteger(body.revision))
+        throw new HttpError(400, 'Expected YAML and revision');
+      if (body.revision !== revision) throw new HttpError(409, 'Reload the newer draft before continuing');
+      let draft;
+      try {
+        draft = validateModelDraft(original, body.yaml);
+      } catch (e) {
+        throw new HttpError(400, e instanceof Error ? e.message : 'Invalid view');
+      }
+      const affected = draft.removed.length
+        ? (
+            await db.query<{ kind: string; id: number }>(
+              `
+     WITH affected_reports AS (SELECT id FROM reports WHERE EXISTS
+       (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,to_json(member)::text)>0))
+     SELECT 'report' AS kind,id FROM affected_reports
+     UNION SELECT 'dashboard',dashboard_id FROM dashboard_items WHERE report_id IN (SELECT id FROM affected_reports)
+     UNION SELECT 'alert',id FROM report_alerts WHERE report_id IN (SELECT id FROM affected_reports)
+     ORDER BY 1,2 LIMIT 101`,
+              [draft.removed],
+            )
+          ).rows
+        : [];
+      if (req.method === 'PUT')
+        await db.query('INSERT INTO model_drafts(name,revision,source,author_sub) VALUES($1,$2,$3,$4)', [
+          name,
+          ++revision,
+          draft.yaml,
+          session.userSub,
+        ]);
+      return { ...draft, revision, affected };
+    });
+    res.json(result);
+  });
+  app.get(PATHS.modelDraft, handle);
+  app.post(PATHS.modelDraft, handle);
+  app.put(PATHS.modelDraft, handle);
+}

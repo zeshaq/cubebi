@@ -1,0 +1,38 @@
+.report-delivery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.report-delivery-time,
+.report-delivery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.report-delivery-time .field {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.report-delivery :is(input[type="time"], select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.report-delivery-answer {
+  white-space: pre-wrap;
+}
+
+.dialog:has(.report-delivery) {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.dialog:has(.report-delivery) .dialog-actions {
+  flex-wrap: wrap;
+}

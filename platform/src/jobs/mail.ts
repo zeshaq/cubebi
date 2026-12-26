@@ -1,0 +1,118 @@
+import { isIP } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import nodemailer from 'nodemailer';
+
+const CONTROL = /[\p{Cc}\p{Cf}]/u;
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function isHostname(host: string): boolean {
+  return host.length <= 253 && host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+function isMailbox(address: string): boolean {
+  if (!address || address.length > 254 || CONTROL.test(address)) return false;
+  const [local, domain, extra] = address.split('@');
+  return (
+    extra === undefined &&
+    !!local &&
+    local.length <= 64 &&
+    /^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*$/i.test(local) &&
+    !!domain &&
+    domain.includes('.') &&
+    isHostname(domain)
+  );
+}
+
+function smtpConfig() {
+  const {
+    CUBEBI_SMTP_HOST: host,
+    CUBEBI_SMTP_PORT: portText,
+    CUBEBI_SMTP_FROM: from,
+    CUBEBI_SMTP_USER: user = '',
+    CUBEBI_SMTP_PASSWORD: pass = '',
+  } = process.env;
+  if (!host || (!isHostname(host) && !isIP(host)) || !from || !isMailbox(from)) return;
+  if (!portText || !/^[1-9]\d{0,4}$/.test(portText) || Number(portText) > 65535) return;
+  const port = Number(portText);
+  const mailpit = host === 'mailpit' && port === 1025;
+  if (user || pass) {
+    if (mailpit || !user.trim() || !pass.trim() || CONTROL.test(user) || CONTROL.test(pass)) return;
+  }
+
+  return {
+    from,
+    options: {
+      host,
+      port,
+      ...(user ? { auth: { user, pass } } : {}),
+      secure: port === 465,
+      requireTLS: !mailpit && port !== 465,
+      ignoreTLS: mailpit,
+      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' as const },
+      dnsTimeout: 5_000,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+    },
+  };
+}
+
+export function mailConfigured(): boolean {
+  return smtpConfig() !== undefined;
+}
+
+function reportLink(value: string): string {
+  // Check the original authority before URL parsing can discard empty userinfo or controls.
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
+  if (!authority || authority.includes('@') || CONTROL.test(value) || /[\s\\]|%(?:0[\da-f]|1[\da-f]|7f)/i.test(value)) {
+    throw new Error('Invalid report link');
+  }
+  const link = new URL(value);
+  const development = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  if (link.protocol !== 'https:' && !(development && LOOPBACK.has(link.hostname))) {
+    throw new Error('Invalid report link');
+  }
+  return link.href;
+}
+
+export async function sendReportMail(to: string, url: string, signal: AbortSignal): Promise<void> {
+  const config = smtpConfig();
+  if (!config) throw new Error('Report mail is not configured');
+  if (!isMailbox(to)) throw new Error('Invalid report recipient');
+  if (signal.aborted) throw new Error('Report mail cancelled');
+
+  try {
+    const link = reportLink(url);
+    const href = link
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+    const transport = nodemailer.createTransport(config.options);
+    const finished = new AbortController();
+    try {
+      const delivery = transport.sendMail({
+        from: config.from,
+        to,
+        subject: 'Your saved CubeBI report is ready',
+        text: `Sign in to CubeBI to view your saved report.\n\n${link}`,
+        html: `<p>Sign in to CubeBI to view your saved report.</p><p><a href="${href}">View saved report</a></p>`,
+        disableFileAccess: true,
+        disableUrlAccess: true,
+      });
+      // Bound the entire send, including time spent between SMTP operations.
+      const timeout = delay(30_000, undefined, {
+        signal: AbortSignal.any([signal, finished.signal]),
+      }).then(() => {
+        throw new Error('Report mail timed out');
+      });
+      await Promise.race([delivery, timeout]);
+    } finally {
+      finished.abort();
+      transport.close();
+    }
+  } catch {
+    // URL parsing, abort reasons and SMTP replies can all contain private values.
+    throw new Error('Report mail delivery failed');
+  }
+}

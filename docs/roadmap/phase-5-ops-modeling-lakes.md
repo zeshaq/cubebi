@@ -5,6 +5,8 @@
 Four tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
 a review and a safe path to production. **5C** connects lakehouse data sources. **5D** integrates CubeBI with DataMesh.
 
+The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
+
 **Depends on:** 5A needs only Phase 0. 5B and 5C need Phase 1. 5D builds on epic 1.4 and the accepted DataMesh interfaces. **Research:**
 [06 Monitoring](/cloud-vs-core/findings/06-admin-ai-ops), [04 Pre-aggregations](/cloud-vs-core/findings/04-preaggs-recipes),
 [03 Model tooling](/cloud-vs-core/findings/03-data-modeling), [05 Data sources](/cloud-vs-core/findings/05-connect-deploy).

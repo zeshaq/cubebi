@@ -30,6 +30,7 @@ const Home = route(() => import('./pages/Home.jsx'));
 const Dashboards = route(() => import('./pages/Dashboards.jsx'));
 const Dashboard = route(() => import('./pages/Dashboard.jsx'));
 const Model = route(() => import('./pages/Model.jsx'));
+const ModelEditor = route(() => import('./pages/ModelEditor.jsx'));
 const Queries = route(() => import('./pages/Queries.jsx'));
 const Performance = route(() => import('./pages/Performance.jsx'));
 const Jobs = route(() => import('./pages/Jobs.jsx'));
@@ -296,6 +297,7 @@ export default function App() {
   else if (section === 'reports') page = <Reports />;
   else if (section === 'home') page = <Home key={id || 'home'} id={id || undefined} navigate={navigate} />;
   else if (section === 'model') page = can('cube.sql') ? <Model admin={can('admin') && !contextSentence(latest)} /> : <NotForRole />;
+  else if (section === 'model-editor') page = can('admin') ? <ModelEditor draftGuard={draftGuard} tellUnsaved={tellUnsaved} /> : <NotForRole />;
   else if (section === 'queries') page = can('query-log.read') ? <Queries key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'performance') page = can('query-log.read') ? <Performance /> : <NotForRole />;
   else if (section === 'jobs') page = can('admin') ? <Jobs /> : <NotForRole />;

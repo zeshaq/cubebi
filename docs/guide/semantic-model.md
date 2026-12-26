@@ -51,6 +51,15 @@ docker compose build --build-arg VITE_DATAMESH_CATALOGUE_URL=https://catalogue.e
 Keep the build argument in your build process. Rebuilding without it removes the link. Never include credentials
 or tokens in this address. Everyone who downloads the client can read it.
 
+## Edit a view draft
+
+On a [standalone installation](/runbooks/standalone), sign in as an Admin and leave **View as**. Open **Data model → Edit view YAML**. Select `sales` or `orders_overview` and compare the shared draft with the original view bundled in the platform image.
+
+- Change the title or description, remove or restore original includes in their original order, or change an allowed member alias. Keep join paths, prefixes, policy members, masking and access policies intact.
+- Choose **Validate** to see the added and removed names. Renaming a member removes its old name. The impact list searches saved queries for removed names and shows matching report, dashboard and alert IDs. A text match can be incidental and the list is bounded. Check other consumers, including SQL, controls and external exports, separately.
+- Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
+- Choose **Download saved YAML** to revalidate and export the saved revision. The normalized YAML can lose comments and formatting. Review the changes against `cube/model/views/`, preserve useful comments, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
+
 ## Who sees what
 
 Each view decides this from two things in the person's token: their groups and their country. How they get there is in

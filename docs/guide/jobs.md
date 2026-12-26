@@ -1,6 +1,19 @@
 # Schedules and worker
 
-The optional worker provides dispatch, retry and recovery for CubeBI jobs. The initial release has no registered job types. It leaves unregistered schedules alone. Scheduling real reports, delivering messages and evaluating alerts require later handlers.
+The optional worker provides dispatch, retry and recovery for CubeBI jobs. The worker alone leaves unregistered schedules untouched. Enable the [standalone delivery overlays](/runbooks/standalone) to run daily report schedules with local Keycloak and PostgreSQL.
+
+## Schedule a report
+
+1. Sign in as yourself, end **View as**, then choose **Reports → Schedule** beside a saved Cube query you can view. Semantic SQL reports are excluded.
+2. Pick a daily time and zone. Select **Email report link**, enter an **AI prompt** of up to 1,000 characters or choose both. Viewers can use email only. The available channels depend on your installation.
+3. Choose **Save schedule**. Each person can have one schedule per report and up to 20 schedules overall. Saving again replaces the schedule and clears the previous answer.
+4. Choose **Run now** for an extra run or wait for the next daily time. Choose **Refresh** to see the outcome. Choose **Remove schedule** to stop future runs.
+
+The schedule belongs to the person who saved it. The worker checks the current account and report permissions at run time. Email goes only to that person's verified address and contains a sign-in link to the live report. The report shows current data when opened. A delivery attempt can have sent a message even if the worker subsequently loses its connection, so check the mailbox before requesting another run. Delivery jobs have no automatic retry.
+
+When you select both channels, the worker checks the email configuration and address first. It runs the AI analysis and saves the answer before sending the link. A failed analysis prevents the email. A mail failure can leave the answer available in the app.
+
+An AI prompt starts a fresh analysis under your access rules and [AI limits](/guide/ai-usage). Report data can reach the provider. Reopen **Schedule** for the private answer. It is available for up to 24 hours while your report version, role, groups and country still match and AI is enabled. Anyone else sharing the report has their own schedule and results.
 
 ## Preview a schedule
 
@@ -16,7 +29,7 @@ Preview returns UTC and local times. Daily, weekly and monthly times in a clock 
 
 ## Operate the worker
 
-Use the same revision for the platform and worker. Build the platform image and run migrations first.
+Use the same revision for the platform and worker. Build the platform image and run migrations first. The commands below start the worker alone. For active deliveries use the [combined Compose commands](/runbooks/standalone).
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d --wait worker

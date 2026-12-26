@@ -1,3 +1,4 @@
+import ReportDelivery from '../components/ReportDelivery.jsx';
 import { useEffect, useState } from 'react';
 import { api, can, currentMe, viewOf } from '../api.js';
 import { VIZ_TYPES } from '../components/Chart.jsx';
@@ -65,6 +66,7 @@ export default function Reports() {
               <strong>{c.name}</strong>
               <span className="muted small">{describeReport(c)} · updated {new Date(c.updated_at).toLocaleString()}</span>
             </a>
+            {!currentMe()?.governed && !currentMe()?.viewAs && !isSqlReport(c) && <ReportDelivery report={c} />}
             {writes && !isSqlReport(c) && <Button href={`#/reports/${c.id}`}>View report</Button>}
             {writes && !currentMe()?.viewAs && mayRun(c, can) &&
               <Button onClick={() => { setNotice(null); setAction({ kind: 'report', source: c }); }}>Duplicate</Button>}

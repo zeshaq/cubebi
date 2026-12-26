@@ -123,3 +123,23 @@ test('optional services keep the same controls and do not weaken the platform', 
     assert.equal(mount(peer)?.read_only, true, name);
   }
 });
+
+test('standalone delivery channels are opt-in and keep SMTP and model credentials separate', () => {
+  const worker = services(['worker']).worker;
+  assert.deepEqual(Object.keys(worker.environment), ['APP_DB_URL']);
+  const mail = services(['worker', 'deliveries', 'mailpit']);
+  check(mail.mailpit, 'mailpit');
+  check(mail.worker, 'worker');
+  assert.deepEqual(mail.mailpit.ports.map(p => [p.host_ip,p.published,p.target]), [['127.0.0.1','18570',8025]]);
+  assert.equal(mail.worker.environment.CUBEBI_SMTP_HOST,'mailpit');
+  assert.equal(mail.worker.environment.CUBEBI_SMTP_PASSWORD,'');
+  assert.ok(!('CUBEBI_SMTP_PASSWORD' in mail.platform.environment));
+  assert.ok(!('CUBEJS_API_SECRET' in mail.worker.environment));
+  const ai = services(['worker','deliveries','ai','delivery-ai']);
+  check(ai.worker,'worker');
+  assert.equal(ai.worker.environment.CUBEBI_SCHEDULED_AI,'true');
+  assert.equal(ai.platform.environment.CUBEBI_SCHEDULED_AI,'true');
+  assert.deepEqual(Object.keys(ai.worker.networks).sort(),['agent-local','cubebi-net']);
+  for (const key of ['ANTHROPIC_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
+    assert.ok(!(key in ai.worker.environment));
+});

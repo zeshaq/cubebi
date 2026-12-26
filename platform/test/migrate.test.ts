@@ -148,6 +148,7 @@ describe('readMigrations', () => {
       '0027_chat_controls.sql',
       '0028_chat_feedback.sql',
       '0029_query_history.sql',
+      '0030_standalone.sql',
     ]);
   });
 
