@@ -11314,4 +11314,4 @@ No phase tag or live switch was made.
 Added aggregate Admin usage, retention and redaction, remaining Compose limits and private backup sets.
 Updated pre-migration restore fixtures to flatten partitions and refreshed the security guide after port lines moved.
 Backup scheduling and the clean-host drill remain open.
-On a 112-core host Cube Store exhausted its PID allowance during access tests. Set both select workers and event-loop threads to four to match the CPU quota.
+On a 112-core host Cube Store exhausted its PID allowance during access tests. Four select workers still left zombie processes after query errors. Run selects in process and limit the event loop to four threads. This trades subprocess isolation for stable PID usage inside the restricted container.
