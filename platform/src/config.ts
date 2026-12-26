@@ -44,7 +44,7 @@ export interface Config {
    * /auth on the app's own listener, ADR 0022). Realm cubebi's issuer and its authorization endpoint are under it.
    */
   keycloakPublicUrl: string;
-  /** Keycloak inside the network, from KEYCLOAK_URL (http://keycloak:8080/auth): the token, keys and revocation. */
+  /** Internal KEYCLOAK_URL for tokens, keys and revocation. Local TLS pins it to https://keycloak:8443/auth. */
   keycloakUrl: string;
   /** Console links only. The directory reader always contacts the internal Keycloak address. */
   keycloakAdminUrl: string;
@@ -121,7 +121,7 @@ export const DEFAULT_COOKIE_PREFIX = 'cubebi';
 export interface OidcAddresses {
   /** KEYCLOAK_PUBLIC_URL, for example http://127.0.0.1:18450/auth. */
   keycloakPublicUrl: string;
-  /** KEYCLOAK_URL, http://keycloak:8080/auth. */
+  /** KEYCLOAK_URL, normally http://keycloak:8080/auth. */
   keycloakUrl: string;
   /** CUBEBI_PUBLIC_URL, for example http://127.0.0.1:18450. */
   publicUrl: string;
@@ -203,6 +203,24 @@ export class ConfigError extends Error {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+function hasMeasuresSettings(env: Env): boolean {
+  return Object.keys(env).some((k) => k.startsWith('CUBEBI_MEASURES_') && env[k]);
+}
+
+/** Local Keycloak over TLS is an explicit standalone deployment choice shared with the worker. */
+export function localKeycloakTls(env: Env): boolean {
+  const flag = env.CUBEBI_LOCAL_KEYCLOAK_TLS;
+  if (flag === undefined || flag === '0') return false;
+  if (flag !== '1') throw new ConfigError('CUBEBI_LOCAL_KEYCLOAK_TLS must be 0 or 1');
+  if (env.CUBEBI_PROXY_TLS !== '1') {
+    throw new ConfigError('CUBEBI_LOCAL_KEYCLOAK_TLS requires CUBEBI_PROXY_TLS=1');
+  }
+  if (hasMeasuresSettings(env)) {
+    throw new ConfigError('CUBEBI_LOCAL_KEYCLOAK_TLS is refused in governed mode');
+  }
+  return true;
+}
+
 function required(env: Env, name: string): string {
   const value = env[name];
   if (value === undefined || value === '') throw new ConfigError(`${name} is required but not set`);
@@ -239,6 +257,7 @@ function decodeURIComponentSafe(s: string): string {
 
 /** Reads and checks the configuration. Throws ConfigError on the first problem. */
 export function loadConfig(env: Env): Config {
+  const localTls = localKeycloakTls(env);
   const governed = measuresSettings(env);
   const cubeApiSecret = governed ? '' : required(env, 'CUBEJS_API_SECRET');
   const appDbUrl = checkDbUrl('APP_DB_URL', required(env, 'APP_DB_URL'));
@@ -257,7 +276,7 @@ export function loadConfig(env: Env): Config {
   const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'), env.CUBEBI_PROXY_TLS);
   const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
   const keycloakPublicUrl = governed ? '' : checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
-  const keycloakUrl = governed ? '' : checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
+  const keycloakUrl = governed ? '' : checkKeycloakUrl(required(env, 'KEYCLOAK_URL'), localTls);
   const platformClientSecret = governed ? '' : checkClientSecret(required(env, 'KEYCLOAK_PLATFORM_CLIENT_SECRET'));
   const directoryClientSecret = governed
     ? ''
@@ -272,7 +291,6 @@ export function loadConfig(env: Env): Config {
     { keycloakPublicUrl, keycloakUrl, publicUrl },
     platformClientSecret,
   );
-  if (publicUrl.startsWith('https:')) checkHttpsProvider(provider);
   if (
     governed &&
     (!publicUrl.startsWith('https:') ||
@@ -347,8 +365,14 @@ export function checkKeycloakPublicUrl(value: string, publicUrl: string): string
   return value;
 }
 
-/** KEYCLOAK_URL: Keycloak inside the network, http://<host>:<port>/auth (the realm driver's shape). Not a secret. */
-export function checkKeycloakUrl(value: string): string {
+/** The local TLS listener has a fixed network name, port and path. */
+export function checkKeycloakUrl(value: string, localTls = false): string {
+  if (localTls) {
+    if (value !== 'https://keycloak:8443/auth') {
+      throw new ConfigError('KEYCLOAK_URL must match the internal Keycloak TLS listener');
+    }
+    return value;
+  }
   const m = /^http:\/\/[a-z0-9.-]+:([1-9][0-9]{0,4})\/auth$/.exec(value);
   if (!m || Number(m[1]) > 65535) {
     throw new ConfigError(
@@ -575,6 +599,26 @@ export function readCaFile(path: string, name = 'CUBEBI_OIDC_CA_FILE'): string {
   return `${blocks.join('\n')}\n`;
 }
 
+/** The worker also calls loadProvider directly, without loadConfig's address and cookie checks. */
+function checkLocalTlsSettings(env: Env, own: OidcAddresses): void {
+  const publicUrl = checkHttpsOrigin(required(env, 'CUBEBI_PUBLIC_URL'));
+  const publicBase = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
+  const internalBase = required(env, 'KEYCLOAK_URL');
+  if (own.publicUrl !== publicUrl || own.keycloakPublicUrl !== publicBase || own.keycloakUrl !== internalBase) {
+    throw new ConfigError(
+      'Local provider addresses must match CUBEBI_PUBLIC_URL, KEYCLOAK_PUBLIC_URL and KEYCLOAK_URL',
+    );
+  }
+  if (env.CUBEBI_COOKIE_PREFIX && env.CUBEBI_COOKIE_PREFIX !== DEFAULT_COOKIE_PREFIX) {
+    throw new ConfigError('CUBEBI_COOKIE_PREFIX must be cubebi with CUBEBI_LOCAL_KEYCLOAK_TLS');
+  }
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('CUBEBI_OIDC_') && key !== 'CUBEBI_OIDC_CA_FILE' && env[key]) {
+      throw new ConfigError(`${key} is refused with CUBEBI_LOCAL_KEYCLOAK_TLS`);
+    }
+  }
+}
+
 /**
  * Reads the provider's settings and the client secret (plan 1.4 package 4, steps 2 and 3). With none of the keys set,
  * the result is defaultProviderSettings and the secret KEYCLOAK_PLATFORM_CLIENT_SECRET: nothing changes.
@@ -584,6 +628,8 @@ export function loadProvider(
   own: OidcAddresses,
   keycloakClientSecret: string,
 ): { provider: ProviderSettings; clientSecret: string } {
+  const localTls = localKeycloakTls(env);
+  if (localTls) checkLocalTlsSettings(env, own);
   const set = PROVIDER_ADDRESS_KEYS.filter((k) => optional(env, k) !== undefined);
   if (set.length > 0 && set.length < PROVIDER_ADDRESS_KEYS.length) {
     const missing = PROVIDER_ADDRESS_KEYS.filter((k) => optional(env, k) === undefined);
@@ -613,6 +659,9 @@ export function loadProvider(
       revocationUrl: checkBackChannelUrl('CUBEBI_OIDC_REVOCATION_URL', required(env, 'CUBEBI_OIDC_REVOCATION_URL')),
     };
   }
+
+  if (!provider.external && own.keycloakUrl) checkKeycloakUrl(own.keycloakUrl, localTls);
+  if (own.publicUrl.startsWith('https:')) checkHttpsProvider(provider, localTls);
 
   const auth = optional(env, 'CUBEBI_OIDC_CLIENT_AUTH');
   if (auth !== undefined && auth !== 'client_secret_basic' && auth !== 'client_secret_post') {
@@ -646,7 +695,7 @@ export function loadProvider(
   const countryRaw = optional(env, 'CUBEBI_OIDC_COUNTRY_CLAIM');
   const rolesRaw = optional(env, 'CUBEBI_OIDC_ROLES_CLAIM');
   const roleNamesRaw = optional(env, 'CUBEBI_OIDC_ROLE_NAMES');
-  const caFile = optional(env, 'CUBEBI_OIDC_CA_FILE');
+  const caFile = localTls ? required(env, 'CUBEBI_OIDC_CA_FILE') : optional(env, 'CUBEBI_OIDC_CA_FILE');
 
   let caCertificates: string | null = null;
   if (caFile !== undefined) {
@@ -750,7 +799,7 @@ function frontHosts(env: Env, publicUrl: string): string[] {
 }
 
 function measuresSettings(env: Env): Config['governed'] {
-  if (!Object.keys(env).some((k) => k.startsWith('CUBEBI_MEASURES_') && env[k])) return undefined;
+  if (!hasMeasuresSettings(env)) return undefined;
   const origin = checkHttpsOrigin(required(env, 'CUBEBI_MEASURES_URL'), 'CUBEBI_MEASURES_URL');
   const audience = required(env, 'CUBEBI_MEASURES_AUDIENCE');
   const scope = required(env, 'CUBEBI_MEASURES_SCOPE');
@@ -789,7 +838,7 @@ function checkHttpsOrigin(value: string, name = 'CUBEBI_PUBLIC_URL'): string {
   return value;
 }
 
-function checkHttpsProvider(provider: ProviderSettings): void {
+function checkHttpsProvider(provider: ProviderSettings, localTls: boolean): void {
   const urls = [
     provider.issuer,
     provider.authorizationUrl,
@@ -797,7 +846,8 @@ function checkHttpsProvider(provider: ProviderSettings): void {
     provider.jwksUrl,
     provider.revocationUrl,
   ];
-  if (!provider.external || urls.some((url) => new URL(url).protocol !== 'https:')) {
+  if (provider.external === localTls || urls.some((url) => new URL(url).protocol !== 'https:')) {
+    if (localTls) throw new ConfigError('CUBEBI_LOCAL_KEYCLOAK_TLS requires five local HTTPS provider addresses');
     throw new ConfigError('CUBEBI_PROXY_TLS requires an external provider with five HTTPS CUBEBI_OIDC addresses');
   }
 }

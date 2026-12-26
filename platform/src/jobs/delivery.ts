@@ -1,6 +1,7 @@
 import type pg from 'pg';
-import { parseAiRows, loadProvider } from '../config.js';
+import { parseAiRows, loadProvider, localKeycloakTls } from '../config.js';
 import { contentIdentity, loadContent, reportObject, type ReportRow } from '../contentAccess.js';
+import { directoryFetch } from '../directoryTransport.js';
 import { knownClaims } from '../directory.js';
 import { inSnapshot } from '../db.js';
 import { identityFor } from '../viewAs.js';
@@ -13,16 +14,14 @@ type Target = ReportRow & { email: boolean; prompt: string; version: number };
 
 export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler {
   const origin = env.CUBEBI_PUBLIC_URL;
-  if (!origin || env.CUBEBI_OIDC_ISSUER || env.CUBEBI_MEASURES_URL || env.KEYCLOAK_URL !== 'http://keycloak:8080/auth')
+  const keycloakUrl = localKeycloakTls(env) ? 'https://keycloak:8443/auth' : 'http://keycloak:8080/auth';
+  if (!origin || env.CUBEBI_OIDC_ISSUER || env.CUBEBI_MEASURES_URL || env.KEYCLOAK_URL !== keycloakUrl)
     throw Error('Delivery requires the standalone directory');
-  const { provider } = loadProvider(
-    env,
-    { publicUrl: origin, keycloakPublicUrl: origin + '/auth', keycloakUrl: env.KEYCLOAK_URL },
-    '',
-  );
+  const { provider } = loadProvider(env, { publicUrl: origin, keycloakPublicUrl: origin + '/auth', keycloakUrl }, '');
   if (provider.external || !knownClaims(provider)) throw Error('Delivery requires the standalone directory');
+  const send = directoryFetch(provider);
   const directory = {
-    keycloakUrl: env.KEYCLOAK_URL ?? '',
+    keycloakUrl,
     directoryClientSecret: env.KEYCLOAK_DIRECTORY_CLIENT_SECRET ?? '',
   };
   const ai = env.CUBEBI_SCHEDULED_AI === 'true' && env.AI_ENABLED === 'true';
@@ -32,7 +31,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
       if (!job.schedule_id || job.issuer !== provider.issuer || job.kind !== 'delivery')
         throw Error('Unknown schedule');
       const read = async () => {
-        const owner = await resolveOwner(directory, job.person_sub, signal);
+        const owner = await resolveOwner(directory, job.person_sub, signal, send);
         const { role, groups, country } = identityFor(owner);
         const context = JSON.stringify({ role, groups: [...groups].sort(), country });
         const target = await inSnapshot(pool, async (db) => {

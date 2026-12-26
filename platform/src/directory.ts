@@ -2,6 +2,7 @@
 import { writeAuthLog, type AuthLogSink } from './authLog.js';
 import { CLIENT_ID, DEFAULT_CLAIMS, DEFAULT_SCOPE, REALM, type Config, type ProviderSettings } from './config.js';
 import { countryFromClaim, groupsFromClaim } from './cubeIdentity.js';
+import { directoryFetch, type DirectoryFetch, type DirectoryOptions } from './directoryTransport.js';
 import { HttpError } from './errors.js';
 import { ROLE_ORDER, rolesFromClaim, effectiveRole } from './roles.js';
 
@@ -83,13 +84,17 @@ export class Directory {
   private renewing?: Promise<Token>;
   private readonly config: Settings;
   private readonly log: AuthLogSink;
-  private readonly send: typeof fetch;
-  constructor(config: Settings, log: AuthLogSink, send: typeof fetch = fetch) {
+  private readonly send: DirectoryFetch;
+  constructor(config: Settings, log: AuthLogSink, send: DirectoryFetch = directoryFetch(config.provider)) {
     this.config = config;
     this.log = log;
     this.send = send;
   }
-  private async call(url: string, init: RequestInit, deadline: number): Promise<{ status: number; body: unknown }> {
+  private async call(
+    url: string,
+    init: DirectoryOptions,
+    deadline: number,
+  ): Promise<{ status: number; body: unknown }> {
     const remaining = Math.min(5000, deadline - Date.now());
     if (remaining <= 0) throw new DirectoryFailure('timeout');
     const signal = AbortSignal.timeout(remaining);
@@ -194,7 +199,9 @@ export class Directory {
       const roles = rolesFromClaim(
         rows(await this.get(path + '/role-mappings/realm/composite', deadline)).map((r) => text(r.name)),
       );
-      const consoleUrl = this.config.keycloakAdminUrl + '/admin/master/console/#/' + REALM + '/' + path;
+      const consoleUrl = this.config.keycloakUrl.startsWith('https:')
+        ? undefined
+        : this.config.keycloakAdminUrl + '/admin/master/console/#/' + REALM + '/' + path;
       if (area === 'groups') {
         const children = rows(await this.get(path + '/children', deadline, fixed));
         const members = rows(await this.get(path + '/members', deadline, paging));
@@ -229,7 +236,7 @@ export class Directory {
             finance: member('finance'),
           }
         : null;
-      return { ...user, roles, groups, groupsTruncated, consoleUrl: consoleUrl + '/settings', effective };
+      return { ...user, roles, groups, groupsTruncated, consoleUrl: consoleUrl && consoleUrl + '/settings', effective };
     } catch (e) {
       if (e instanceof HttpError) throw e;
       writeAuthLog(this.log, 'directory failed: ' + (e instanceof DirectoryFailure ? e.code : 'bad_answer'));

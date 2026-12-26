@@ -11335,3 +11335,7 @@ Browser and real-host acceptance remain open.
 ## 2026-12-26 · Standalone guides and configuration
 
 [Standalone guide checks](https://github.com/zeshaq/cubebi/pull/140) covered the environment template, all nine Compose files and runtime settings. Checked the documented local mail, scheduled AI and pilot configuration combinations with synthetic values. Documented the difference between local capture and external delivery. Local Keycloak and HTTPS still need a compatible production configuration under 6.1.5.
+
+## 2026-12-26 · Standalone HTTPS with local Keycloak
+
+[Standalone HTTPS](https://github.com/zeshaq/cubebi/pull/141) gives the delivery worker and browser sign-in one HTTPS issuer. The separate overlay keeps the console private and verifies Keycloak with a dedicated internal CA. The copy check uses temporary certificates and PostgreSQL in memory. It sends no mail. The base loopback profile and external provider mode remain available. Task 6.1.5 still needs deployment and browser acceptance.

@@ -1,12 +1,10 @@
-# External identity provider only. No HTTP redirect, local identity routes, admin API or ACME.
+# No HTTP redirect, admin API or ACME. The entrypoint validates the import selector.
 {
 	admin off
 	auto_https off
 	ocsp_stapling off
 	persist_config off
-	servers {
-		protocols h1
-	}
+	import https-options-{$CUBEBI_LOCAL_KEYCLOAK_TLS:0}.caddy
 }
 
 (front_headers) {
@@ -17,22 +15,79 @@
 		Referrer-Policy "same-origin"
 		X-Frame-Options "DENY"
 	}
+}
+
+(front_hsts) {
 	header @public >Strict-Transport-Security "max-age=31536000"
+}
+
+# Apply app headers to refusals without overwriting Keycloak's login page policies.
+(front_refuse) {
+	route {args[0]} {
+		import front_headers
+		respond {args[1]}
+	}
+}
+
+(front_auth_0) {
+	import front_headers
+	respond 404
+}
+
+(front_auth_1) {
+	# ADR 0022. Check the decoded path and the raw target before the query string.
+	@hostile expression `{http.request.uri.path}.matches(r"(^|[/\x5c])\.\.?([/\x5c;]|$)|[;\x5c]|//") || {http.request.uri}.matches(r"(?i)^[^?]*%(2f|5c|2e|25|3b|00)")`
+	import front_refuse @hostile 404
+	@signin expression `{http.request.uri.path}.matches(r"^/auth/(realms/cubebi/(protocol/openid-connect/(auth|logout|logout/logout-confirm)|login-actions/[^/].*)|resources/[^/]+/(login|common)/[^/]+/.+)$")`
+	route @signin {
+		request_body {
+			max_size 1MiB
+		}
+		header {
+			defer
+			?Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+			?X-Frame-Options "SAMEORIGIN"
+			?Referrer-Policy "same-origin"
+			X-Content-Type-Options "nosniff"
+		}
+		reverse_proxy https://keycloak:8443 {
+			transport http {
+				tls_trust_pool file /run/keycloak/ca.pem
+				tls_server_name keycloak
+			}
+			header_up Host {http.request.hostport}
+			header_up -X-Forwarded-Port
+			header_up -X-Forwarded-Prefix
+			header_up -X-Forwarded-Ssl
+			header_up -Forwarded
+			header_up -Upgrade
+			header_up -Connection
+			header_up Cookie `(^|;)[ \t]*(__Host-)?cubebi_[^;]*` ""
+			header_up Cookie `^;[ \t]*` ""
+			header_down -Strict-Transport-Security
+		}
+	}
+	import front_auth_0
 }
 
 https://:8443 {
 	tls /run/tls/cert.pem /run/tls/key.pem
 	@public expression `{http.request.hostport} == "{$CUBEBI_PUBLIC_HOSTPORT}"`
-	import front_headers
+	import front_hsts
 	route {
 		@bad_target expression `!{http.request.uri}.startsWith("/")`
-		respond @bad_target 400
+		import front_refuse @bad_target 400
 		@foreign expression `{http.request.hostport} != "{$CUBEBI_PUBLIC_HOSTPORT}"`
-		respond @foreign 403
+		import front_refuse @foreign 403
 
 		# Match the development front's protection for both cleaned and decoded paths.
-		@hidden expression `path('/auth', '/auth/*', '/internal', '/internal/*') || {http.request.uri.path}.matches(r"(?i)(^|[/\x5c])internal([/\x5c;.]|$)")`
-		respond @hidden 404
+		@hidden expression `path('/internal', '/internal/*') || {http.request.uri.path}.matches(r"(?i)(^|[/\x5c])internal([/\x5c;.]|$)")`
+		import front_refuse @hidden 404
+		@auth path /auth /auth/*
+		route @auth {
+			import front_auth_{$CUBEBI_LOCAL_KEYCLOAK_TLS:0}
+		}
+		import front_headers
 		@backend path /api/* /cubejs-api/*
 		handle @backend {
 			request_body {
@@ -59,6 +114,7 @@ https://:8443 {
 		}
 	}
 	handle_errors {
+		import front_hsts
 		import front_headers
 		header Cache-Control "no-cache"
 		header Content-Type "application/json; charset=utf-8"

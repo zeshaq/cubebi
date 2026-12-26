@@ -17,6 +17,7 @@ RUN npm run build
 # Stage 2: the official Caddy image (2.11.9, Alpine), with the configuration and the built files only.
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY --chmod=0444 proxy/Caddyfile proxy/Caddyfile.https /etc/caddy/
+COPY --chmod=0444 proxy/https-options-0.caddy proxy/https-options-1.caddy /etc/caddy/
 COPY --chmod=0555 proxy/entrypoint.sh /usr/local/share/cubebi/entrypoint.sh
 COPY --from=client /src/web/client/dist /srv
 # Not root: the image's nobody user (65534). Port 8080 needs no capability, and the files above stay owned by root

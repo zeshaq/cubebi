@@ -1,5 +1,6 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
 import { REALM, type Config } from '../config.js';
+import type { DirectoryFetch, DirectoryOptions } from '../directoryTransport.js';
 import { COUNTRY_CLAIM, GROUPS_CLAIM, countryFromClaim, groupsFromClaim } from '../cubeIdentity.js';
 import { ROLES_CLAIM, rolesFromClaim } from '../roles.js';
 
@@ -22,10 +23,15 @@ function text(value: unknown): string {
   return value;
 }
 
-async function read(url: string, init: RequestInit, deadline: AbortSignal): Promise<unknown> {
+async function read(
+  send: DirectoryFetch,
+  url: string,
+  init: DirectoryOptions,
+  deadline: AbortSignal,
+): Promise<unknown> {
   deadline.throwIfAborted();
   const signal = AbortSignal.any([deadline, AbortSignal.timeout(5000)]);
-  const response = await fetch(url, { ...init, redirect: 'error', signal });
+  const response = await send(url, { ...init, redirect: 'error', signal });
   if (
     response.status !== 200 ||
     !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '') ||
@@ -74,6 +80,7 @@ export async function resolveOwner(
   config: Pick<Config, 'keycloakUrl' | 'directoryClientSecret'>,
   sub: string,
   signal: AbortSignal,
+  send: DirectoryFetch = fetch,
 ): Promise<{ userSub: string; claims: Record<string, unknown>; viewAs: null; email: string | null }> {
   try {
     check(typeof sub === 'string' && UUID.test(sub));
@@ -81,6 +88,7 @@ export async function resolveOwner(
     const credentials = Buffer.from('bi-directory:' + text(config.directoryClientSecret)).toString('base64');
     const token = object(
       await read(
+        send,
         config.keycloakUrl + '/realms/' + REALM + '/protocol/openid-connect/token',
         {
           method: 'POST',
@@ -93,7 +101,7 @@ export async function resolveOwner(
     check(typeof token.expires_in === 'number' && Number.isSafeInteger(token.expires_in) && token.expires_in > 0);
     const headers = { Authorization: 'Bearer ' + text(token.access_token) };
     const url = config.keycloakUrl + '/admin/realms/' + REALM + '/users/' + sub;
-    const get = (suffix: string) => read(url + suffix, { method: 'GET', headers }, deadline);
+    const get = (suffix: string) => read(send, url + suffix, { method: 'GET', headers }, deadline);
 
     const user = object(await get(''));
     check(user.id === sub && user.enabled === true && user.serviceAccountClientId == null);

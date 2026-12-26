@@ -40,6 +40,8 @@ refuse() {
 }
 refuse /run/tls/cert.pem
 refuse CUBEBI_PROXY_TLS CUBEBI_PROXY_TLS=yes
+refuse CUBEBI_LOCAL_KEYCLOAK_TLS CUBEBI_LOCAL_KEYCLOAK_TLS=true
+refuse CUBEBI_LOCAL_KEYCLOAK_TLS CUBEBI_LOCAL_KEYCLOAK_TLS=1 CUBEBI_PROXY_TLS=0
 refuse CUBEBI_ALLOWED_HOSTS CUBEBI_ALLOWED_HOSTS=other.test
 for value in http://example.test https://example.test:443 https://example.test:01 https://example.test:0 \
   https://example.test:65536 https://example.test/path https://example.test/ https://example.test? \
@@ -79,6 +81,12 @@ check() {
   fi
 }
 
+docker run --rm "${proxy[@]}" "${cert[@]}" -e CUBEBI_PUBLIC_URL="$url" -e CUBEBI_LOCAL_KEYCLOAK_TLS=1 \
+  --entrypoint sh "$image" -ec '
+    if reply=$(sh /usr/local/share/cubebi/entrypoint.sh 2>&1); then exit 1; fi
+    test "$reply" = "cubebi-proxy: /run/keycloak/ca.pem is invalid for the HTTPS front"
+  '
+
 echo 'Static content and canonical ports'
 start "$tag-default" https://example.test
 check 200 "$(req "$tag-default" https://example.test/)"
@@ -89,7 +97,7 @@ check 404 "$(req "$tag" "$url/no-asset")"
 for host in example.test example.test:8443 other.test:9443 127.0.0.1:9443; do
   check 403 "$(req "$tag" "$url/api/health" -H "Host: $host")"
 done
-for path in /internal/query-log /auth/ /auth/admin/ /api/internal/query-log; do
+for path in /internal/query-log /auth/ /auth/admin/ /auth/realms/cubebi/protocol/openid-connect/auth /api/internal/query-log; do
   check 404 "$(req "$tag" "$url$path")"
 done
 

@@ -13,7 +13,15 @@ import * as client from 'openid-client';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { ConfigError, loadConfig, PROVIDER_ADDRESS_KEYS, type ProviderSettings } from '../src/config.js';
+import {
+  ConfigError,
+  defaultProviderSettings,
+  loadConfig,
+  loadProvider,
+  localKeycloakTls,
+  PROVIDER_ADDRESS_KEYS,
+  type ProviderSettings,
+} from '../src/config.js';
 import {
   cookieNames,
   DEFAULT_COOKIE_NAMES,
@@ -834,6 +842,116 @@ describe('the issuer of the sessions (step 5): the store is bound to the configu
     const load = queries.find((q) => q.text.includes('FROM public.sessions WHERE id_hash = $1'));
     expect(load?.values).toEqual([sessionIdHash(value), IDP.CUBEBI_OIDC_ISSUER]);
     expect(load?.text).toContain('AND issuer = $2');
+  });
+});
+
+describe('local Keycloak TLS', () => {
+  const own = {
+    publicUrl: 'https://reports.example.test:9443',
+    keycloakPublicUrl: 'https://reports.example.test:9443/auth',
+    keycloakUrl: 'https://keycloak:8443/auth',
+  };
+  const local = {
+    ...base,
+    CUBEBI_LOCAL_KEYCLOAK_TLS: '1',
+    CUBEBI_PROXY_TLS: '1',
+    CUBEBI_PUBLIC_URL: own.publicUrl,
+    KEYCLOAK_PUBLIC_URL: own.keycloakPublicUrl,
+    KEYCLOAK_URL: own.keycloakUrl,
+    CUBEBI_OIDC_CA_FILE: '',
+  };
+  const pem = rootCertificates[0]!.trim() + '\n';
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'cubebi-local-tls-'));
+    local.CUBEBI_OIDC_CA_FILE = path.join(dir, 'ca.pem');
+    writeFileSync(local.CUBEBI_OIDC_CA_FILE, pem);
+    writeFileSync(path.join(dir, 'invalid.pem'), 'invalid');
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('uses the local defaults and CA for the platform and the worker without enabling insecure requests', () => {
+    const env = { ...local, CUBEBI_OIDC_CLIENT_SECRET: '', CUBEBI_OIDC_ISSUER: '', CUBEBI_COOKIE_PREFIX: 'cubebi' };
+    expect(localKeycloakTls(env)).toBe(true);
+    const config = loadConfig(env);
+    expect(config.provider).toEqual({ ...defaultProviderSettings(own), caCertificates: pem });
+    expect(config.oidcClientSecret).toBe(KC_SECRET);
+    expect(config.cookiePrefix).toBe('cubebi');
+    expect(needsInsecureRequests(config.provider)).toBe(false);
+    expect(loadProvider(env, own, '')).toEqual({ provider: config.provider, clientSecret: '' });
+  });
+
+  it('keeps HTTP defaults and external-only HTTPS unless explicitly enabled', () => {
+    for (const flag of [undefined, '0']) {
+      const env = { ...base, CUBEBI_LOCAL_KEYCLOAK_TLS: flag };
+      expect(localKeycloakTls(env)).toBe(false);
+      expect(loadConfig(env).provider).toEqual(loadConfig(base).provider);
+      const internalTls = { ...env, KEYCLOAK_URL: own.keycloakUrl };
+      const httpFront = { ...own, publicUrl: PUBLIC, keycloakPublicUrl: base.KEYCLOAK_PUBLIC_URL };
+      expect(refusal(internalTls).message).toContain('KEYCLOAK_URL');
+      expect(() => loadProvider(internalTls, httpFront, '')).toThrow('KEYCLOAK_URL');
+      const front = {
+        ...env,
+        CUBEBI_PROXY_TLS: '1',
+        CUBEBI_PUBLIC_URL: own.publicUrl,
+        KEYCLOAK_PUBLIC_URL: own.keycloakPublicUrl,
+      };
+      expect(refusal(front).message).toContain('CUBEBI_PROXY_TLS');
+      expect(loadConfig({ ...front, ...IDP }).provider.external).toBe(true);
+    }
+  });
+
+  function refusedByBoth(overrides: Record<string, string | undefined>, key: string) {
+    const env = { ...local, ...overrides };
+    expect(refusal(env).message).toContain(key);
+    expect(() => loadProvider(env, own, '')).toThrow(key);
+  }
+
+  it('requires an explicit flag, canonical HTTPS front, exact local listener and valid CA', () => {
+    for (const flag of ['', 'true', '01', '2', '1 ']) {
+      refusedByBoth({ CUBEBI_LOCAL_KEYCLOAK_TLS: flag }, 'CUBEBI_LOCAL_KEYCLOAK_TLS');
+    }
+    for (const flag of [undefined, '0']) refusedByBoth({ CUBEBI_PROXY_TLS: flag }, 'CUBEBI_PROXY_TLS');
+    for (const url of [PUBLIC, 'https://REPORTS.example.test', own.publicUrl + '/']) {
+      refusedByBoth({ CUBEBI_PUBLIC_URL: url, KEYCLOAK_PUBLIC_URL: url + '/auth' }, 'CUBEBI_PUBLIC_URL');
+    }
+    refusedByBoth({ KEYCLOAK_PUBLIC_URL: base.KEYCLOAK_PUBLIC_URL }, 'KEYCLOAK_PUBLIC_URL');
+    for (const url of [
+      undefined,
+      base.KEYCLOAK_URL,
+      'https://other:8443/auth',
+      'https://keycloak:8444/auth',
+      own.keycloakUrl + '/',
+    ]) {
+      refusedByBoth({ KEYCLOAK_URL: url }, 'KEYCLOAK_URL');
+    }
+    for (const file of [undefined, '', path.join(dir, 'invalid.pem')]) {
+      refusedByBoth({ CUBEBI_OIDC_CA_FILE: file }, 'CUBEBI_OIDC_CA_FILE');
+    }
+    expect(() => loadProvider(local, { ...own, keycloakUrl: base.KEYCLOAK_URL }, '')).toThrow('KEYCLOAK_URL');
+    expect(() =>
+      loadProvider({ ...local, KEYCLOAK_URL: base.KEYCLOAK_URL }, { ...own, keycloakUrl: base.KEYCLOAK_URL }, ''),
+    ).toThrow('KEYCLOAK_URL');
+  });
+
+  it('refuses governed mode, other cookie prefixes and all nonempty provider overrides except the CA', () => {
+    refusedByBoth({ CUBEBI_MEASURES_URL: 'https://measures.example.test' }, 'CUBEBI_LOCAL_KEYCLOAK_TLS');
+    refusedByBoth({ CUBEBI_COOKIE_PREFIX: 'other' }, 'CUBEBI_COOKIE_PREFIX');
+    refusedByBoth(IDP, 'CUBEBI_OIDC_ISSUER');
+    for (const [key, value] of Object.entries({
+      ...IDP,
+      CUBEBI_OIDC_CLIENT_ID: 'bi-platform',
+      CUBEBI_OIDC_CLIENT_AUTH: 'client_secret_basic',
+      CUBEBI_OIDC_SCOPES: 'openid',
+      CUBEBI_OIDC_GROUPS_CLAIM: 'groups',
+      CUBEBI_OIDC_COUNTRY_CLAIM: '-',
+      CUBEBI_OIDC_ROLES_CLAIM: 'roles',
+      CUBEBI_OIDC_ROLE_NAMES: 'viewer=v,explorer=e,developer=d,admin=a',
+      CUBEBI_OIDC_UNKNOWN: ' ',
+    })) {
+      refusedByBoth({ [key]: value }, key);
+    }
+    expect(refusal({ ...local, CUBEBI_OIDC_CLIENT_SECRET: IDP_SECRET }).message).not.toContain(IDP_SECRET);
   });
 });
 
