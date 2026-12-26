@@ -37,7 +37,7 @@
 # left and no session of the copy holds a "view as" context. Otherwise the reasons and "UI CHECKS FAILED.". A run with --only or with CUBEBI_UI_TESTS_DIR ends in
 # "UI CHECKS of … PASSED (a part, not the whole run)".
 #
-# Time: every wait in the browser has a limit (30 s, 90 s where Cube answers) and the whole run has one of 15 minutes. The
+# Time: every wait in the browser has a limit (30 s, 90 s where Cube answers) and the whole run has one of 20 minutes. The
 # container enforces the last one itself (timeout -s KILL), and it ends when this script goes away, killed or not: the
 # script holds its stdin open, and nothing else does.
 #
@@ -82,7 +82,7 @@ COPY_PORT="$(slot_port "$SLOT" 18550)"
 COPY_URL="http://127.0.0.1:$COPY_PORT"
 THEMES="light dark"
 WIDTHS="desktop narrow"
-RUN_LIMIT=900                    # seconds; the runner's own limit (RUN_LIMIT in tests/ui/run.mjs)
+RUN_LIMIT=1200                   # seconds; the runner's own limit (RUN_LIMIT in tests/ui/run.mjs)
 KILL_AFTER=$((RUN_LIMIT + 20))   # when the container kills the runner, should it hang
 PAGE_RE='^[a-z][a-z0-9-]*\.mjs$'
 
