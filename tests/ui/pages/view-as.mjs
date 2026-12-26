@@ -621,6 +621,8 @@ export default async function viewAs(t) {
     await page.goto('#/reports');
     await startQuietly(t, page, { role: 'viewer', groups: names, country: null });
     await page.goto('#/reports');
+    t.ok(await page.count('.saved-report-row') > 0, 'the report list is visible during View as');
+    t.equal(await page.count('.list-row button[aria-label^="Schedule "]'), 0, 'personal scheduling is hidden during View as');
     const line = `${BANNER} .context-line`;
     t.ok((await page.text(line)).includes(`groups: ${names[0]},`) && (await page.text(line)).endsWith(`${names[19]} · no country`), 'the banner names the first and the last group');
     await fits(t, page);
@@ -672,6 +674,6 @@ export default async function viewAs(t) {
       await page.waitFor(() => !document.querySelector('.app').dataset.overlay, 'the navigation to close');
     }
     await stopIn(t, page);
-    await tabOrder(t, page, USER, ['Preview schedule', 'New report', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), 'View report', 'Duplicate', 'Delete'])]);
+    await tabOrder(t, page, USER, ['Preview schedule', 'New report', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), `Schedule ${c}`, 'View report', 'Duplicate', 'Delete'])]);
   });
 }
