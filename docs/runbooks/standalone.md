@@ -81,6 +81,20 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 On a clean, isolated host only, replace `config --quiet` with `up -d --build --wait`. The only published listener is HTTPS on loopback port 18450. Use a browser that trusts the front certificate. Sign in as the first administrator, check **People**, and sign out. The Keycloak admin console is not published. Realm setup still uses private HTTP inside the Compose network. Keep that network isolated. This profile has no public ingress, real mail acceptance or supported procedure for changing the issuer of existing accounts.
 
+## Isolate a fresh HTTPS copy
+
+Use this optional profile on a fresh test host with local Keycloak. Changing a running installation’s network can interrupt service. Keep the [HTTPS settings and private keys](#rehearse-https-with-local-keycloak) above. Check that the four /28 subnets starting at `10.246.30.48`, `.64`, `.80` and `.96` are free. The first two serve the HTTPS entry point and the last two serve optional SMTP.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.standalone-https.yml \
+  -f docker-compose.isolated.yml config --quiet
+```
+
+The [isolated networks](/guide/network-isolation) leave only the HTTPS port on loopback. Mail is off even if the environment requests it. For separately approved SMTP, append `-f docker-compose.isolated-smtp.yml` before the command and use the [relay settings](/reference/configuration#standalone-delivery-settings). Use a fully qualified DNS name with TLS on 465 or mandatory STARTTLS on 587. The worker still requires `CUBEBI_MAIL_ENABLED=true`. Do not add Mailpit. For optional AI, insert the AI overlays before the standalone HTTPS overlay. Keep the same file list when starting and managing this copy. Never drop the isolation overlay to troubleshoot a delivery failure.
+
+For a separate automated rehearsal, run `./scripts/test-standalone-https.sh --isolated` in a source checkout. It uses an ephemeral loopback port, a temporary TLS endpoint on an internal Docker network and disposable PostgreSQL. The host requests a public page. The login and worker checks use temporary identities. The test sends no email, creates no schedule and makes no model call. It omits Cube and the agent. Validate the full installation, network policy and approved relay separately.
+
 ## Enable scheduled AI on a development copy
 
 Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to the configured provider (Anthropic by default or DeepSeek) even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.

@@ -12,7 +12,7 @@ CubeBI uses the administrator's signed Cube token locally to read metadata. The 
 
 AI is off by default. Keep it off in production. Test on a private development copy with synthetic data and no active schedules. Enabling AI also enables [Chat](/guide/chat-history) for signed-in users. Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before allowing calls to either provider.
 
-Choose one provider in the copy’s private `.env`. Set only the matching API key and leave the other unset. Only the agent receives the key. The [relay](/guide/network-isolation#the-optional-agent-path) permits HTTPS to the selected host alone. The base services still have outbound access.
+Choose one provider in the copy’s private `.env`. Set only the matching API key and leave the other unset. Only the agent receives the key. The [relay](/guide/network-isolation#the-optional-agent-path) permits HTTPS to the selected host alone. Base services still have outbound access unless you use the [isolated standalone profile](/runbooks/standalone#isolate-a-fresh-https-copy).
 
 | Provider setting | Agent key | Model | Relay destination |
 |---|---|---|---|

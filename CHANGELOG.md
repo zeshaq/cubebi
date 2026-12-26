@@ -6,10 +6,12 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Isolate [standalone HTTPS](docs/guide/network-isolation.md) on a fresh copy with separate TCP forwarders for loopback access and optional SMTP. Existing installations keep their network settings.
+
 - Select DeepSeek Flash for standalone chat, model checks and scheduled summaries. Migration 0032 records each AI schedule’s provider. Review and save existing AI schedules again when switching providers.
 - Package the optional agent and relay with `scripts/build-bundle.sh --with-ai`. The default installation keeps AI disabled. [Release builds](docs/runbooks/offline-bundle.md) require a trusted upstream identity for both Cube images.
 
-- Document [known limitations](docs/guide/limitations.md) and their follow-ups. Preview evaluation costs and rehearse grading with offline fixtures. Route the optional development agent through a restricted HTTPS relay. Base services still have outbound access.
+- Document [known limitations](docs/guide/limitations.md) and their follow-ups. Preview evaluation costs and rehearse grading with offline fixtures. Route the optional development agent through a restricted HTTPS relay. Base services have outbound access by default.
 
 - Preview suggested dashboard changes, summarize a dashboard and investigate tile changes in Chat. Administrators can export certified query candidates and configure how many rows each result shares with AI.
 

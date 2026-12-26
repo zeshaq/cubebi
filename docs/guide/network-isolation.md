@@ -2,16 +2,26 @@
 
 ## What is isolated
 
-The optional agent path is isolated. `cubebi-net` is not internal. On Docker 29.3.1 an internal network accepts a published port and then does not serve it, so marking `cubebi-net` internal would take the loopback app offline. Task 3.1.2 stays open until the base services can lose their outbound route without losing `127.0.0.1` access. The base services still talk to each other on `cubebi-net`.
+The default development stack uses a normal bridge for `cubebi-net`. Its services have outbound access. The optional AI overlay isolates the agent. A separate [standalone HTTPS profile](/runbooks/standalone#isolate-a-fresh-https-copy) also removes the default route from PostgreSQL, Cube, Cube Store, Keycloak, the app, worker, setup jobs and proxy.
+
+On Docker 29.3.1, publishing a port on an internal bridge alone leaves the listener unreachable. The standalone profile gives each forwarding service a separate normal bridge and a private link. Only these forwarding services need a normal bridge.
+
+| Service | Private peers | Allowed traffic in the service |
+| --- | --- | --- |
+| `https-entry` | Proxy | The loopback listener forwards encrypted TCP to the proxy on 8443. The proxy holds the key and verifies Keycloak. |
+| `smtp-egress` (optional) | Worker | Only the worker’s private address can connect. Bytes go to one operator-configured SMTP host on 465 or 587. The worker verifies the provider certificate and holds the credentials. |
+| `egress` (optional) | AI agent | HTTPS CONNECT to the selected provider on 443. The agent holds the provider key. |
+
+The two TCP services reuse the platform image with a different command and no secret mounts. Neither reads a destination from client data. The HTTPS proxy sees the entry service's address for all loopback clients. They share the IP rate limit. Keep this profile on a single trusted host. It does not preserve addresses for remote clients.
 
 ## How a person still opens the app
 
-People reach the app through published ports on `127.0.0.1` only:
+The isolated profile publishes only HTTPS on 18450. The default development stack publishes these ports on `127.0.0.1` only.
 
-- The app: `127.0.0.1:18450` (`docker-compose.yml:360`)
-- The Keycloak admin console: `127.0.0.1:18456` (`docker-compose.yml:361`)
-- Cube: `127.0.0.1:18451` (`docker-compose.yml:120`)
-- Postgres: `127.0.0.1:18452` (`docker-compose.yml:70`)
+- The app: `127.0.0.1:18450` (`docker-compose.yml:443`)
+- The Keycloak admin console: `127.0.0.1:18456` (`docker-compose.yml:444`)
+- Cube: `127.0.0.1:18451` (`docker-compose.yml:153`)
+- Postgres: `127.0.0.1:18452` (`docker-compose.yml:81`)
 
 ## The optional agent path
 
@@ -22,8 +32,9 @@ The agent sends provider traffic to `http://egress:8080`. The keyless relay acce
 ## What the checks look at
 
 - `scripts/verify-egress.sh` checks the overlay. `scripts/verify.sh` calls it.
-- `scripts/verify-base-isolation.sh` is the check for an internal base network and loopback publishes. It is not called from `scripts/verify.sh` while `cubebi-net` cannot be internal.
+- `node --test tests/operations/container-limits.test.mjs` checks the effective Compose networks, published ports and credential placement with each combination of SMTP and scheduled AI.
+- `scripts/test-standalone-https.sh --isolated` checks a disposable copy. See [the rehearsal](/runbooks/standalone#isolate-a-fresh-https-copy).
 
 ## What the checks do not prove
 
-These checks do not see DNS, UDP, or connections that are already closed. They do not replace a host firewall.
+These checks do not see DNS, UDP, or connections that are already closed. Docker’s internal networks can still reach the host bridge. The forwarders have outbound routes. Enforce the installation’s DNS, host and outbound rules at the network boundary and review them before release.
