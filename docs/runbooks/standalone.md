@@ -69,9 +69,9 @@ On a clean, isolated host only, replace `config --quiet` with `up -d --build --w
 
 ## Enable scheduled AI on a development copy
 
-Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to Anthropic even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.
+Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to the configured provider (Anthropic by default or DeepSeek) even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.
 
-Configure the private settings in [AI setup](/guide/ai-check#development-setup), then use the combined command below for AI without mail.
+On an isolated copy with synthetic data, follow [AI setup](/guide/ai-check#development-setup) to select one provider, verify the relay and test a single request before enabling schedules. After a provider switch, each subscriber must [review and save their AI schedule again](/guide/jobs#schedule-a-report) to run it with the new provider. Use the combined command below for AI without mail.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.worker.yml \

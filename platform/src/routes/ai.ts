@@ -1,16 +1,23 @@
 import { configureSpend } from '../spend.js';
 import { registerAiUsage } from './aiUsage.js';
 import { beginCall, parseUsage } from '../modelUsage.js';
-import express, { type Express, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
 import { boundedJson } from '../boundedJson.js';
-import type { Config } from '../config.js';
+import type { AiProvider, Config } from '../config.js';
 import { cubeTokenFor } from '../cubeProxy.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
 import { sessionOf } from '../session.js';
 import { identityFor } from '../viewAs.js';
+
+// The browser confirms the disclosed provider. Only deployment configuration
+// chooses the destination. Older clients always disclosed Anthropic.
+export function requireAiProvider(req: Request, provider: AiProvider) {
+  if ((req.get('x-cubebi-ai-provider') ?? 'anthropic') !== provider)
+    throw new HttpError(409, 'The AI provider changed. Reload the page and review what will be sent.');
+}
 
 function administrator(res: Response) {
   const session = sessionOf(res);
@@ -21,6 +28,7 @@ function administrator(res: Response) {
 
 async function checkAi(
   secret: string,
+  provider: AiProvider,
   cubeToken: string,
   finish: Awaited<ReturnType<typeof beginCall>>,
 ): Promise<string> {
@@ -31,13 +39,17 @@ async function checkAi(
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
-      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: 'Bearer ' + secret,
+        'Content-Type': 'application/json',
+        'x-cubebi-ai-provider': provider,
+      },
       body: JSON.stringify({ cubeToken }),
     });
     if (!response.ok && response.status !== 502) await response.body?.cancel();
     else {
       const result = await boundedJson(response, 64 * 1024);
-      if (result && typeof result === 'object' && 'usage' in result) usage = parseUsage(result.usage);
+      if (result && typeof result === 'object' && 'usage' in result) usage = parseUsage(result.usage, provider);
       if (
         response.ok &&
         usage?.reason === 'end_turn' &&
@@ -65,12 +77,12 @@ async function checkAi(
 }
 
 export function registerAi(app: Express, pool: pg.Pool, config: Config): void {
-  const { aiAgentSecret, cubeApiSecret } = config;
+  const { aiAgentSecret, cubeApiSecret, aiProvider = 'anthropic' } = config;
   configureSpend(pool, config.spendLimits);
   registerAiUsage(app, pool, config);
   app.get(PATHS.adminAi, (_req, res) => {
     administrator(res);
-    res.json({ enabled: Boolean(aiAgentSecret) });
+    res.json({ enabled: Boolean(aiAgentSecret), aiProvider: aiAgentSecret ? aiProvider : undefined });
   });
   app.post(
     PATHS.adminAiCheck,
@@ -78,6 +90,7 @@ export function registerAi(app: Express, pool: pg.Pool, config: Config): void {
     wrap(async (req, res) => {
       const session = administrator(res);
       if (!aiAgentSecret) throw new HttpError(503, 'AI is disabled');
+      requireAiProvider(req, aiProvider);
       const body: unknown = req.body;
       if (
         !body ||
@@ -90,8 +103,8 @@ export function registerAi(app: Express, pool: pg.Pool, config: Config): void {
       // Commit the attempt before contacting the agent, including when the provider later fails.
       await writeRecord(pool, { actor: actorOf(res), action: 'ai.check', detail: {} });
       const token = cubeTokenFor(session, 'admin', cubeApiSecret, Math.floor(Date.now() / 1000));
-      const finish = await beginCall(pool, session.userSub, null, 'check');
-      res.json({ answer: await checkAi(aiAgentSecret, token, finish) });
+      const finish = await beginCall(pool, session.userSub, null, 'check', 0, aiProvider);
+      res.json({ answer: await checkAi(aiAgentSecret, aiProvider, token, finish) });
     }),
   );
 }

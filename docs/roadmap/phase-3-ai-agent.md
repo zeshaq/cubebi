@@ -3,7 +3,7 @@
 **Milestone M3: Ask your data · Status: In progress · Rough effort: 5–7 weeks**
 
 A chat analyst that answers questions with governed numbers and charts, and an agent panel on every dashboard.
-The agent loop runs on our host; only model calls go to the Claude API. The product must keep working with AI
+The agent loop runs locally. Model calls go to [Anthropic or DeepSeek](/decisions/0077-ai-provider). The product must keep working with AI
 switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR 0011](/decisions/0011-claude-api-self-hosted-agent).
 
 **Depends on:** Phase 1 (per-user tokens, reports). Epic 3.9 also needs Phase 2. **Research:**
@@ -19,7 +19,7 @@ The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model a
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
-| 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can. The optional agent now uses an internal network and a fixed-destination HTTPS relay. Base services still need isolation that preserves loopback ports. On Docker 29.3.1 an internal network accepts a published port and then does not serve it, so `cubebi-net` stays a normal bridge. | M | 3.1.1 | ☐ |
+| 3.1.2 | Decide O8. Restrict model traffic to the selected provider through the keyless relay. Account for approved SMTP delivery when isolating the remaining services. The optional agent now uses an internal network and a fixed-destination HTTPS relay. Base services still need isolation that preserves loopback ports. On Docker 29.3.1 an internal network accepts a published port and then does not serve it, so `cubebi-net` stays a normal bridge. | M | 3.1.1 | ☐ |
 | 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ✅ |
 | 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ✅ |
 
@@ -113,15 +113,16 @@ The 52 questions passed the reference checks on an isolated sample stack with 67
 1. The eval score meets the bar agreed in 3.6.3, and the report is in git.
 2. For a restricted demo user, no question can produce data outside their access. Tests prove it.
 3. With `AI_ENABLED=false`, every non-AI feature works and no container makes an outbound connection.
-4. With AI on, only `cubebi-agent` connects out, and only to the Claude API.
+4. With AI on, the agent reaches only the selected model API through the relay.
 5. Every answer shows the query behind it, and every model call is in the usage records.
 
 ## Out of scope for this phase
 
-Memories (they need an embedding model), multiple agents and spaces, other model providers, an MCP server,
+Memories (they need an embedding model), multiple agents and spaces, providers beyond Anthropic and DeepSeek, an MCP server,
 outbound MCP connectors, voice input, file attachments, the workbook authoring agent, AI-written model changes.
 See the [backlog](backlog).
 
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-26: Added opt-in DeepSeek Flash for standalone installations, provider-specific costs and schedule confirmation. Full network isolation and measured model quality remain open.

@@ -40,7 +40,7 @@ api.set('/api/admin/ai/usage', { limits: {userDailyUsd:2,globalMonthlyUsd:25}, r
   items:[{day:'2026-12-23',user:'demo-user',calls:2,input:30,read:60,write:10,cost:0.000032,unknown:1}] });
 api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
   reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
-api.set('/api/admin/ai', { enabled: true });
+api.set('/api/admin/ai', { enabled: true, aiProvider: 'deepseek' });
 api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
@@ -58,16 +58,20 @@ const server = createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
     return req.on('end', () => {
-      if (req.method === 'PUT') schedule = { ...JSON.parse(raw), state: 'active', nextRunAt:'2026-12-31T09:00:00Z' };
-      if (req.method === 'POST') schedule.lastStatus = 'queued';
-      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, delivery:schedule}));
+      if (req.method === 'PUT') schedule = { ...JSON.parse(raw), aiProvider: req.headers['x-cubebi-ai-provider'], state: 'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      if (req.method === 'POST') {
+        if (schedule.prompt) assert.equal(req.headers['x-cubebi-ai-provider'], 'deepseek');
+        schedule.lastStatus = 'queued';
+      }
+      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, delivery:schedule}));
     });
   }
-  if (path.startsWith('/api/threads')) return chatFixture(req, res, path);
+  if (path.startsWith('/api/threads')) return chatFixture(req, res, path, api.get('/api/chat/status').aiProvider);
   if (path === '/api/admin/ai/check' && req.method === 'POST') {
     let data = '';
     req.on('data', chunk => { data += chunk; });
     return req.on('end', () => {
+      assert.equal(req.headers['x-cubebi-ai-provider'], 'deepseek');
       aiChecks.push(JSON.parse(data || '{}'));
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ answer: 'Revenue by region' }));
     });
@@ -303,7 +307,7 @@ async function journey() {
     await page.goto('#/model');
     await page.waitFor(() => document.querySelector('.model-view summary'), 'AI off catalogue');
     assert.equal(await page.count('[aria-label="AI connection"]'), 0);
-    api.set('/api/admin/ai', { enabled: true });
+    api.set('/api/admin/ai', { enabled: true, aiProvider: 'deepseek' });
     await page.goto('#/jobs');
     const aiGets = page.requests.filter(r => r.method === 'GET' && r.path === '/api/admin/ai').length;
     const aiPosts = page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length;
@@ -313,6 +317,7 @@ async function journey() {
     assert.ok(page.requests.filter(r => r.method === 'GET' && r.path === '/api/admin/ai' && r.status === 200).length > aiGets, 'AI status loaded');
     assert.equal(page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length, aiPosts, 'no automatic AI check');
     assert.equal(aiChecks.length, aiChecksBefore);
+    assert.ok(await page.eval(() => document.querySelector('#ai-disclosure').innerText.includes('Ask DeepSeek')));
     await page.click('button', 'Check AI');
     await page.waitFor(() => document.body.innerText.includes('Revenue by region'), 'AI answer');
     assert.deepEqual(aiChecks.slice(aiChecksBefore), [{}]);
@@ -336,6 +341,17 @@ async function journey() {
     await page.click('dialog[open] button', 'Run now');
     await page.waitFor(() => document.body.innerText.includes('Run queued.'), 'queued report');
     assert.equal(schedule.lastStatus, 'queued');
+    schedule.prompt = 'Explain the trend';
+    schedule.aiProvider = 'anthropic';
+    await page.click('dialog[open] button', 'Refresh');
+    await page.waitFor(() => document.querySelector('.report-delivery [role="alert"]')?.innerText.includes('saved for Anthropic'), 'changed provider notice');
+    assert.ok(await page.eval(() => document.querySelector('.report-delivery').innerText.includes('7 report rows to DeepSeek')));
+    assert.ok(await page.eval(() => [...document.querySelectorAll('dialog button')].find(b => b.innerText === 'Run now').disabled));
+    await page.click('dialog[open] button', 'Save schedule');
+    await page.waitFor(() => !document.querySelector('.report-delivery [role="alert"]') && document.body.innerText.includes('Run now'), 'new provider saved');
+    assert.equal(schedule.aiProvider, 'deepseek');
+    await page.click('dialog[open] button', 'Run now');
+    await page.waitFor(() => document.body.innerText.includes('Run queued.'), 'queued summary');
     me.permissions.pop();
     me.permissions.splice(-2);
     me.role = 'viewer';

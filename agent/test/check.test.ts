@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clientFor, check } from '../src/check.js';
+import { check } from '../src/check.js';
+import { clientFor } from '../src/provider.js';
 
 test('the SDK receives only public model data, never the Cube identity or arbitrary fields', async t => {
   const signal = AbortSignal.timeout(5000);
@@ -15,7 +16,7 @@ test('the SDK receives only public model data, never the Cube identity or arbitr
   });
   let reason = 'end_turn';
   let calls = 0;
-  const client = clientFor('fixture-key', async (url, init) => {
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (url, init) => {
     calls++;
     assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
     assert.equal(init?.redirect, 'error');
@@ -40,7 +41,7 @@ test('the SDK receives only public model data, never the Cube identity or arbitr
 test('an unavailable catalogue prevents any model request', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
   let calls = 0;
-  const client = clientFor('fixture-key', async () => { calls++; throw new Error(); });
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async () => { calls++; throw new Error(); });
   await assert.rejects(check(client, 'token', AbortSignal.timeout(1000), () => {}));
   assert.equal(calls, 0);
 });
@@ -57,7 +58,7 @@ test('malicious catalogue text cannot grant tools or trigger a second action', a
   });
   let modelCalls = 0;
   let toolUse = false;
-  const client = clientFor('fixture-key', async (url, init) => {
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (url, init) => {
     modelCalls++;
     assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
     const body = JSON.parse(String(init?.body));

@@ -103,18 +103,26 @@ describe('personal deliveries', () => {
     app.answer = (sql, values) => {
       if (sql.includes('INSERT INTO report_deliveries')) return { rows: [{ id: 17 }] };
       if (sql.includes('UPDATE report_deliveries')) return { rowCount: 1 };
-      if (sql.includes('FROM report_deliveries WHERE report_id')) return { rows: [{ id: 17, email: true, prompt }] };
+      if (sql.includes('FROM report_deliveries WHERE report_id'))
+        return { rows: [{ id: 17, email: true, prompt, ai_provider: 'anthropic' }] };
       return app.world.answer(sql, values) ?? {};
     };
     const result = await app.raw(user, 'GET', path);
     expect(result.headers['cache-control']).toBe('no-store');
-    expect(result.body).toEqual({ delivery: null, emailEnabled: true, aiEnabled: true });
+    expect(result.body).toEqual({
+      delivery: null,
+      emailEnabled: true,
+      aiEnabled: true,
+      aiProvider: 'anthropic',
+      rowLimit: 100,
+    });
     expect(app.seen.find((q) => q.text.includes('FROM report_deliveries d'))?.values?.slice(0, 3)).toEqual(identity);
     expect((await app.send(user, 'PUT', path, { ...body, prompt })).status).toBe(200);
     expect(app.seen.find((q) => q.text.includes('INSERT INTO report_deliveries'))?.values).toEqual([
       ...identity,
       true,
       prompt,
+      'anthropic',
     ]);
     expect(app.seen.find((q) => q.text.includes('INSERT INTO schedules'))?.values).toEqual([
       17,
@@ -128,6 +136,21 @@ describe('personal deliveries', () => {
     expect(app.records()).toEqual(
       ['delivery.save', 'delivery.now', 'delivery.delete'].map((action) => [action, 'ok', 'report', String(ID), '{}']),
     );
+  });
+
+  it('rejects a stale approval and requires saving again when an AI delivery changes providers', async () => {
+    const user = await app.session('explorer');
+    const prompt = 'Describe this report';
+    app.answer = (sql, values) =>
+      sql.includes('FROM report_deliveries WHERE report_id')
+        ? { rows: [{ id: 17, email: true, prompt, ai_provider: 'deepseek' }] }
+        : (app.world.answer(sql, values) ?? {});
+    expect((await app.raw(user, 'PUT', path, { ...body, prompt }, 'deepseek')).status).toBe(409);
+    expect(app.texts().at(-1)).toBe('ROLLBACK');
+    expect((await app.raw(user, 'POST', path + '/now', {}, 'deepseek')).status).toBe(409);
+    expect((await app.send(user, 'POST', path + '/now')).status).toBe(409);
+    expect(app.texts().some((sql) => /INSERT INTO report_deliveries|UPDATE report_deliveries/.test(sql))).toBe(false);
+    expect(app.records()).toEqual([]);
   });
 
   it('rejects disabled channels, viewer AI prompts, invalid schedules and SQL reports', async () => {

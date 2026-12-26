@@ -10,12 +10,16 @@ The agent puts query rows and model metadata inside JSON text in a tool result. 
 
 ## Model calls
 
-The optional agent uses Claude Opus 5.5 with adaptive thinking. It requests medium effort for checks and chat and high effort for analysis. The model adapter supports streamed responses and requests the provider's default refusal fallback. The administrator check waits for a complete response. Chat streams text and tool progress. The platform sends tool results back to the model for follow-up calls.
+The [provider setting](/guide/ai-check#development-setup) applies to checks, Chat and scheduled summaries. Anthropic uses Claude Opus 5.5 with adaptive thinking and its default refusal fallback. CubeBI requests medium effort for checks and chat and high effort for analysis. DeepSeek uses `deepseek-flash` through its [Messages endpoint](https://api-docs.deepseek.com/guides/anthropic_api/) at `https://api.deepseek.com/anthropic` with thinking disabled and no fallback.
+
+The administrator check waits for a complete response. Chat streams text and tool progress. The platform sends tool results back to the model for follow-up calls.
 
 The platform records the administrator check in the audit log. Each model call reserves a pending row in `model_calls` before contacting the agent. Chat calls include a thread ID. It records the user, route, elapsed milliseconds, model, stop reason, token counts and estimated USD cost. The attempt list tracks separate models and cache counters when the provider reports fallback attempts. It excludes prompts, answers, tokens used for authentication and query data.
 
 - A failed request can still be billed. Missing usage stays unknown. A pending entry may mean the platform stopped before recording the outcome.
-- The estimate uses [standard Anthropic rates](https://platform.claude.com/docs/en/about-claude/pricing) for Opus 5.5, Opus 5.6 and Sonnet 5.6 as checked on 2026-12-24. It distinguishes cached reads and five-minute and one-hour writes. An unpriced model leaves the total unknown. Discounts, credits and special service tiers can change the invoice.
+- Anthropic estimates use [standard Anthropic rates](https://platform.claude.com/docs/en/about-claude/pricing) for Opus 5.5, Opus 5.6 and Sonnet 5.6 as checked on 2026-12-24. They distinguish cached reads and five-minute and one-hour writes.
+- For `deepseek-flash`, CubeBI uses [DeepSeek’s peak rates](https://api-docs.deepseek.com/quick_start/pricing) throughout the day. Per million tokens, it estimates $0.30 for input cache misses, $0.006 for input cache hits and $1.20 for output. Off-peak charges can be lower.
+- An unpriced model leaves the total unknown. Discounts, credits and special service tiers can change the invoice.
 - Check provider usage before retrying an interrupted request. See [AI usage](/guide/ai-usage) for spending controls.
 
 ## Local history

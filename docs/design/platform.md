@@ -3,7 +3,7 @@
 **Status:** accepted · **Date:** 2026-12-02 · **Background:** [Cloud vs Core research](/cloud-vs-core/)
 
 CubeBI rebuilds Cube Cloud's product layer as services around an unmodified Cube Core. It runs entirely on the
-customer's host. The only outbound connection is the optional Claude API used by the AI features.
+customer's host. Optional features can contact a configured AI provider and SMTP server.
 
 ## Decisions
 
@@ -12,16 +12,15 @@ customer's host. The only outbound connection is the optional Claude API used by
 | D1 | Deployment target | **Docker Compose on one host** | One `docker-compose.yml`, images pinned by digest, releases shipped as an offline bundle. No Kubernetes work for now. |
 | D2 | Tenancy | **One organisation per install** | No tenant IDs in content tables and one Cube app ID. Data security comes only from groups and user attributes. |
 | D3 | Identity | **Keycloak** | Local users, groups, attributes and MFA, with optional LDAP/AD federation later. The platform turns Keycloak identities into per-user Cube JWTs. |
-| D4 | AI | **Claude API (Messages API), agent loop hosted by us** | Only model calls leave the host. Tools, queries, chat history and data access all stay local. The product works fully with AI turned off. |
+| D4 | AI | **Messages API, agent loop hosted locally** | The [selected provider](/decisions/0077-ai-provider) can receive prompts, recent history and limited results. Tools and access checks run locally. The product works fully with AI turned off. |
 | D5 | Engine | **Cube Core, unmodified** | Customisation only through `cube.js` hooks and the model. Cube upgrades are image bumps. |
 
 ### What "offline" means here
 
-- **No outbound traffic** except `api.anthropic.com`, and only when AI is enabled. No telemetry, CDNs, external
-  fonts, map tiles or SaaS connectors.
+- **Offline operation** requires leaving external mail and AI off. Model calls use the selected host through a [restricted relay](/guide/network-isolation). Base services still have an outbound network route.
 - **AI off = fully functional BI.** Explore, dashboards, deliveries and alerts never depend on the model.
 - **Supply chain:** images come from a mirror registry and are pinned by digest. npm and Python dependencies are
-  baked into images at build time, and Cube image signatures are verified.
+  baked into images at build time, and Cube image signature verification remains a release requirement.
 
 ## Architecture
 
@@ -38,7 +37,7 @@ customer's host. The only outbound connection is the optional Claude API used by
           ┌──────────────────┬──────────────────┼────────────────────┬──────────────────┐
           ▼                  ▼                  ▼                    ▼                  ▼
    cubebi-cube         cubebi-agent        cubebi-worker        cubebi-renderer    cubebi-gitea
-   cubebi-cube-refresh Claude API          job queue: deliveries, headless Chromium model repo +
+   cubebi-cube-refresh Model API           job queue: deliveries, headless Chromium model repo +
    cubebi-cubestore    (only egress) +     alerts, agent tasks,   PNG / PDF          branches
                        Cube tools          pre-agg jobs → SMTP
                                                 │
@@ -135,7 +134,7 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 - **Agent loop:** hosted in `cubebi-agent` with the Anthropic TypeScript SDK, using the Messages API tool runner.
   - **Why not Managed Agents:** it would host the loop, a sandbox and the session history at Anthropic. Keeping the
     loop local means only model requests cross the boundary.
-- **Model:** `claude-opus-5-5`.
+- **Model selection** uses [one provider per installation](/decisions/0077-ai-provider). DeepSeek Flash uses streaming with thinking disabled. The default Anthropic model is `claude-opus-5-5` and uses the following settings.
   - Adaptive thinking, streaming, and explicit `effort` per route: `medium` for chat, higher for analysis.
   - Server-side refusal fallbacks are enabled.
   - Whether to use a cheaper model for small tasks (titles, suggested questions, date parsing) is a cost decision

@@ -30,7 +30,7 @@ def verify(prefix):
     ids = {}
     for line in listing.splitlines():
         cid, service = line.split()
-        if service in ('platform', 'cube', 'agent', 'egress'):
+        if service in ('platform', 'cube', 'agent', 'egress', 'worker'):
             require(service not in ids, 'duplicate service ' + service)
             ids[service] = cid
     require({'cube', 'platform'} <= ids.keys(), 'missing base services')
@@ -50,6 +50,17 @@ def verify(prefix):
         'agent-link': ['agent', 'egress'],
         'uplink': ['egress'],
     }
+    # An AI delivery worker joins only the internal agent network. Ordinary
+    # workers must stay off it. Read just the feature flag, never the credentials.
+    callers = ['platform', 'agent', 'egress']
+    if 'worker' in ids:
+        scheduled = '{{range .Config.Env}}{{if eq . "CUBEBI_SCHEDULED_AI=true"}}on{{end}}{{end}}'
+        if docker('inspect', '-f', scheduled, ids['worker']) == 'on':
+            networks['agent-local'].append('worker')
+            callers.append('worker')
+    selector = '{{range .Config.Env}}{{if eq . "CUBEBI_AI_PROVIDER=deepseek"}}D{{else if eq . "CUBEBI_AI_PROVIDER=anthropic"}}A{{end}}{{end}}'
+    providers = {docker('inspect', '-f', selector, ids[service]) for service in callers}
+    require(providers in ({'D'}, {'A'}), 'missing or mismatched AI provider')
     for name, services in networks.items():
         actual = json.loads(docker('network', 'inspect', project + '_' + name))[0]
         require(actual['Driver'] == 'bridge' and actual['Internal'] == (name != 'uplink'),

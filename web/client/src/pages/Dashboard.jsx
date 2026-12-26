@@ -1047,7 +1047,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
         }] : []}
       />
       <SidePanel open={showChat} title="Chat" onClose={() => setChatOpen(false)}>
-        {showChat && <Chat compact rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)}
+        {showChat && <Chat compact aiProvider={chat.aiProvider} rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} dashboard={chatDashboard(d, view)}
           revision={view} onApply={proposal => address.previewChange(chatChange(d, view, proposal))} />}
       </SidePanel>
       {draftError && <p role="alert" className="draft-notice">{draftError}</p>}

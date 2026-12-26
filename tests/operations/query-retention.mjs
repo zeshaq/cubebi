@@ -11,8 +11,17 @@ try {
   await upgrade(files.filter(f => f.version < '0029'));
   const before = await db.query(`INSERT INTO public.query_log(status,event,query,sql,error,duration_ms)
     VALUES('error','Load','{"filters":["PRIVATE"]}', 'PRIVATE','PRIVATE', 13) RETURNING id`);
+  await upgrade(files.filter(f => f.version < '0032'));
+  const report = await db.query("INSERT INTO reports(name,query,owner_sub) VALUES ('legacy','{}','owner') RETURNING id");
+  const reportId = report.rows[0].id;
+  await db.query(`INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt)
+    VALUES ($1,'owner','issuer',false,'Summarize')`, [reportId]);
   await upgrade(files);
   await upgrade(files);
+  const delivery = await db.query('SELECT prompt,ai_provider FROM report_deliveries WHERE report_id=$1', [reportId]);
+  assert.deepEqual(delivery.rows, [{prompt: 'Summarize', ai_provider: 'anthropic'}]);
+  await assert.rejects(db.query("UPDATE report_deliveries SET ai_provider='other' WHERE report_id=$1", [reportId]), {code: '23514'});
+  await db.query('DELETE FROM reports WHERE id=$1', [reportId]);
   const { rows: [legacy] } = await db.query('SELECT * FROM public.query_log');
   assert.equal(legacy.id, before.rows[0].id);
   assert.equal(legacy.duration_ms, 13);

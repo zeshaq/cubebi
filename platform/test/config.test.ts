@@ -397,3 +397,13 @@ describe('query history retention', () => {
     expect(loadConfig({ ...base, CUBEBI_QUERY_LOG_RETENTION_DAYS: value }).queryLogRetentionDays).toBe(days);
   });
 });
+
+it('accepts only supported AI providers when enabled and preserves the default', () => {
+  const online = { ...base, AI_ENABLED: 'true' };
+  for (const CUBEBI_AI_PROVIDER of [undefined, 'anthropic'])
+    expect(loadConfig({ ...online, CUBEBI_AI_PROVIDER }).aiProvider).toBe('anthropic');
+  expect(loadConfig({ ...online, CUBEBI_AI_PROVIDER: 'deepseek' }).aiProvider).toBe('deepseek');
+  for (const CUBEBI_AI_PROVIDER of ['', 'private-invalid', 'DEEPSEEK', 'deepseek '])
+    expect(refusal({ ...online, CUBEBI_AI_PROVIDER }).message).toBe('CUBEBI_AI_PROVIDER must be anthropic or deepseek');
+  expect(loadConfig({ ...base, CUBEBI_AI_PROVIDER: 'private-invalid' }).aiProvider).toBeUndefined();
+});

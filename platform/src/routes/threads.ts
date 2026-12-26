@@ -1,4 +1,5 @@
 import type { Express, Response } from 'express';
+import { requireAiProvider } from './ai.js';
 import type pg from 'pg';
 import { actorOf } from '../audit.js';
 import { readChatHistory } from '../chatHistory.js';
@@ -62,6 +63,7 @@ function field(value: unknown, key: string, max: number, extras: string[] = []) 
 }
 export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
   const queue = new ChatQueue();
+  const aiProvider = config.aiProvider ?? 'anthropic';
   function owner(res: Response) {
     const session = sessionOf(res);
     if (!config.aiAgentSecret) throw new HttpError(503, 'AI is disabled');
@@ -70,8 +72,10 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
     return session.userSub;
   }
   app.get(PATHS.chatStatus, (_req, res) => {
+    const enabled = !!config.aiAgentSecret && sessionOf(res)?.viewAs == null;
     res.json({
-      enabled: !!config.aiAgentSecret && sessionOf(res)?.viewAs == null,
+      enabled,
+      aiProvider: enabled ? aiProvider : undefined,
       retentionDays: config.chatRetentionDays ?? null,
       rowLimit: config.aiMaxRows ?? 100,
     });
@@ -99,6 +103,7 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
     PATHS.threadRun,
     wrap(async (req, res) => {
       const sub = owner(res);
+      requireAiProvider(req, aiProvider);
       const threadId = id(req.params.id).toLowerCase();
       const text = field(req.body, 'text', 16384, ['dashboard', 'skill']);
       const { skill, dashboard } = req.body as Body;

@@ -242,3 +242,28 @@ test('rejects missing usage, interrupted turns, mismatched tools and oversized a
   assert.equal(job.finishes[0]![10], null);
   assert.equal(job.finishes[1]![5], 50);
 });
+
+test('reserves a single Flash call for a scheduled summary and charges peak cache rates', async () => {
+  const event = usage('end_turn');
+  Object.assign(event.usage.attempts[0]!, { model: 'deepseek-flash', cacheReadTokens: 40 });
+  const job = mockJob([
+    report(),
+    stream(event, { t: 'turn', content: [{ type: 'text', text: 'Sales rose.' }], results: [] }),
+  ]);
+  const settings = { ...config, aiProvider: 'deepseek' as const };
+  const result = await scheduledSummary(job.pool, settings, owner, query, prompt, new AbortController().signal);
+  assert.equal(result, 'Sales rose.');
+  assert.equal(job.requests[1]!.headers.get('x-cubebi-ai-provider'), 'deepseek');
+  assert.equal(
+    job.reservations[0]![4],
+    ((300 * (81920 + Buffer.byteLength(job.requests[1]!.body)) + 1200 * 16000) / 1e9).toFixed(9),
+  );
+  assert.equal(job.finishes[0]![9], '0.000024840');
+  const denied = mockJob([report()], 1);
+  await assert.rejects(
+    scheduledSummary(denied.pool, settings, owner, query, prompt, new AbortController().signal),
+    /Scheduled summary unavailable/,
+  );
+  assert.equal(denied.requests.length, 1);
+  assert.equal(denied.finishes.length, 0);
+});

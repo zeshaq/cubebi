@@ -25,3 +25,10 @@ it('reserves for both attempts and additional input', () => {
   expect(+reservation('chat', 1000)).toBeGreaterThan(+reservation('chat', 0));
   expect(+reservation('chat', 0)).toBeGreaterThan(0.64);
 });
+
+it('reserves a single Flash attempt at peak prices, assuming no cache hits', () => {
+  expect(reservation('check', 0, 'deepseek')).toBe('0.029491200');
+  expect(reservation('analysis', 1000, 'deepseek')).toBe('0.044076000');
+  expect(reservation('chat', 1000, 'deepseek')).toBe('0.044076000');
+  expect(reservation('chat', 1000)).toBe(reservation('chat', 1000, 'anthropic'));
+});

@@ -16,6 +16,7 @@ export interface Config {
   governed?: import('./governed.js').GovernedSettings & { caCertificates?: string };
   spendLimits?: SpendLimits;
   aiAgentSecret?: string;
+  aiProvider?: AiProvider;
   aiMaxRows?: number;
   queryLogRetentionDays?: number;
   chatRetentionDays?: number;
@@ -317,6 +318,7 @@ export function loadConfig(env: Env): Config {
 
   return hideSecrets({
     ...(governed ? { governed } : {}),
+    aiProvider: env.AI_ENABLED === 'true' ? parseAiProvider(env.CUBEBI_AI_PROVIDER) : undefined,
     aiMaxRows: env.AI_ENABLED === 'true' ? parseAiRows(env.CUBEBI_AI_ROW_CAP) : undefined,
     queryLogRetentionDays: queryRetention(env.CUBEBI_QUERY_LOG_RETENTION_DAYS),
     chatRetentionDays: parseRetention(env.CUBEBI_AI_CHAT_RETENTION_DAYS),
@@ -850,4 +852,12 @@ function checkHttpsProvider(provider: ProviderSettings, localTls: boolean): void
     if (localTls) throw new ConfigError('CUBEBI_LOCAL_KEYCLOAK_TLS requires five local HTTPS provider addresses');
     throw new ConfigError('CUBEBI_PROXY_TLS requires an external provider with five HTTPS CUBEBI_OIDC addresses');
   }
+}
+
+export type AiProvider = 'anthropic' | 'deepseek';
+
+export function parseAiProvider(value: string | undefined): AiProvider {
+  if (value === undefined || value === 'anthropic') return 'anthropic';
+  if (value === 'deepseek') return value;
+  throw new ConfigError('CUBEBI_AI_PROVIDER must be anthropic or deepseek');
 }

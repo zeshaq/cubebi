@@ -6,6 +6,7 @@ services:
     networks: [cubebi-net, agent-local]
     environment:
       CUBEBI_AI_CHAT_RETENTION_DAYS: ${CUBEBI_AI_CHAT_RETENTION_DAYS:-}
+      CUBEBI_AI_PROVIDER: ${CUBEBI_AI_PROVIDER:-anthropic}
       AI_ENABLED: ${AI_ENABLED:-false}
       CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
@@ -22,6 +23,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
     environment:
       CUBEBI_OBSERVABILITY: ${CUBEBI_OBSERVABILITY:-false}
+      CUBEBI_AI_PROVIDER: ${CUBEBI_AI_PROVIDER:-anthropic}
       AI_ENABLED: ${AI_ENABLED:-false}
       CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}
@@ -29,6 +31,7 @@ services:
       NODE_USE_ENV_PROXY: "1"
       HTTPS_PROXY: http://egress:8080
       NO_PROXY: cube
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - type: bind
@@ -47,6 +50,8 @@ services:
     pids_limit: 64
   # Only this keyless relay has a route off the internal networks.
   egress:
+    environment:
+      CUBEBI_AI_PROVIDER: ${CUBEBI_AI_PROVIDER:-anthropic}
     image: cubebi-egress:local
     build:
       context: ./egress

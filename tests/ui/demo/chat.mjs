@@ -12,7 +12,7 @@ const events = [
   { t: 'delta', text: 'West leads.' }, { t: 'message', content: 'West leads.' }, { t: 'end', outcome: 'done', messageId:'9007199254740993', context: { usedBytes: 6254, maxBytes: 49152, omitted: 12 } },
 ];
 let deleted = false;
-export function chatFixture(req, res, path) {
+export function chatFixture(req, res, path, aiProvider) {
   const json = body => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
   if (req.method === 'GET') return json({ items: [], next: null });
   let data = '';
@@ -30,6 +30,7 @@ export function chatFixture(req, res, path) {
     }
     if (path === '/api/threads') return json(thread);
     assert.equal(path, '/api/threads/sample/run');
+    assert.equal(req.headers['x-cubebi-ai-provider'], aiProvider);
     if (JSON.parse(data).text === 'Follow up') {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       return res.end(JSON.stringify({ t: 'end', outcome: 'limit', code: 'user_day' }) + '\n');
@@ -57,12 +58,14 @@ export function chatFixture(req, res, path) {
 export async function chatJourney(page, api) {
   deleted = false;
   api.set('/api/chat/menu', { skills: [{ name: 'monthly-review', title: 'Monthly review', description: 'Review a month' }], suggestions: [{ view:'sales', questions:[thread.title] }] });
-  api.set('/api/chat/status', { enabled: true, retentionDays: 30, rowLimit: 7 });
+  api.set('/api/chat/status', { enabled: true, retentionDays: 30, rowLimit: 7, aiProvider: 'deepseek' });
   await page.goto('#/chat');
   assert.equal(await page.count('a[href="#/chat"]') > 0, true);
   await page.waitFor(() => document.querySelector('.ai-banner')?.innerText.includes('7 rows per query'), 'AI banner row limit');
   assert.ok(await page.eval(() => document.querySelector('.ai-banner').innerText.includes('112 rows per question')));
+  assert.ok(await page.eval(() => document.querySelector('.ai-banner').innerText.includes('DeepSeek')));
   assert.ok(await page.eval(() => document.querySelector('.chat').innerText.includes('7 rows per query')));
+  assert.ok(await page.eval(() => document.querySelector('.chat').innerText.includes('DeepSeek receives')));
   await page.waitFor(() => document.querySelector('.chat-suggestions button'), 'suggested sales question');
   await page.click('.chat-suggestions button', thread.title);
   assert.equal(await page.eval(() => document.querySelector('.chat textarea').value), thread.title);
@@ -97,6 +100,7 @@ export async function chatJourney(page, api) {
   await page.waitFor(() => document.querySelector('.chat textarea'), 'dashboard chat');
   await page.waitFor(() => document.querySelector('.chat option[value="monthly-review"]'), 'workflow discovery');
   assert.equal(await page.count('.chat input[type="checkbox"]:checked'), 0);
+  assert.ok(await page.eval(() => document.querySelector('.chat').innerText.includes('current controls with DeepSeek')));
   await page.click('.chat input[type="checkbox"]');
   await page.click('.chat button', 'Summarize dashboard');
   assert.match(await page.eval(() => document.querySelector('.chat textarea').value), /Summarize this dashboard/);
@@ -148,7 +152,7 @@ export async function chatActionsJourney(page, api, copies) {
   const dashboards = api.get('/api/dashboards');
   api.set('/api/me', { ...me, role: 'developer',
     permissions: [...me.permissions, 'cube.semantic-sql', 'cube.sql', 'content.write'] });
-  api.set('/api/chat/status', { enabled: true, retentionDays: null });
+  api.set('/api/chat/status', { enabled: true, retentionDays: null, aiProvider: 'anthropic' });
   api.set('/api/dashboards', [...dashboards, { id: 80, name: 'Sales draft', access: 'edit' }]);
   api.set('/api/dashboards/80/draft', { revision: 6 });
   api.set('/cubejs-api/v1/sql', { sql: { sql: ['SELECT generated_plan', []] } });

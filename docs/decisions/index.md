@@ -16,7 +16,7 @@ one's status is updated to say so.
 | [0008](0008-docs-site-and-deploys) | Docs site on Cloudflare Pages, deployed by GitHub Actions | Accepted | 2026-12-02 |
 | [0009](0009-compose-single-host-single-org) | Docker Compose on one host, one organisation per install | Accepted | 2026-12-02 |
 | [0010](0010-keycloak-identity) | Keycloak for identity | Accepted, realm configuration amended by 0023 | 2026-12-02 |
-| [0011](0011-claude-api-self-hosted-agent) | AI through the Claude API, with the agent loop on our host | Accepted | 2026-12-02 |
+| [0011](0011-claude-api-self-hosted-agent) | AI through the Claude API, with the agent loop on our host | Accepted, amended by 0077 | 2026-12-02 |
 | [0012](0012-query-log-via-logger-hook) | Query log through Cube's logger hook | Accepted | 2026-12-02 |
 | [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted (the SQL API part superseded by 0029) | 2026-12-02 |
 | [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
@@ -57,6 +57,7 @@ one's status is updated to say so.
 | [0073](0073-inbox) | The inbox | Accepted | 2026-12-24 |
 | [0075](0075-dashboard-history) | Shared dashboard drafts and publication history | Accepted | 2026-12-24 |
 | [0076](0076-provider-client-authentication) | Client authentication for DataMesh | Accepted | 2026-12-25 |
+| [0077](0077-ai-provider) | One AI provider per installation | Accepted | 2026-12-26 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

@@ -11349,3 +11349,9 @@ Browser and real-host acceptance remain open.
 The [test candidate](https://github.com/zeshaq/cubebi/commit/664b109c3df1ac1a9181b40933316b0daa6e31bf) passed local Firefox HTTPS and worker checks after restoring container read access to tracked test inputs. The offline Chromium release checks passed in both themes at desktop and narrow widths. A second Codex reviewer checked the control evidence. The private build uses a one-time test key.
 
 Added a [read-only verifier](/runbooks/offline-bundle#verify-a-signed-test-candidate) for a separate checkout. CI uses synthetic files and an ephemeral key to check successful verification and refusals for incorrect pins, signatures, file sets and mismatched inventories. The signed directory remains unchanged. [Final acceptance](/runbooks/standalone#test-candidate-and-release-acceptance) is pending.
+
+## 2026-12-26 · Optional DeepSeek Flash provider
+
+[ADR 0077](/decisions/0077-ai-provider) extends the standalone agent to DeepSeek Flash. The browser discloses the selected provider and the platform and agent check that choice. The keyless relay permits one host. Migration 0032 assigns earlier schedules to Anthropic, so switching providers pauses AI delivery until the subscriber saves the schedule again.
+
+Tested the migration, provider mismatch handling, worker permissions, cost estimates, synthetic chat and schedule controls. The offline bundle still excludes the optional AI services. Live model grading and the final release review remain open.

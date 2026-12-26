@@ -15,9 +15,9 @@ People reach the app through published ports on `127.0.0.1` only:
 
 ## The optional agent path
 
-The optional overlay attaches Cube and the platform to an internal `agent-local` network, and the agent and the egress relay to an internal `agent-link` network. Only the egress relay joins `uplink`. `uplink` is the only one of these networks that is not internal.
+The optional overlay attaches Cube, the platform, the agent and any scheduled AI worker to an internal `agent-local` network, and the agent and the egress relay to an internal `agent-link` network. Only the egress relay joins `uplink`. `uplink` is the only one of these networks that is not internal.
 
-The agent sends provider traffic to `http://egress:8080` (`docker-compose.ai.yml:26`). The relay accepts a `CONNECT` only for `api.anthropic.com:443` (`egress/relay.mjs:7`). It does not take the outbound host from the request target.
+The agent sends provider traffic to `http://egress:8080`. The keyless relay accepts `CONNECT` for exactly one destination selected by [`CUBEBI_AI_PROVIDER`](/guide/ai-check#development-setup), either `api.anthropic.com:443` (default) or `api.deepseek.com:443` (`egress/relay.mjs:7`). The relay uses a fixed outbound host and leaves TLS to the agent.
 
 ## What the checks look at
 

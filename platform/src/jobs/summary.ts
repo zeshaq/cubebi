@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type pg from 'pg';
 import { agentStream } from '../agentStream.js';
 import { boundedJson } from '../boundedJson.js';
-import type { Config } from '../config.js';
+import type { AiProvider, Config } from '../config.js';
 import { cubeTokenFor, mintRequestId } from '../cubeProxy.js';
 import { beginCall, parseUsage } from '../modelUsage.js';
 import { roleHolds } from '../permissions.js';
@@ -54,11 +54,19 @@ async function loadReport(
 
 // Only the agent executes tools. Continue with the exact exchanges it announced
 // for this turn, under the same owner identity and row cap.
-async function invoke(pool: pg.Pool, owner: string, secret: string, cap: number, body: string, signal: AbortSignal) {
+async function invoke(
+  pool: pg.Pool,
+  owner: string,
+  secret: string,
+  cap: number,
+  body: string,
+  signal: AbortSignal,
+  provider: AiProvider,
+) {
   const bytes = Buffer.byteLength(body);
   check(bytes <= MAX_BYTES);
   signal.throwIfAborted();
-  const finish = await beginCall(pool, owner, null, 'analysis', bytes);
+  const finish = await beginCall(pool, owner, null, 'analysis', bytes, provider);
   let usage: ReturnType<typeof parseUsage> = null;
   let success = false;
   try {
@@ -69,6 +77,7 @@ async function invoke(pool: pg.Pool, owner: string, secret: string, cap: number,
         authorization: 'Bearer ' + secret,
         'content-type': 'application/json',
         'x-cubebi-ai-row-cap': String(cap),
+        'x-cubebi-ai-provider': provider,
       },
       redirect: 'error',
       body,
@@ -84,7 +93,7 @@ async function invoke(pool: pg.Pool, owner: string, secret: string, cap: number,
       if (event.t === 'discard' || (event.t === 'delta' && typeof event.text === 'string')) continue;
       if (event.t === 'usage') {
         check(!usage);
-        usage = parseUsage(event.usage);
+        usage = parseUsage(event.usage, provider);
         check(usage);
         continue;
       }
@@ -167,7 +176,7 @@ function reportLimit(query: Row, cap: number) {
 
 export async function scheduledSummary(
   pool: pg.Pool,
-  config: Pick<Config, 'cubeUrl' | 'cubeApiSecret' | 'aiAgentSecret' | 'aiMaxRows' | 'governed'> & {
+  config: Pick<Config, 'cubeUrl' | 'cubeApiSecret' | 'aiAgentSecret' | 'aiProvider' | 'aiMaxRows' | 'governed'> & {
     provider: Pick<Config['provider'], 'external'>;
   },
   owner: Owner,
@@ -202,7 +211,7 @@ export async function scheduledSummary(
     ];
     for (let turn = 0; turn < 3; turn++) {
       const body = JSON.stringify({ role, groups, country, cubeToken: token(), messages });
-      const result = await invoke(pool, owner.userSub, secret, cap, body, deadline);
+      const result = await invoke(pool, owner.userSub, secret, cap, body, deadline, config.aiProvider ?? 'anthropic');
       deadline.throwIfAborted();
       if (typeof result === 'string') return result;
       messages.push({ role: 'assistant', content: result.content }, { role: 'user', content: result.results });

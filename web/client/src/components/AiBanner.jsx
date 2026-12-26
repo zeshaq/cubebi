@@ -1,9 +1,11 @@
-export default function AiBanner({ rowLimit = 100 }) {
+import { aiProviderName } from './aiProvider.js';
+
+export default function AiBanner({ aiProvider, rowLimit = 100 }) {
   return (
     <aside aria-label="AI notice" className="ai-banner small">
       <details>
         <summary>
-          <strong>AI is on.</strong>{' '}Anthropic can receive your question and up to {rowLimit}{' '}
+          <strong>AI is on.</strong>{' '}{aiProviderName(aiProvider)} can receive your question and up to {rowLimit}{' '}
           {rowLimit === 1 ? 'row' : 'rows'} per query. Tools can return up to {16 * rowLimit} rows per question.
         </summary>
         <p>Chat can send recent history, model metadata, instructions, example queries, SQL and tool results.

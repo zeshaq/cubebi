@@ -4,24 +4,32 @@ An administrator can open **Data model** and choose **Check AI** to get a sample
 
 ## What leaves the host
 
-Clicking the button sends a fixed prompt and the visible catalogue to Anthropic in one Messages API request. The provider may make a fallback attempt. See [agent safety and usage](/guide/agent-safety) for accounting details. API charges may apply. The catalogue includes public views and members, names, member types, descriptions and text from `meta.ai_context`. It covers the whole model visible to the administrator, even when the page is filtered. A masked measure can still have a visible name. Review descriptions and AI context for sensitive content before enabling the feature.
+Clicking the button sends a fixed prompt and the visible catalogue to the selected provider in one Messages API request. Anthropic may make a fallback attempt. See [agent safety and usage](/guide/agent-safety) for accounting details. API charges may apply. The catalogue includes public views and members, names, member types, descriptions and text from `meta.ai_context`. It covers the whole model visible to the administrator, even when the page is filtered. A masked measure can still have a visible name. Review descriptions and AI context for sensitive content before enabling the feature.
 
-CubeBI uses the administrator's signed Cube token locally to read metadata. The request to Anthropic excludes that token, data rows, saved reports and SQL. The response is a suggested question. CubeBI displays it as plain text and does not run a query. The audit log records the attempt as `ai.check` before the agent is contacted, even if the check later fails.
+CubeBI uses the administrator's signed Cube token locally to read metadata. The request excludes that token, data rows, saved reports and SQL. The response is a suggested question. CubeBI displays it as plain text and does not run a query. The audit log records the attempt as `ai.check` before the agent is contacted, even if the check later fails.
 
 ## Development setup
 
-AI is off by default. Keep it off in production. The development agent has no default route. Its HTTPS proxy accepts only CONNECT to `api.anthropic.com:443`. TLS and the key stay with the agent. The base services still have outbound access, so whole-stack isolation (3.1.2) remains open. Enabling it also enables [Chat](/guide/chat-history) for signed-in users. Unlike the diagnostic, a chat can send questions, recent conversation text, rules, selected skill instructions, model metadata, Semantic SQL, query results and optionally dashboard titles and control values to Anthropic. Review [AI and your data](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before enabling it on a development copy.
+AI is off by default. Keep it off in production. Test on a private development copy with synthetic data and no active schedules. Enabling AI also enables [Chat](/guide/chat-history) for signed-in users. Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before allowing calls to either provider.
 
-1. In the private `.env`, set `AI_ENABLED=true` and `ANTHROPIC_API_KEY` to the provider key. Set `AI_AGENT_SECRET` to a separate random secret of at least 32 printable ASCII characters without spaces. Generate one with `openssl rand -hex 32`.
-2. From the project root on the development host, run the following command.
+Choose one provider in the copy’s private `.env`. Set only the matching API key and leave the other unset. Only the agent receives the key. The [relay](/guide/network-isolation#the-optional-agent-path) permits HTTPS to the selected host alone. The base services still have outbound access.
+
+| Provider setting | Agent key | Model | Relay destination |
+|---|---|---|---|
+| `CUBEBI_AI_PROVIDER=anthropic` (default) | `ANTHROPIC_API_KEY` | Claude Opus 5.5 | `api.anthropic.com:443` |
+| `CUBEBI_AI_PROVIDER=deepseek` | `DEEPSEEK_API_KEY` | [`deepseek-flash`](https://api-docs.deepseek.com/guides/anthropic_api/) | `api.deepseek.com:443` |
+
+1. Set `AI_ENABLED=true` in the same file. Set `AI_AGENT_SECRET` to a separate random secret of at least 32 printable ASCII characters without spaces. Generate one with `openssl rand -hex 32`.
+2. From the project root on the development host, run the following commands. The first validates the configuration without printing keys.
 
 ```sh
+docker compose -f docker-compose.yml -f docker-compose.ai.yml config --quiet
 docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build platform agent
 ```
 
-3. From the main checkout, run `CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 ./scripts/verify-egress.sh` and confirm the foreign CONNECT check passes. A missing overlay means the agent is unavailable. The agent, its private relay link and the relay uplink use three separate subnets. For multiple installations choose non-overlapping ranges with `CUBEBI_AGENT_LOCAL_SUBNET`, `CUBEBI_AGENT_LINK_SUBNET` and `CUBEBI_UPLINK_SUBNET`.
-4. Sign in as an administrator. On **Data model**, read the disclosure before choosing **Check AI**.
+3. From the main checkout on that host, run `CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 ./scripts/verify-egress.sh`. Confirm that the relay refuses a foreign CONNECT request. This check makes no provider call. For multiple installations choose non-overlapping ranges with `CUBEBI_AGENT_LOCAL_SUBNET`, `CUBEBI_AGENT_LINK_SUBNET` and `CUBEBI_UPLINK_SUBNET`.
+4. Sign in as an administrator. On **Data model**, confirm the provider in the disclosure. If the data transfer and cost are approved, choose **Check AI** once. Look for a sample question and check the call under **AI usage**.
 
-Only the agent receives the provider key. It uses the model in [ADR 0011](/decisions/0011-claude-api-self-hosted-agent). If the button is missing, check the platform configuration. If the request fails, check the agent startup logs, provider access and whether a check is already running. The agent accepts one check at a time and rejects catalogues larger than 64 KiB.
+If the button is missing, check the platform configuration. If the request fails, check that the services agree on the provider and that the selected key is valid. The agent accepts one check at a time and rejects catalogues larger than 64 KiB.
 
-To turn AI off, set `AI_ENABLED=false` and repeat the Compose command. The agent exits and the platform hides the button. The base stack operates without the overlay.
+To turn AI off, set `AI_ENABLED=false` and repeat the Compose commands. The agent exits and the platform hides the button. The base stack operates without the overlay.

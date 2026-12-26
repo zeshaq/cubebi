@@ -1,7 +1,7 @@
 import { requestModel, type Usage } from '../src/model.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientFor } from '../src/check.js';
+import { clientFor } from '../src/provider.js';
 
 const sse = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -28,7 +28,7 @@ test('repeated chat calls record each cache read and write count', async () => {
   ];
   let calls = 0;
   let next = 0;
-  const client = clientFor('fixture-key', async (url, init) => {
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (url, init) => {
     calls++;
     assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
     assert.equal(init?.redirect, 'error');

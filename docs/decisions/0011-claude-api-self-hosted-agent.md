@@ -1,6 +1,6 @@
 # ADR 0011: AI through the Claude API, with the agent loop on our host
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 3
+**Status:** Accepted, provider selection amended by [ADR 0077](0077-ai-provider) · **Date:** 2026-12-02 · **Applies from:** Phase 3
 
 ## Context
 

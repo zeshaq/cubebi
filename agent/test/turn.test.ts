@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { clientFor } from '../src/check.js';
+import { clientFor } from '../src/provider.js';
 import type { Config } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { createTurn, type Handler } from '../src/turn.js';
@@ -32,7 +32,7 @@ function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_t
 
 test('a single turn returns usage and private tool context, then replays approved guidance only to the model', async () => {
   const prompts: string[] = [];
-  const handler = createTurn(clientFor('fixture', async (_url, init) => {
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (_url, init) => {
     prompts.push(String(init?.body));
     return stream(prompts.length === 1 ? ['read_guidance'] : []);
   }), config);
@@ -55,7 +55,7 @@ test('a single turn returns usage and private tool context, then replays approve
 
 test('viewer cannot invoke SQL or writes, and batches over four are refused before execution', async () => {
   for (const names of [['query'],['save_report'],Array(5).fill('list_views')]) {
-    const handler = createTurn(clientFor('fixture',async()=>stream(names)),config);
+    const handler = createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async()=>stream(names)),config);
     const events:string[]=[];
     await handler(body,AbortSignal.timeout(3000),e=>events.push(e.t));
     assert.deepEqual(events,['usage','error']);
@@ -96,7 +96,7 @@ test('internal /turn authenticates, limits input, hides failures and propagates 
 });
 
 test('list_views runs as the session user and carries structured results to the next turn', async t => {
-  const handler = createTurn(clientFor('fixture', async () => stream(['list_views'])),config);
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async () => stream(['list_views'])),config);
   let auth = '';
   t.mock.method(globalThis,'fetch',async (_url:unknown, init:RequestInit)=>{
     auth = new Headers(init.headers).get('authorization') ?? '';
@@ -112,7 +112,7 @@ test('list_views runs as the session user and carries structured results to the 
 });
 
 test('a refused provider response still emits usage and discards provisional text', async () => {
-  const handler = createTurn(clientFor('fixture',async()=>stream([],'refusal')),config);
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async()=>stream([],'refusal')),config);
   const events:string[]=[];
   await assert.rejects(handler(body,AbortSignal.timeout(3000),e=>events.push(e.t)));
   assert.deepEqual(events,['delta','usage','discard']);
@@ -120,7 +120,7 @@ test('a refused provider response still emits usage and discards provisional tex
 
 test('an explicitly selected workflow must be visible on each turn', async () => {
   const prompts:string[]=[];
-  const handler=createTurn(clientFor('fixture',async (_url,init)=>{
+  const handler=createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async (_url,init)=>{
     prompts.push(String(init?.body));
     return stream([]);
   }),{...config,skills:[{name:'compare',header:{conditions:[{group:'group-a'}]},body:'Confirm the fiscal year first.'}]});
@@ -171,7 +171,7 @@ test('agent menu requires authentication and accepts no client-supplied workflow
 
 test('chat cache prefix is identical across questions and excludes private context', async () => {
   const prefixes:string[]=[];
-  const handler=createTurn(clientFor('fixture',async (_url,init)=>{
+  const handler=createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async (_url,init)=>{
     const request=JSON.parse(String(init?.body));
     const prefix=JSON.stringify([request.tools,request.system[0]]);
     prefixes.push(prefix);
@@ -200,7 +200,7 @@ test('certified examples go to the model as transient data only for visible memb
       dimensions:expose?[{...visible,name:'sales.city'}]:[]}]});
   });
   const prompts:{system:unknown;messages:unknown}[]=[];
-  const client=clientFor('fixture',async (_,init)=>{
+  const client=clientFor({ ANTHROPIC_API_KEY: 'fixture' },async (_,init)=>{
     prompts.push(JSON.parse(String(init?.body)));
     return stream([]);
   });
@@ -219,7 +219,7 @@ test('certified examples go to the model as transient data only for visible memb
 
 test('only shared dashboard turns can propose a change, without claiming to apply it',async()=>{
   const requests:string[]=[];
-  const handler=createTurn(clientFor('fixture',async(_url,init)=>{
+  const handler=createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async(_url,init)=>{
     requests.push(String(init?.body));
     return stream(['propose_dashboard_change']);
   }),config);
@@ -232,4 +232,70 @@ test('only shared dashboard turns can propose a change, without claiming to appl
   const answer=events.at(-1);
   assert.ok(answer?.t==='turn');
   assert.deepEqual(JSON.parse(String(answer.results[0]?.content)),{proposal:{action:'filter',target:'Region',value:'West'}});
+});
+
+test('inference requires platform and agent provider agreement before dispatch', async t => {
+  const calls: string[] = [];
+  const server = createServer('fixture', async () => { calls.push('check'); return 'ok'; },
+    async () => { calls.push('turn'); }, undefined, 'deepseek');
+  server.listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  for (const route of ['check', 'turn']) {
+    for (const provider of [undefined, 'other', 'anthropic', 'deepseek']) {
+      const res = await fetch('http://127.0.0.1:' + addr.port + '/' + route, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer fixture', 'content-type': 'application/json',
+          ...(provider ? { 'x-cubebi-ai-provider': provider } : {}),
+        },
+        body: JSON.stringify(route === 'turn' ? body : { cubeToken: body.cubeToken }),
+        signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(res.status, provider === 'deepseek' ? 200 : 503);
+      await res.text();
+    }
+  }
+  assert.deepEqual(calls, ['check', 'turn']);
+});
+
+test('DeepSeek streams a permitted tool and its result, and cannot grant viewer SQL access', async t => {
+  const prompts: string[] = [];
+  const client = clientFor({ CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture' }, async (_, init) => {
+    prompts.push(String(init?.body));
+    const request = JSON.parse(String(init?.body));
+    assert.equal(request.stream, true);
+    assert.equal(request.model, 'deepseek-flash');
+    assert.deepEqual(request.thinking, { type:'disabled' });
+    assert.deepEqual(request.tools.map((tool: {name: string}) => tool.name), ['list_views', 'read_guidance']);
+    assert.doesNotMatch(String(init?.body), /cache_control|strict|fallbacks|output_config|private-token|group-a/);
+    assert.match(JSON.stringify(request.system), /Percent format/);
+    return stream(prompts.length === 1 ? ['list_views'] : prompts.length === 2 ? [] : ['query']);
+  });
+  let cubeCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url:URL, init:RequestInit) => {
+    cubeCalls++;
+    assert.equal(String(url), 'http://cube:4000/cubejs-api/v1/meta');
+    assert.equal(new Headers(init.headers).get('authorization'), body.cubeToken);
+    return Response.json({ cubes:[] });
+  });
+  const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+  const handler = createTurn(client, config);
+  const signal = AbortSignal.timeout(3000);
+  await handler(body, signal, e => events.push(e));
+  const result = events.at(-1);
+  assert.ok(result?.t === 'turn');
+  assert.deepEqual(result.results, [{ type:'tool_result', tool_use_id:'call0', content:'{"views":[]}' }]);
+  await handler({ ...body, messages:[...body.messages, { role:'assistant', content:result.content },
+    { role:'user', content:result.results }] }, signal, e => events.push(e));
+  assert.deepEqual(JSON.parse(prompts[1]!).messages.at(-1).content, result.results);
+  await handler(body, signal, e => events.push(e));
+  assert.equal(cubeCalls, 1);
+  assert.deepEqual(events.map(e => e.t), ['usage','tool','turn','delta','usage','turn','usage','error']);
+  assert.deepEqual(events.at(-1), { t:'error', code:'invalid_tool' });
+  for (const event of events) {
+    if (event.t === 'usage') assert.equal(event.usage.attempts[0]?.model, 'deepseek-flash');
+  }
 });
