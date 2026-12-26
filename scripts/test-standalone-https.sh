@@ -15,7 +15,9 @@ cleanup() {
       docker image rm "$project-$image:local" >/dev/null 2>&1 || :
     done
   fi
-  if [[ -n "$network" ]]; then docker network rm "$network" >/dev/null; fi
+  if [[ -n "$network" ]]; then
+    docker network rm "$network" >/dev/null || echo "Check isolated network cleanup for $project" >&2
+  fi
   rm -rf -- "$tmp"
 }
 trap cleanup EXIT
