@@ -136,7 +136,9 @@ jobs:
 
       - name: Check offline installation and recovery with synthetic backup sets
         working-directory: .
-        run: node --test tests/tools/offline-bundle.test.mjs
+        run: |
+          node --test tests/tools/offline-bundle.test.mjs
+          python3 tests/tools/test_bundle_sbom.py
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck
