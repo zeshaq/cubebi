@@ -27,7 +27,7 @@ can proceed as soon as the affected features are available.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 6.2.1 | `scripts/backup.sh` and `scripts/restore.sh`: all databases, the Keycloak realm, the model repository, configuration; Cube Store is rebuilt, not backed up | M | | ✅ |
-| 6.2.2 | Scheduled backups with retention; a restore drill onto a clean host, checked by `scripts/verify.sh` | M | 6.2.1 | ☐ |
+| 6.2.2 | Scheduled backups with retention; a restore drill onto a clean host, checked by `scripts/verify.sh` | M | 6.2.1 | ✅ |
 | 6.2.3 | Upgrade procedure: version file, migrations run before services start, rollback steps; tested by upgrading from the previous tag | M | 1.1.2 | ✅ |
 | 6.2.4 | Policy for upgrading pinned images (Cube, Postgres, Keycloak): bump, verify, release note | S | | ✅ |
 
@@ -124,3 +124,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-25: Added epic 6.7 for the dashboard production review and updated the phase status to reflect work already delivered.
 - 2026-12-25: Verified the route matrix (6.1.2), constrained setup containers (6.1.4) and tested long chart labels, both axis orientations and keyboard access on narrow displays (6.7.8).
 - 2026-12-26: Restricted remaining containers (6.1.4) and added guarded backup and single-database restore commands (6.2.1).
+- 2026-12-26: Completed 6.2.2 with an opt-in daily timer, verified set retention and a [two-guest offline restore](/runbooks/offline-bundle#clean-host-recovery-drill-26-december-2026). For 6.1.5, added HTTPS cookie and IPv6 loopback regression checks. Public certificate, browser partitioning and deployment acceptance remain open.

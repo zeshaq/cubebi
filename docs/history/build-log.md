@@ -11315,3 +11315,11 @@ Added aggregate Admin usage, retention and redaction, remaining Compose limits a
 Updated pre-migration restore fixtures to flatten partitions and refreshed the security guide after port lines moved.
 Backup scheduling and the clean-host drill remain open.
 On a 112-core host Cube Store exhausted its PID allowance during access tests. Four select workers still left zombie processes after query errors. Run selects in process and limit the event loop to four threads. This trades subprocess isolation for stable PID usage inside the restricted container.
+
+## 2026-12-26 — Scheduled recovery ([PR 135](https://github.com/zeshaq/cubebi/pull/135))
+
+The standalone installer initialized Git without a commit, so backup could not archive a revision.
+It now snapshots verified sources before handling secrets and checks the snapshot during clean recovery.
+Added an opt-in systemd timer and verified retention for scheduled backups. The [offline drill](/runbooks/offline-bundle#clean-host-recovery-drill-26-december-2026)
+recovered both databases and settings on a second disconnected VM. HTTPS cookie and loopback tests passed.
+Browser and real-host acceptance remain open.

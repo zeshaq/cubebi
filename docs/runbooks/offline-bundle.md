@@ -63,3 +63,20 @@ Take a clean VM snapshot before starting. After image loading begins, failures m
 ## Offline test record
 
 On 24 December 2026, a clean Ubuntu 24.04.5 amd64 guest ran the standalone bundle from `8b6fba3` with Docker 29.3.1, Compose 5.1.1 and zero cached images. QEMU provided 10 virtual CPUs, 20 GiB of memory, a 55 GiB disk and no network adapter. Docker networking inside the guest was available. Prerequisites and the bundle arrived on read-only disks. AI stayed off. The install loaded nine images, seeded the demo and passed 205 checks. Repeat this test with the exact release bundle before distribution.
+
+### Clean-host recovery drill, 26 December 2026
+
+Two separate Ubuntu 24.04.5 amd64 guests booted with no network adapter, fresh 55 GiB disk overlays,
+10 virtual CPUs, 20 GiB RAM, Docker 29.3.1, Compose 5.1.1 and zero cached images. Both used the
+standalone bundle built from `2c78793`. No running database or container volume was transferred.
+
+On the source guest, verification passed after installation. The drill added a random application
+database value and recorded comparison hashes for that value, the Keycloak realm ID and the settings
+file. It made one manual backup and started the systemd service three times with a two-set limit.
+The newest two scheduled sets and the manual set remained. The service ran on demand with a temporary
+working-directory override. The drill did not wait for the calendar trigger.
+
+The second guest received the backup sets on a separate private disk. Recovery selected the newest
+scheduled stamp. All 207 verification checks passed after each database restore and again at the end.
+All three comparison hashes matched. This verifies the standalone path with synthetic data. Repeat
+the drill for each deployment's actual content, external dependencies and release configuration.
