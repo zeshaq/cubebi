@@ -19,15 +19,25 @@ Local mail capture and simulated AI runs leave external delivery and paid model 
 
 The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The recipient confirmed inbox delivery of the single approved test message containing a synthetic report link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
 
-The browser checks ended at the login form. Native Safari, cookie partitioning and final network acceptance remain open. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
+The browser checks ended at the login form. Native Safari and cookie partitioning remain open. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
 
 ### Private standalone candidate
 
-The [60be023 build](https://github.com/zeshaq/cubebi/commit/60be0235469600c9d4d6ea0958b5721ac2a09e49) passed the [offline installation and transfer checks](/runbooks/offline-bundle#private-installation-check-26-december-2026). The pilot remains on the earlier product revision. The two builds have identical application code.
+The [60be023 build](https://github.com/zeshaq/cubebi/commit/60be0235469600c9d4d6ea0958b5721ac2a09e49) passed the [offline installation and transfer checks](/runbooks/offline-bundle#private-installation-check-26-december-2026). That candidate and the initial pilot had identical application code.
 
 An isolated source rebuild passed 211 startup checks, 116 access checks in the API suite and 374 restore checks using disposable data. The [updated browser tests](https://github.com/zeshaq/cubebi/pull/146) passed 352 checks in Chromium at 1280 and 390 pixels in both themes. They cover permission changes, delayed queries and recovery from edit conflicts. Separate print and renderer checks covered the selected dashboard tab and exported the dashboard and one tile to PDF and PNG.
 
 A separate Codex reviewer checked the control tests and recorded results for access, masking, audit, worker permissions, provider selection and spending limits. The signed review is for private testing. Release clearance still requires evidence for the finished images, resolution of any high-severity findings and acceptance of the base services’ outbound network boundaries. Keep the candidate and its inventory private pending upstream verification and distribution approval.
+
+### Isolated private pilot, 27 December 2026
+
+The pilot now runs [6cb65a3](https://github.com/zeshaq/cubebi/commit/6cb65a3464c9b4ee4fedc740cfeb9cc631b12613) with the [isolated HTTPS profile](/guide/network-isolation), both SMTP paths and the AI relay. The update preserved both named volumes and the counts of reports, dashboards and schedules. Access remains limited to one trusted host.
+
+- **Network.** The running services matched the ten expected bridges. Only HTTPS was published on loopback. The eight base services and the agent had no IPv4 or IPv6 default route. The VM firewall blocks new connections from these bridges to host services and restricts outbound TCP to the mail and AI relays on their configured ports. The forwarders select the provider names. Docker uses the VM resolver.
+- **Mail and AI.** The directory route verified the Gmail STARTTLS certificate. The worker authenticated through its own relay. The agent verified the DeepSeek certificate through the provider relay. These checks sent no email or model input. The earlier inbox result applies to the original pilot.
+- **Browser.** The health endpoint returned HTTP 200. Chromium, Firefox and Linux WebKit displayed the login form with a trusted certificate, HSTS and a secure, host-only sign-in cookie. Full sign-in and sign-out used disposable accounts on an [offline copy](/runbooks/offline-bundle#private-installation-check-27-december-2026). Native Safari was unavailable.
+
+This confirms the network configuration of this private installation. Repeat the checks on any other target. Final browser acceptance, review of the release images, upstream signatures and publication remain open.
 
 ## Start a new installation
 

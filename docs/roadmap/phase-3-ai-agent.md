@@ -14,12 +14,12 @@ switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR
 
 ### 3.1 Agent service
 
-The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model adapter](/guide/agent-safety) supports streaming and usage accounting. The [Chat page and dashboard panel](/guide/chat-history) stream answers. Dashboard titles and controls can be shared by opting in. The outbound proxy remains open. Generated SQL is compiled on demand for convertible queries and may differ from the original execution plan.
+The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model adapter](/guide/agent-safety) supports streaming and usage accounting. The [Chat page and dashboard panel](/guide/chat-history) stream answers. Dashboard titles and controls can be shared by opting in. The [outbound proxy](/guide/network-isolation) permits only the selected model provider. Generated SQL is compiled on demand for convertible queries and may differ from the original execution plan.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
-| 3.1.2 | Decide O8. The [provider relay](/decisions/0077-ai-provider) restricts model traffic. The optional [standalone HTTPS profile](/guide/network-isolation) keeps base services internal and separates loopback access, worker SMTP and local Keycloak SMTP. The runtime check verifies the requested bridge membership. Confirm the target network policy and approved relay on the release installation. The default development bridge still has outbound access. | M | 3.1.1 | ☐ |
+| 3.1.2 | Decide O8. Route model traffic through the [provider relay](/decisions/0077-ai-provider). Isolate base services and preserve loopback HTTPS and approved SMTP on the [standalone pilot](/runbooks/standalone#isolated-private-pilot-27-december-2026). The default development bridge still has outbound access. | M | 3.1.1 | ✅ |
 | 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ✅ |
 | 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ✅ |
 
@@ -126,3 +126,4 @@ See the [backlog](backlog).
 
 - 2026-12-02: Page created.
 - 2026-12-26: Added opt-in DeepSeek Flash for standalone installations, provider-specific costs and schedule confirmation. Full network isolation and measured model quality remain open.
+- 2026-12-27: Completed 3.1.2 on the private standalone pilot. Verified the isolated bridges, routes, host firewall and separate TLS paths for the model provider and both mail clients. Repeat the checks when the installation or network changes.
