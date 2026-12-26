@@ -11343,3 +11343,9 @@ Browser and real-host acceptance remain open.
 ## 2026-12-26 · Offline image inventory
 
 [Local inventory tooling](https://github.com/zeshaq/cubebi/pull/142) splits the multi-image archive into one input per Syft scan. Verified all nine CycloneDX reports against the configuration blobs and checksums for the unsigned development bundle at `a95cdc2`. Syft 1.54.1 found 23,220 component records across images, counting shared packages in each image. The checks reject missing and duplicate images, changed inputs and incomplete scans. No release artifacts were signed or published.
+
+## 2026-12-26 · Standalone test candidate verification
+
+The [test candidate](https://github.com/zeshaq/cubebi/commit/664b109c3df1ac1a9181b40933316b0daa6e31bf) passed local Firefox HTTPS and worker checks after restoring container read access to tracked test inputs. The offline Chromium release checks passed in both themes at desktop and narrow widths. A second Codex reviewer checked the control evidence. The private build uses a one-time test key.
+
+Added a [read-only verifier](/runbooks/offline-bundle#verify-a-signed-test-candidate) for a separate checkout. CI uses synthetic files and an ephemeral key to check successful verification and refusals for incorrect pins, signatures, file sets and mismatched inventories. The signed directory remains unchanged. [Final acceptance](/runbooks/standalone#test-candidate-and-release-acceptance) is pending.
