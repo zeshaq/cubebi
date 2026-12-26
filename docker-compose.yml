@@ -105,6 +105,9 @@ services:
     logging: *logging
     environment:
       CUBESTORE_SERVER_NAME: cubestore:9999
+      # Match the CPU quota even when the host exposes many more cores.
+      CUBESTORE_SELECT_WORKERS: "4"
+      CUBESTORE_EVENT_LOOP_WORKER_THREADS: "4"
       CUBESTORE_DATA_DIR: /cube/data
       CUBESTORE_TELEMETRY: "false"
     volumes:

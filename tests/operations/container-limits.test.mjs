@@ -63,6 +63,12 @@ test('database, Cube and Keycloak containers run as nonroot with the same limits
   }
 });
 
+test('Cube Store worker and event loop pools respect the CPU budget on high-core hosts', () => {
+  const store = services([]).cubestore;
+  assert.equal(store.environment.CUBESTORE_SELECT_WORKERS, String(store.cpus));
+  assert.equal(store.environment.CUBESTORE_EVENT_LOOP_WORKER_THREADS, String(store.cpus));
+});
+
 test('Postgres and Cube Store retain writable named data volumes', () => {
   const base = services([]);
   for (const [name, source, target] of [
