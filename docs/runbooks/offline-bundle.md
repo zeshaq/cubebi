@@ -24,6 +24,38 @@ sha256sum --strict --quiet --check SHA256SUMS
 
 The installer loads the images, creates local settings and starts Compose without builds or pulls. It seeds Sales overview and runs verification. Keep this directory and protect its generated `.env`. Open http://127.0.0.1:18450 and follow the [first administrator instructions](/guide/getting-started). The local guide is on port 18455.
 
+## Recover on a clean host
+
+This procedure is for a backup made by an installation of the same offline bundle with snapshot support.
+Keep the original bundle alongside a protected, separately authenticated backup. A Git checkout or an
+older release without a source snapshot needs the [database runbook](/runbooks/backup-restore) on its
+matching checkout. Rehearsal sets ending in `-nogit` cannot be installed this way.
+
+1. Disconnect a fresh guest from the network and prepare the prerequisites above, plus gzip, tar and flock.
+   Keep clients, workers, schedulers and external integrations disconnected throughout validation. Use a
+   fresh copy of the trusted bundle. Check its manifest digest against the trusted release record.
+2. Create a sibling directory named `backups` beside the bundle. Set its mode to 700. Transfer the two
+   dumps, environment file, source archive and SHA256SUMS-STAMP for one stamp with mode 600. Use regular
+   files owned by the installer. Check provenance before proceeding. Anyone who can replace a manifest
+   and its files can supply different data. The environment file contains private keys.
+3. From the bundle directory, replace STAMP below with the complete original stamp.
+
+```sh
+./install.sh --recover STAMP
+```
+
+The installer recreates a local Git snapshot of the verified release before handling secrets. Its commit
+ID differs from the build revision in `REVISION`. The installer checks all four files and compares the
+archived source with the local snapshot without extracting it. It copies the matching settings, loads
+the images, starts a fresh stack, restores application and Keycloak data in order and runs
+`scripts/verify.sh`. It skips demo seeding and credential generation. Cube Store starts empty.
+
+Check a known dashboard, its access grants and a known realm identity against records kept with the backup.
+Review the sign-out cut-offs, audit coverage, schedules and any credentials rotated since that backup.
+Follow the [set-aside cleanup and put-back procedures](/runbooks/backup-restore) before reconnecting
+clients. On any failure keep the redacted diagnostics and the original set. Retry with a clean guest.
+A partial stack must remain isolated. Never enable the backup timer on a drill guest.
+
 ## Failed installation
 
 Take a clean VM snapshot before starting. After image loading begins, failures may leave tags, settings, containers or volumes. Inspect `docker compose -f docker-compose.yml -f docker-compose.docs.yml ps -a` and service logs privately. Do not remove refusal checks or regenerate credentials for an existing database. To repeat a fresh install, correct the cause and use another empty host or revert the disposable VM to its clean snapshot. For an existing system use the [upgrade procedure](version-upgrade).

@@ -861,6 +861,7 @@ describe('the opt-in HTTPS front', () => {
     'https://localhost',
     'https://x.localhost',
     'https://127.0.0.1:9443',
+    'https://[::1]:9443',
     'https://reports.example.test:443',
     'https://reports.example.test:0',
     'https://reports.example.test:65536',

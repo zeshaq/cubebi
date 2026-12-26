@@ -441,6 +441,10 @@ and private key at `/run/tls/key.pem` read-only, readable by the proxy user (655
 private. Only the proxy should supply the client address header. The proxy replaces it with its peer's
 address, limits backend bodies to 1 MiB and sends HSTS for the configured authority. There is no local
 Keycloak listener in this mode. The session cookie uses the `__Host-` prefix.
+Use a dedicated hostname without unrelated services on other ports. The prefix enforces the root path,
+but browsers can send multiple same-name cookies from different partitions. The platform rejects an
+ambiguous session and ignores the development cookie in HTTPS mode. Clear the site's cookies and sign in
+again if necessary. See [ADR 0025](/decisions/0025-sign-in-and-sessions) for the remaining browser checks.
 
 Each platform process counts clients by IPv4 address or IPv6 /64 network. IPv4-mapped IPv6 addresses
 share the corresponding IPv4 budget. Each client can burst to 30 login and callback requests, refilling one every

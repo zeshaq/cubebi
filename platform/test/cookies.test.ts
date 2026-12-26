@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SESSION_COOKIE,
   clearSessionCookieHeader,
+  cookieNames,
   isToken43,
   newToken,
   parseCookies,
@@ -114,5 +115,25 @@ describe('the session cookie', () => {
 
   it('is removed with the same attributes and Max-Age=0', () => {
     expect(clearSessionCookieHeader()).toBe(`${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`);
+  });
+});
+
+describe('HTTPS session cookie policy', () => {
+  const names = cookieNames('cubebi', true);
+  const attrs = 'HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=';
+
+  it('issues and clears a host-only cookie at the root path', () => {
+    expect(sessionCookieHeader(V, 60, names)).toBe(`__Host-cubebi_session=${V}; ${attrs}60`);
+    expect(clearSessionCookieHeader(names)).toBe(`__Host-cubebi_session=; ${attrs}0`);
+    expect(sessionCookieValue(`__Host-cubebi_session=${V}`, names)).toBe(V);
+    expect(sessionCookieValue(`cubebi_session=${V}`, names)).toBeNull();
+  });
+
+  it('refuses ambiguous names even when a browser sends separate cookie fields', () => {
+    const first = `${names.session}=${V}`;
+    const second = `${names.session}=${W}`;
+    expect(sessionCookieValue([first, second], names)).toBeNull();
+    expect(sessionCookieValue(`${second}; ${first}`, names)).toBeNull();
+    expect(sessionCookieValue([first, first], names)).toBeNull();
   });
 });
