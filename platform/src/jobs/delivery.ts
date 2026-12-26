@@ -1,6 +1,7 @@
 import type pg from 'pg';
-import { parseAiRows, REALM } from '../config.js';
+import { parseAiRows, loadProvider } from '../config.js';
 import { contentIdentity, loadContent, reportObject, type ReportRow } from '../contentAccess.js';
+import { knownClaims } from '../directory.js';
 import { inSnapshot } from '../db.js';
 import { identityFor } from '../viewAs.js';
 import { sendReportMail, mailConfigured } from './mail.js';
@@ -12,6 +13,14 @@ type Target = ReportRow & { email: boolean; prompt: string; version: number };
 
 export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler {
   const origin = env.CUBEBI_PUBLIC_URL;
+  if (!origin || env.CUBEBI_OIDC_ISSUER || env.CUBEBI_MEASURES_URL || env.KEYCLOAK_URL !== 'http://keycloak:8080/auth')
+    throw Error('Delivery requires the standalone directory');
+  const { provider } = loadProvider(
+    env,
+    { publicUrl: origin, keycloakPublicUrl: origin + '/auth', keycloakUrl: env.KEYCLOAK_URL },
+    '',
+  );
+  if (provider.external || !knownClaims(provider)) throw Error('Delivery requires the standalone directory');
   const directory = {
     keycloakUrl: env.KEYCLOAK_URL ?? '',
     directoryClientSecret: env.KEYCLOAK_DIRECTORY_CLIENT_SECRET ?? '',
@@ -20,7 +29,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
   return {
     repeatable: false,
     async run(job, signal) {
-      if (!origin || !job.schedule_id || job.issuer !== origin + '/auth/realms/' + REALM || job.kind !== 'delivery')
+      if (!job.schedule_id || job.issuer !== provider.issuer || job.kind !== 'delivery')
         throw Error('Unknown schedule');
       const read = async () => {
         const owner = await resolveOwner(directory, job.person_sub, signal);
@@ -60,7 +69,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
         const answer = await scheduledSummary(
           pool,
           {
-            provider: { external: false },
+            provider,
             cubeUrl: 'http://cube:4000',
             cubeApiSecret: env.CUBEJS_API_SECRET ?? '',
             aiAgentSecret: env.AI_AGENT_SECRET ?? '',
@@ -72,7 +81,14 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           signal,
         );
         const current = await read();
-        if (context !== current.context || target.version !== current.target.version) throw Error('Access changed');
+        if (
+          context !== current.context ||
+          target.version !== current.target.version ||
+          target.id !== current.target.id ||
+          target.email !== current.target.email ||
+          target.prompt !== current.target.prompt
+        )
+          throw Error('Access changed');
         recipient = current.owner.email;
         const saved = await pool.query(
           `UPDATE report_deliveries d SET answer=$2,answer_context=$3,answer_version=$4,answered_at=now()

@@ -1,6 +1,7 @@
 // Disposable PostgreSQL and actual queue. Never contact an identity provider, model or SMTP relay.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { defaultProviderSettings } from './dist/config.js';
 import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
@@ -15,7 +16,7 @@ const pool = new pg.Pool({ connectionString: process.env.APP_DB_URL });
 const boss = makeQueue(process.env.APP_DB_URL);
 const origin = 'http://127.0.0.1:18450';
 const owner = '12345678-abcd-4321-abcd-123456789abc';
-const config = {provider:{external:false,issuer:origin+'/auth/realms/cubebi'},aiAgentSecret:'fixture'};
+const config = {provider:defaultProviderSettings({publicUrl:origin,keycloakPublicUrl:origin+'/auth',keycloakUrl:'http://keycloak:8080/auth'}),aiAgentSecret:'fixture'};
 Object.assign(process.env,{
   CUBEBI_PUBLIC_URL:origin,KEYCLOAK_URL:'http://keycloak:8080/auth',KEYCLOAK_DIRECTORY_CLIENT_SECRET:'fixture',
   CUBEBI_DELIVERIES:'true',CUBEBI_MAIL_ENABLED:'true',CUBEBI_SCHEDULED_AI:'true',AI_ENABLED:'true',
@@ -53,6 +54,10 @@ globalThis.fetch=async url=>{
 try{
   await once(server,'listening');
   await boss.start();
+  for(const key of ['CUBEBI_OIDC_ISSUER','CUBEBI_MEASURES_URL']) {
+    assert.throws(()=>deliveryHandler(pool,{...process.env,[key]:'https://example.test'}),/standalone directory/);
+  }
+  assert.throws(()=>deliveryHandler(pool,{...process.env,CUBEBI_OIDC_GROUPS_CLAIM:'division'}),/standalone directory/);
   const handlers=new Map([['delivery',deliveryHandler(pool,process.env)]]);
   await recover(pool,boss,handlers);
   const id=(await pool.query(`INSERT INTO reports(name,query,owner_sub) VALUES ('fixture','{"measures":["sales.revenue"]}','creator') RETURNING id`)).rows[0].id;
@@ -90,20 +95,25 @@ try{
   await pool.query('UPDATE reports SET version=version+1 WHERE id=$1',[id]);
   assert.equal((await request('GET')).delivery.answer,null);
   await request('PUT',body);
-  await run();
+  // Replacing a schedule cannot reset the per-report immediate run limit.
+  await request('POST',{},409,path+'/now');
+  const due=async()=>{
+    await pool.query("UPDATE schedules SET next_run_at=date_trunc('minute',now()) WHERE owner_sub=$1",[owner]);
+    await tick(pool,boss,handlers);
+    await dispatch(pool,boss,handlers);
+  };
+  await due();
   assert.equal((await request('GET')).delivery.state,'stopped');
   assert.equal((await request('GET')).delivery.answer,null);
   changed=false;
   enabled=false;
   await request('PUT',{...body,prompt:''});
-  await run();
+  await due();
   assert.equal((await request('GET')).delivery.lastStatus,'failed');
   enabled=true;
   await request('PUT',{...body,prompt:''});
-  await request('POST',{},200,path+'/now');
   await pool.query('DELETE FROM content_grants WHERE report_id=$1',[id]);
-  await tick(pool,boss,handlers);
-  await dispatch(pool,boss,handlers);
+  await due();
   assert.equal(mail.length,1);
   assert.equal((await pool.query("SELECT state FROM schedules WHERE owner_sub=$1",[owner])).rows[0].state,'stopped');
   await pool.query('DELETE FROM reports WHERE id=$1',[id]);

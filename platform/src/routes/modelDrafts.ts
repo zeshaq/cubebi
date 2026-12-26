@@ -47,7 +47,7 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
             await db.query<{ kind: string; id: number }>(
               `
      WITH affected_reports AS (SELECT id FROM reports WHERE EXISTS
-       (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,member)>0))
+       (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,to_json(member)::text)>0))
      SELECT 'report' AS kind,id FROM affected_reports
      UNION SELECT 'dashboard',dashboard_id FROM dashboard_items WHERE report_id IN (SELECT id FROM affected_reports)
      UNION SELECT 'alert',id FROM report_alerts WHERE report_id IN (SELECT id FROM affected_reports)

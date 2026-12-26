@@ -43,7 +43,7 @@ function Impact({ result }) {
   );
 }
 
-export default function ModelEditor() {
+export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [name, setName] = useState(views[0]);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState(null);
@@ -77,13 +77,24 @@ export default function ModelEditor() {
 
   useEffect(() => {
     if (!dirty) return;
+    const guard = {
+      source: window.location.hash,
+      entry: window.navigation?.currentEntry?.key,
+      check: () => window.confirm('Discard unsaved changes to the view draft?'),
+    };
+    draftGuard.current = guard;
+    tellUnsaved('model-editor', true);
     function warn(event) {
       event.preventDefault();
       event.returnValue = '';
     }
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      if (draftGuard.current === guard) draftGuard.current = null;
+      tellUnsaved('model-editor', false);
+    };
+  }, [dirty, draftGuard, tellUnsaved]);
 
   function clearFeedback() {
     setResult(null);

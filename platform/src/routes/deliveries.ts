@@ -4,6 +4,7 @@ import { actorOf, writeRecord } from '../audit.js';
 import type { Config } from '../config.js';
 import { contentRoute, loadContent, reportObject, type ReportRow } from '../contentAccess.js';
 import { inTransaction } from '../db.js';
+import { knownClaims } from '../directory.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
 import { nextRun, parseSchedule } from '../schedule.js';
@@ -16,7 +17,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
   const route = (method: 'GET' | 'PUT' | 'DELETE' | 'POST') =>
     contentRoute(method, method === 'POST' ? PATHS.deliveryNow : PATHS.delivery, onRefused, async (req, res, who) => {
       res.set('Cache-Control', 'no-store');
-      if (!who.sub || config.governed || config.provider.external)
+      if (!who.sub || config.governed || config.provider.external || !knownClaims(config.provider))
         throw new HttpError(409, 'Use your own standalone account');
       const id = parseDbId(req.params.id);
       const issuer = config.provider.issuer;
@@ -59,6 +60,9 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             throw new HttpError(409, 'Schedule unavailable');
           const queued = await db.query(
             `UPDATE report_deliveries d SET run_now=true FROM schedules s WHERE d.id=$1 AND s.kind='delivery' AND s.target_id=d.id AND s.state='active' AND NOT d.run_now
+      AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
+      AND NOT EXISTS(SELECT 1 FROM audit_log WHERE action='delivery.now' AND actor_sub=d.owner_sub
+        AND object_id=d.report_id::text AND at>now()-interval '1 minute')
       AND NOT EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND (status IN ('queued','running','waiting','held') OR created_at>now()-interval '1 minute'))`,
             [old.id],
           );

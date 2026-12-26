@@ -58,7 +58,7 @@ function person(item: Row) {
 function group(item: Row) {
   return { id: idOf(item), name: text(item.name), path: text(item.path) };
 }
-function knownClaims(provider: ProviderSettings) {
+export function knownClaims(provider: ProviderSettings) {
   const { clientId, scope, claims, roleNames } = provider;
   return (
     clientId === CLIENT_ID &&
