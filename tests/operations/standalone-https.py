@@ -25,7 +25,7 @@ if entry == 'https-entry':
     def inspect(*args):
         return subprocess.check_output(['docker', *args], text=True).strip()
 
-    for name in ('db', 'platform', 'keycloak', 'worker', 'proxy', 'https-entry', 'smtp-egress'):
+    for name in ('db', 'platform', 'keycloak', 'worker', 'proxy', 'https-entry', 'smtp-egress', 'directory-egress'):
         attached = inspect('inspect', '-f', '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}',
                            project + '-' + name).split()
         check(attached, 'No networks on ' + name)

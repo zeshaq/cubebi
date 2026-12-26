@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only check for an internal base network. Not called from verify.sh.
-# Docker 29.3.1 accepts a published port on an internal network and then does not serve it,
-# so cubebi-net stays a normal bridge until that changes. Running this against today's stack fails.
+# Use --standalone for the isolated HTTPS profile. The default development
+# bridge has an outside route and must still fail the internal-network check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/slots.sh
@@ -10,6 +10,14 @@ slot_bind "$PWD" verify-base-isolation.sh || exit 2
 prefix="${CUBEBI_PREFIX:-cubebi}"
 if [[ "$prefix" != "$(slot_copy_project "$SLOT")" && ( "$prefix" != cubebi || "$SLOT_KIND" == copy ) ]]; then
   echo "verify-base-isolation: refused prefix for this slot" >&2
+  exit 2
+fi
+if [[ ${1:-} == --standalone ]]; then
+  shift
+  exec python3 -I scripts/verify-standalone-network.py "$prefix" "$@"
+fi
+if (( $# )); then
+  echo "Usage: verify-base-isolation.sh [--standalone [--smtp] [--directory-smtp] [--ai]]" >&2
   exit 2
 fi
 python3 -I - "$prefix" <<'PY'

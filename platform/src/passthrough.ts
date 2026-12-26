@@ -18,10 +18,12 @@ function configuration(args: readonly string[], env: Environment) {
   if (args.length === 1 && args[0] === 'https') {
     return { listenPort: 8443, target: { host: 'proxy', port: 8443 } };
   }
-  if (args.length === 1 && args[0] === 'smtp') {
+  if (args.length === 1 && (args[0] === 'smtp' || args[0] === 'directory-smtp')) {
     const { CUBEBI_SMTP_HOST: host, CUBEBI_SMTP_PORT: port, CUBEBI_SMTP_PEER: peer } = env;
     if (peer && isIPv4(peer) && host && isRelayHost(host) && (port === '465' || port === '587')) {
-      return { listenPort: 2525, peer, target: { host, port: Number(port) } };
+      // Keycloak retains its realm SMTP host and port for TLS verification.
+      const listenPort = args[0] === 'directory-smtp' ? Number(port) : 2525;
+      return { listenPort, peer, target: { host, port: Number(port) } };
     }
   }
   throw new Error('Invalid passthrough configuration');

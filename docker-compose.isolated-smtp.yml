@@ -5,7 +5,7 @@ services:
       CUBEBI_MAIL_ENABLED: ${CUBEBI_MAIL_ENABLED:-false}
   worker:
     depends_on:
-      smtp-egress: { condition: service_started }
+      smtp-egress: { condition: service_healthy }
     environment:
       CUBEBI_MAIL_ENABLED: ${CUBEBI_MAIL_ENABLED:-false}
       CUBEBI_SMTP_PASSTHROUGH: "true"
@@ -35,8 +35,13 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+    # Loopback is outside the peer allowlist. Opening the local listener
+    # checks readiness without starting a connection to the mail provider.
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "-e", "require('node:net').connect(2525,'127.0.0.1').on('connect',()=>process.exit(0))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 networks:
   smtp-link:
     internal: true

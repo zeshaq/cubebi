@@ -59,7 +59,9 @@ it('rejects invalid SMTP names before listening', () => {
     Array(4).fill('b'.repeat(63)).join('.'),
   ]) {
     expect(isRelayHost(host)).toBe(false);
-    expect(() => createPassthrough(['smtp'], { ...env, CUBEBI_SMTP_HOST: host })).toThrow();
+    for (const mode of ['smtp', 'directory-smtp']) {
+      expect(() => createPassthrough([mode], { ...env, CUBEBI_SMTP_HOST: host })).toThrow();
+    }
   }
 });
 
@@ -69,7 +71,9 @@ it('requires one known mode and an explicit SMTP host and exact port', () => {
   }
   expect(() => createPassthrough(['smtp'], { CUBEBI_SMTP_PORT: '465' })).toThrow();
   for (const port of [undefined, '', '25', '0465', '587 ', '465.0']) {
-    expect(() => createPassthrough(['smtp'], { ...env, CUBEBI_SMTP_PORT: port })).toThrow();
+    for (const mode of ['smtp', 'directory-smtp']) {
+      expect(() => createPassthrough([mode], { ...env, CUBEBI_SMTP_PORT: port })).toThrow();
+    }
   }
 });
 
@@ -77,6 +81,8 @@ for (const [mode, port, listenPort] of [
   ['https', 8443, 8443],
   ['smtp', 465, 2525],
   ['smtp', 587, 2525],
+  ['directory-smtp', 465, 465],
+  ['directory-smtp', 587, 587],
 ] as const) {
   it(`passes opaque bytes to fixed ${mode} port ${port} and drains a reply after FIN`, async () => {
     const peer = createServer({ allowHalfOpen: true }, (socket) => {
@@ -189,13 +195,13 @@ it('caps clients and bounds shutdown with a pending connection', async () => {
   expect(attempts[0]?.destroyed).toBe(true);
 });
 
-it('requires the worker address and rejects other peers before opening a connection', async () => {
+it.each(['smtp', 'directory-smtp'])('checks the peer before connecting in %s mode', async (mode) => {
   for (const peer of [undefined, '', 'worker', '::1']) {
-    expect(() => createPassthrough(['smtp'], { ...env, CUBEBI_SMTP_PEER: peer })).toThrow();
+    expect(() => createPassthrough([mode], { ...env, CUBEBI_SMTP_PEER: peer })).toThrow();
   }
   let connected = false;
   const relay = createPassthrough(
-    ['smtp'],
+    [mode],
     { ...env, CUBEBI_SMTP_PEER: '192.0.2.1' },
     {
       connect() {
