@@ -3,6 +3,15 @@
 CubeBI runs as one Docker Compose project. Everything is namespaced `cubebi-*` so it can share a host with
 other stacks.
 
+## Start with your role
+
+| I want to… | Begin here | Check the result |
+|---|---|---|
+| Explore data and share a report | Sign in with an account allowed to save reports. In **Explore**, choose **Sales**, revenue and category. Run it, save the report and reopen it from **Reports**. [Make a dashboard](/guide/dashboards#create-a-dashboard) or [schedule the report](/guide/jobs#schedule-a-report). | Reopen the saved report with the same filters. Have a permitted reader open it with their own account and confirm that their country and cost restrictions still apply. |
+| Model a business metric | See [the semantic model](/guide/semantic-model). As a Developer or Admin, open **Data model** and check where the member is used. An Admin can [edit a shared view draft](/guide/semantic-model#edit-a-view-draft). | Validate the change, inspect affected reports and review the exported YAML. Saving a draft leaves the running model unchanged. Test both permitted and refused results on a copy before applying a reviewed change. |
+| Manage people and access | Follow [People and access](/runbooks/people-and-access). Assign a role, country and groups in Keycloak. Grant access to the saved report separately. | Check the account after a fresh sign-in. Test a restricted report as well as one the person can open. Review [the audit log](/guide/audit-log) and [job runs](/guide/jobs#view-jobs) as an Admin. |
+| Operate a local installation | Follow [Standalone PostgreSQL](/runbooks/standalone) and check [the settings](/reference/configuration). Start with email and AI off. Compare [sizing options](/runbooks/sizing) on an isolated copy. | Verify sign-in and a representative dashboard. Check [service health](/runbooks/service-status), [monitor the worker](/runbooks/monitoring) and rehearse [backup and restore](/runbooks/backup-restore) before an upgrade. |
+
 ## Prerequisites
 
 - Docker with Compose v2.39.0 or later (this host runs v5.1.1). `docker-compose.yml` sets `build.provenance`, which

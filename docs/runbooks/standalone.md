@@ -25,7 +25,7 @@ For a different dataset, load tables into a separate warehouse schema on a devel
 
 ## Test scheduled mail locally
 
-Use an isolated development copy with synthetic accounts and data. The local catcher displays messages to anyone who can reach its web port. Use a test account with a verified email address in the local Keycloak realm. Entering an address in the profile alone does not verify it.
+Use an isolated development copy with synthetic accounts and data. Check that loopback port 18570 is free. On a shared test host this port overlaps slot 2. The local catcher displays messages to anyone who can reach its web port. Use a test account with a verified email address in the local Keycloak realm. Entering an address in the profile alone does not verify it.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.worker.yml \
@@ -35,7 +35,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The Mailpit overlay enables mail for the platform and the worker. It sends to `mailpit:1025` inside Compose without SMTP credentials. Open **Reports → Schedule** for the saved report, select **Email report link**, choose a time and zone, then choose **Save schedule → Run now**. Wait for a worker tick and choose **Refresh**. In Mailpit at <http://127.0.0.1:18570>, check the recipient and open the link in a signed-out browser. CubeBI should require sign-in. The message contains no report rows, attachments or AI answer. Choose **Remove schedule** to end the daily test.
 
-For an approved SMTP relay, omit the Mailpit overlay and set `CUBEBI_MAIL_ENABLED=true`, `CUBEBI_SMTP_HOST`, `CUBEBI_SMTP_PORT` and `CUBEBI_SMTP_FROM` privately. Supply `CUBEBI_SMTP_USER` and `CUBEBI_SMTP_PASSWORD` together if required. Port 465 uses implicit TLS. Other relay ports require STARTTLS. External delivery needs a separate HTTPS deployment. The worker’s `CUBEBI_PUBLIC_URL` in the delivery overlay must match the platform’s public origin, with corresponding sign-in issuer and redirect settings. The sample HTTP loopback address is for local testing.
+**External email remains a release dependency.** Real mail needs an HTTPS report link that matches the app and sign-in origin. The existing HTTPS mode requires an external identity provider, and scheduled delivery requires local Keycloak. The supplied profiles cannot satisfy both requirements together. Keep real SMTP off on this stack. Changing just the worker URL or enabling development mode on a relay cannot establish a supported deployment. See the [relay settings](/reference/configuration#standalone-delivery-settings) for configuration details.
 
 ## Enable scheduled AI on a development copy
 
@@ -52,6 +52,14 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
 
 In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for daily calls. Read the latest answer in the [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
+
+## Check a missing delivery
+
+1. As the subscriber, open **Reports → Schedule** and choose **Refresh**. Check the daily time, zone, channel and last outcome. An extra run can be refused while one is pending or running, or within a minute of a recent run. Check for an existing message before retrying.
+2. If **Schedule** or a channel is unavailable, end **View as**, confirm the report uses a saved Cube query and check the [overlay settings](/reference/configuration#standalone-delivery-settings). A Viewer can receive a link but cannot request an AI answer.
+3. If the run stays queued, an Admin can check [Jobs](/guide/jobs#view-jobs). An operator can check the [worker heartbeat](/guide/jobs#operate-the-worker) and [request ID](/runbooks/monitoring#follow-one-request). A healthy worker started without the delivery overlay cannot dispatch these jobs.
+4. For a failed run, confirm the account is enabled, the subscriber still has report access and their email is verified in local Keycloak. When both channels are selected, the AI step must succeed before email is attempted. Check [AI usage](/guide/ai-usage) and the latest private answer before repeating a possibly billable request.
+5. In the local catcher, search for **Your saved CubeBI report is ready** and verify the intended address. A successful submission records acceptance by the mail server. Confirm receipt separately. The expected email contains a link. The answer stays in CubeBI.
 
 ## Stop deliveries
 
