@@ -11327,3 +11327,7 @@ Browser and real-host acceptance remain open.
 ## 2026-12-26 · Standalone PostgreSQL reports and model drafts
 
 [Standalone release work](https://github.com/zeshaq/cubebi/pull/137) adds optional report schedules, private AI summaries and reviewed YAML drafts. Migration 0030 keeps subscriptions and draft revisions in the app database. The worker test now removes its simulated database failure before it exercises successful delivery. Disposable PostgreSQL checks cover duplicate requests, version changes, lost access, role changes and disabled accounts. An isolated Mailpit accepted a single sign-in link. AI responses were synthetic. See the [runbook](/runbooks/standalone) for opt-in settings and limits.
+
+## 2026-12-26 · Standalone monitoring and packaging
+
+[Release readiness](https://github.com/zeshaq/cubebi/pull/138) adds opt-in request correlation, service metrics, a smaller pilot profile and release notices. An isolated PostgreSQL copy delivered one link to Mailpit and refused a disabled owner. A scoped summary used a simulated agent. The [short replay](/runbooks/sizing#try-the-pilot-profile) showed higher latency with the pilot profile at 16 concurrent requests, so the base remains unchanged. Rehearse sustained traffic on the release host before choosing limits.

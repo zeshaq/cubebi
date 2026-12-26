@@ -9,6 +9,7 @@
 // refusal hook of the gate, the Cube proxy and the content routes write theirs after the fact, and the content routes in their transactions.
 // The view-as routes (plan 1.4 package 8, src/routes/viewAs.ts) write theirs in their transactions too, and the ends of a
 // context the platform makes or sees are recorded by the store, the session checker and the sign-out routes.
+import { observeRequest } from './observability.js';
 import express, { type Express } from 'express';
 import type pg from 'pg';
 import { auditLog, refusalRecorder, type AuditLog } from './audit.js';
@@ -76,6 +77,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
   // unchanged; this guard stays for requests from inside the network.
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts), config.publicUrl, config.port));
+  if (process.env.CUBEBI_OBSERVABILITY === 'true') app.use(observeRequest);
   if (config.publicUrl.startsWith('https:')) app.use(requestLimits());
 
   // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of the identity provider at start. Its

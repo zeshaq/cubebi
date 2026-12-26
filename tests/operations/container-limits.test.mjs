@@ -126,7 +126,8 @@ test('optional services keep the same controls and do not weaken the platform', 
 
 test('standalone delivery channels are opt-in and keep SMTP and model credentials separate', () => {
   const worker = services(['worker']).worker;
-  assert.deepEqual(Object.keys(worker.environment), ['APP_DB_URL']);
+  assert.deepEqual(Object.keys(worker.environment).sort(), ['APP_DB_URL','CUBEBI_OBSERVABILITY']);
+  assert.equal(worker.environment.CUBEBI_OBSERVABILITY, 'false');
   const mail = services(['worker', 'deliveries', 'mailpit']);
   check(mail.mailpit, 'mailpit');
   check(mail.worker, 'worker');
@@ -142,4 +143,21 @@ test('standalone delivery channels are opt-in and keep SMTP and model credential
   assert.deepEqual(Object.keys(ai.worker.networks).sort(),['agent-local','cubebi-net']);
   for (const key of ['ANTHROPIC_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
     assert.ok(!(key in ai.worker.environment));
+});
+
+test('observability stays internal, with bounded container logs and an optional small pilot profile',()=>{
+  const config=services(['worker','ai','pilot']);
+  for(const name of ['agent','worker','platform','cube','cube-refresh']){
+    assert.equal(config[name].environment.CUBEBI_OBSERVABILITY,'false');
+    assert.equal(config[name].logging.driver,'json-file');
+    assert.equal(config[name].logging.options['max-file'],'3');
+    assert.equal(config[name].logging.options['max-size'],'10m');
+    assert.ok(!config[name].ports?.some(p=>p.target===9090));
+  }
+  assert.equal(config.cube.environment.CUBEJS_CONCURRENCY,'4');
+  assert.equal(config.cube.environment.CUBEJS_DB_MAX_POOL,'12');
+  assert.equal(config['cube-refresh'].environment.CUBEJS_REFRESH_WORKER_CONCURRENCY,'1');
+  assert.equal(config['cube-refresh'].environment.CUBEJS_DB_MAX_POOL,'8');
+  assert.equal(config.cubestore.environment.CUBESTORE_EVENT_LOOP_WORKER_THREADS,'2');
+  assert.equal(Number(config.cubestore.cpus),2);
 });

@@ -1,0 +1,16 @@
+# Optional starting profile for a small standalone PostgreSQL installation.
+# Compare with the base settings on a disposable copy before adoption.
+services:
+  cube:
+    environment:
+      CUBEJS_CONCURRENCY: "4"
+      CUBEJS_DB_MAX_POOL: "12"
+  cube-refresh:
+    environment:
+      CUBEJS_CONCURRENCY: "2"
+      CUBEJS_DB_MAX_POOL: "8"
+      CUBEJS_REFRESH_WORKER_CONCURRENCY: "1"
+  cubestore:
+    cpus: 2
+    environment:
+      CUBESTORE_EVENT_LOOP_WORKER_THREADS: "2"

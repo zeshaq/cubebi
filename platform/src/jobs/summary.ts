@@ -21,11 +21,17 @@ function check(condition: unknown): asserts condition {
   if (!condition) throw new Error('Scheduled summary unavailable');
 }
 
-async function loadReport(url: string, token: () => string, query: Row, limit: number, parent: AbortSignal) {
+async function loadReport(
+  url: string,
+  token: () => string,
+  query: Row,
+  limit: number,
+  parent: AbortSignal,
+  requestId: string,
+) {
   const body = JSON.stringify({ query: { ...query, limit } });
   check(Buffer.byteLength(body) <= MAX_BYTES);
   const signal = AbortSignal.any([parent, AbortSignal.timeout(15000)]);
-  const requestId = mintRequestId(undefined);
   for (;;) {
     signal.throwIfAborted();
     const response = await fetch(url + '/cubejs-api/v1/load', {
@@ -168,6 +174,7 @@ export async function scheduledSummary(
   query: Row,
   prompt: string,
   signal: AbortSignal,
+  requestId = mintRequestId(undefined),
 ): Promise<string> {
   try {
     signal.throwIfAborted();
@@ -182,7 +189,7 @@ export async function scheduledSummary(
     const limit = reportLimit(query, cap);
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(240000)]);
     const token = () => cubeTokenFor(owner, role, config.cubeApiSecret, Math.floor(Date.now() / 1000));
-    const rows = await loadReport(config.cubeUrl, token, query, limit, deadline);
+    const rows = await loadReport(config.cubeUrl, token, query, limit, deadline, requestId);
     const messages: { role: string; content: unknown }[] = [
       {
         role: 'user',

@@ -79,6 +79,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           target.query as Record<string, unknown>,
           target.prompt,
           signal,
+          job.request_id,
         );
         const current = await read();
         if (

@@ -508,13 +508,28 @@ function logLine(msg, params, boundedQuery) {
 }
 
 function logger(msg, params = {}) {
+  const succeeded = msg === 'Load Request Success';
+  const completed = succeeded || FINAL_ERRORS.has(msg);
   let bounded;
   const boundedQuery = () => (bounded === undefined ? (bounded = boundQuery(params.query)) : bounded);
   try {
-    if (msg === 'Load Request Success' || FINAL_ERRORS.has(msg)) record(msg, params, boundedQuery);
+    if (completed) record(msg, params, boundedQuery);
     else observe(msg, params);
   } catch {
     // never let logging break query processing
+  }
+  try {
+    if (completed && process.env.CUBEBI_OBSERVABILITY === 'true') {
+      const id = params.requestId;
+      const requestId = typeof id === 'string'
+        ? /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i.exec(id)?.[0]
+        : undefined;
+      if (requestId) {
+        console.log(JSON.stringify({ service: 'cube', event: 'query', requestId, outcome: succeeded ? 'ok' : 'failed' }));
+      }
+    }
+  } catch {
+    // never let telemetry break query processing
   }
   try {
     // Keep container logs useful: warnings and errors always, everything at info/trace.

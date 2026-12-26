@@ -43,6 +43,7 @@ x-cube-env: &cube-env
   CUBEJS_SCHEDULED_REFRESH_TIMEZONES: ${CUBEBI_TIME_ZONES:-UTC}
   CUBEJS_TELEMETRY: "false"
   CUBEJS_LOG_LEVEL: warn
+  CUBEBI_OBSERVABILITY: ${CUBEBI_OBSERVABILITY:-false}
   # API scopes (task 1.4.5, ADR 0034): cube/cube.js's contextToApiScopes gives each request its scopes from the role in
   # its token, and while that hook is defined this value restricts nothing (Cube only hands it to the hook). It is the
   # backstop for a cube.js deployed without the hook: then Cube would give every token these scopes, never sql, graphql
@@ -232,6 +233,7 @@ services:
       migrate: { condition: service_completed_successfully }
       cube: { condition: service_started }
     environment:
+      CUBEBI_OBSERVABILITY: ${CUBEBI_OBSERVABILITY:-false}
       CUBEBI_QUERY_LOG_RETENTION_DAYS: ${CUBEBI_QUERY_LOG_RETENTION_DAYS:-30}
       PORT: "8080"
       CUBE_URL: http://cube:4000

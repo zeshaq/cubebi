@@ -1,6 +1,7 @@
 // Disposable PostgreSQL and actual queue. Never contact an identity provider, model or SMTP relay.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { observeRequest, workerMetrics } from './dist/observability.js';
 import { defaultProviderSettings } from './dist/config.js';
 import express from 'express';
 import pg from 'pg';
@@ -23,7 +24,11 @@ Object.assign(process.env,{
   CUBEBI_SMTP_HOST:'mailpit',CUBEBI_SMTP_PORT:'1025',CUBEBI_SMTP_FROM:'reports@cubebi.test',
   CUBEBI_SMTP_USER:'',CUBEBI_SMTP_PASSWORD:'',NODE_ENV:'test',AI_AGENT_SECRET:'fixture',CUBEJS_API_SECRET:'synthetic'
 });
+process.env.CUBEBI_OBSERVABILITY="true";
+let requestedId;
+const loads=[];
 const app = express();
+app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
   res.locals.session={username:'fixture',userSub:owner,viewAs:null,claims:{roles:[req.headers.role||'developer'],groups:[],country:null}};
@@ -38,12 +43,15 @@ const localFetch=globalThis.fetch;
 const mail=[];
 nodemailer.createTransport=()=>({sendMail:async message=>mail.push(message),close(){}});
 let enabled=true,changed=false,turns=0;
-globalThis.fetch=async url=>{
+globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
   if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:true,email:'subscriber@example.test'});
   if(url.includes('/groups?'))return Response.json([]);
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
-  if(url.endsWith('/load'))return Response.json({data:[{'sales.revenue':12}]});
+  if(url.endsWith('/load')){
+    loads.push(init.headers['x-request-id']);
+    return Response.json({data:[{'sales.revenue':12}]});
+  }
   assert.equal(url,'http://agent:8080/turn');
   if(++turns===2)changed=true;
   return new Response([
@@ -67,6 +75,7 @@ try{
     const response=await localFetch('http://127.0.0.1:'+server.address().port+'/api'+route,{
       method,headers:{'content-type':'application/json',role},body:JSON.stringify(body)
     });
+    if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
     const result=await response.json();
     assert.equal(response.status,status,JSON.stringify(result));
     return result;
@@ -85,6 +94,11 @@ try{
   };
   await request('PUT',body);
   await run();
+  assert.match(requestedId,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(loads,[requestedId]);
+  assert.equal((await pool.query('SELECT request_id FROM job_runs WHERE person_sub=$1',[owner])).rows[0].request_id,requestedId);
+  assert.equal((await pool.query('SELECT pending_request_id FROM report_deliveries WHERE owner_sub=$1',[owner])).rows[0].pending_request_id,null);
+  assert.equal(workerMetrics().attempts_ok_total,1);
   const result=(await request('GET')).delivery;
   assert.equal(result.lastStatus,'ok');
   assert.equal(result.answer,'Private result');
@@ -104,6 +118,10 @@ try{
   };
   await due();
   assert.equal((await request('GET')).delivery.state,'stopped');
+  assert.equal(loads.length,2);
+  assert.notEqual(loads[1],requestedId);
+  assert.equal(workerMetrics().attempts_failed_total,1);
+  assert.equal(workerMetrics().attempts_in_flight,0);
   assert.equal((await request('GET')).delivery.answer,null);
   changed=false;
   enabled=false;

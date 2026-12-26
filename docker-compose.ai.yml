@@ -17,7 +17,11 @@ services:
     build:
       context: ./agent
       provenance: disabled=true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     environment:
+      CUBEBI_OBSERVABILITY: ${CUBEBI_OBSERVABILITY:-false}
       AI_ENABLED: ${AI_ENABLED:-false}
       CUBEBI_AI_ROW_CAP: ${CUBEBI_AI_ROW_CAP:-100}
       AI_AGENT_SECRET: ${AI_AGENT_SECRET:-}

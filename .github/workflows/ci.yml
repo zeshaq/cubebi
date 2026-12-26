@@ -193,6 +193,9 @@ jobs:
         run: |
           npm --prefix web ci --no-audit --no-fund
           npm --prefix web run build
+          node scripts/third-party.mjs --check
+          node --test tests/tools/third-party.test.mjs
+          node scripts/check-client-distribution.mjs
           ./scripts/test-demo-ui.sh
 
   stack:

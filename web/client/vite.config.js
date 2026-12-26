@@ -7,6 +7,7 @@ export default defineConfig({
   root,
   plugins: [react()],
   build: {
+    license: { fileName: 'third-party-licenses.txt' },
     outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500,
     // Keep the shared runtime out of the page bundle so ECharts keeps its cache key across UI edits.
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'react', test: /node_modules\/react\// }] } } },

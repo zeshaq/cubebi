@@ -168,8 +168,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 |---|---|---|---|
 | Public-host acceptance and final independent security review remain open. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.5 and 6.1.7 |
 | Release bundles are not signed and no software bill of materials is published yet. Cube's own image signatures are not verified at build time. | Verify checksums from the release, and treat signing as absent. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
-| No structured request-id logging, metrics endpoint or sizing guide yet. | Use the query history and performance pages. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.4.1, 6.4.2, 6.5.2 |
-| The guides are not yet complete for every setting, and third-party notices are not yet checked. | Use the configuration reference as the setting list. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.6.1, 6.6.4 |
+| The guides are not yet complete for every setting. | Use the configuration reference as the setting list. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.6.1 |
 
 ## Resolved
 

@@ -40,3 +40,11 @@ node -e 'for (const dir of ["platform","web","docs"]) for (const pkg of Object.v
 ```
 
 The Compose pull and build logs show the images selected for the host architecture. Retain these with the commit and lockfiles. The [offline docs instructions](getting-started#offline-documentation) cover transferring the built documentation image.
+
+## Distribution checks
+
+Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker and delivery Compose files, which use the base images. Provision SMTP separately. The optional AI service and test mailbox require their own images outside this archive.
+
+After any dependency change, compare the declared licenses with the exact installed manifests. Record any declarations missing from the lockfiles in `scripts/package-licenses.json` by package name and exact version. Regenerate with `node scripts/third-party.mjs > THIRD-PARTY.md`. Inspect any unknown terms and the individual image contents before redistribution.
+
+Run `node scripts/third-party.mjs --check` to check the inventory and the Apache 2.0 license hash. After `npm --prefix web run build`, run `node scripts/check-client-distribution.mjs`. It checks the browser notices, known upstream branding and documentation links, asset names and tracked research snapshot paths. Review new graphics and content manually for anything these pattern checks cannot identify.
