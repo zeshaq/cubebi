@@ -51,14 +51,14 @@ permissions decide who opens a saved object; they never widen the rows a person 
 ### The host loopback proxy
 
 `cubebi-proxy` is the single entry for browsers. It publishes `127.0.0.1:18450` for the app and the
-realm `cubebi` sign-in pages (`docker-compose.yml:360`) and `127.0.0.1:18456` for Keycloak's admin
-console (`docker-compose.yml:361`). The platform and Keycloak publish no port, so a browser reaches
+realm `cubebi` sign-in pages (`docker-compose.yml:441`) and `127.0.0.1:18456` for Keycloak's admin
+console (`docker-compose.yml:442`). The platform and Keycloak publish no port, so a browser reaches
 them only through the proxy, which refuses an unknown `Host` and forwards to Keycloak only its
 allow-lists.
 
 Two other services publish on loopback only, for local tools and operators: `cubebi-cube` publishes
-its API port on `127.0.0.1:18451`, and `cubebi-db` publishes Postgres on `127.0.0.1:18452`
-(`docker-compose.yml:70`). On Cube's own port, Cube's token check is the only check. The proxy is a
+its API port on `127.0.0.1:18451` (`docker-compose.yml:152`), and `cubebi-db` publishes Postgres on `127.0.0.1:18452`
+(`docker-compose.yml:80`). On Cube's own port, Cube's token check is the only check. The proxy is a
 boundary for browsers; it is not a boundary between local users of the host.
 
 ### `cubebi-net`
