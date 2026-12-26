@@ -43,7 +43,9 @@ The Compose pull and build logs show the images selected for the host architectu
 
 ## Distribution checks
 
-Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker and delivery Compose files, which use the base images. Provision SMTP separately. The optional AI service and test mailbox require their own images outside this archive.
+Keep `LICENSE`, `THIRD-PARTY.md` and the notices in each image with the release. The browser build serves dependency notices at `/third-party-licenses.txt`. The offline archive includes the pilot, worker, delivery and standalone HTTPS Compose files, which use the base images. Provision SMTP separately. The optional AI service and test mailbox require their own images outside this archive.
+
+Generate a [local CycloneDX inventory](/runbooks/offline-bundle#generate-a-local-software-bill-of-materials) from the saved images using the separately retained manifest digest. Keep this evidence with the build record.
 
 After any dependency change, compare the declared licenses with the exact installed manifests. Record any declarations missing from the lockfiles in `scripts/package-licenses.json` by package name and exact version. Regenerate with `node scripts/third-party.mjs > THIRD-PARTY.md`. Inspect any unknown terms and the individual image contents before redistribution.
 

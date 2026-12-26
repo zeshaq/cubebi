@@ -24,6 +24,18 @@ sha256sum --strict --quiet --check SHA256SUMS
 
 The installer loads the images, creates local settings and starts Compose without builds or pulls. It seeds Sales overview and runs verification. Keep this directory and protect its generated `.env`. Open http://127.0.0.1:18450 and follow the [first administrator instructions](/guide/getting-started). The local guide is on port 18455.
 
+## Generate a local software bill of materials
+
+Run this check on the build host from a trusted source checkout. Use Python 3.9 or later, Syft (tested with 1.54.1) and a private working directory with room for a copy of the image archive and its largest image. Supply the SHA-256 of `SHA256SUMS` retained at build time through a trusted channel. Do not use a digest supplied with an untrusted transfer.
+
+```sh
+./scripts/bundle-sbom.py "$bundle" "$manifest_digest" "$bundle.inventory"
+```
+
+The output must be a new directory outside the bundle. The script checks the manifest digest and the three inputs it uses, `REVISION`, `IMAGES` and `images.tar`. It makes one temporary Docker archive per image and runs Syft with update checks and remote lookups disabled. It does not start or load the images. The inventory covers the nine runtime images in the standalone bundle. Optional services outside that archive and build-only packages are outside the scan.
+
+Check `inventory.json` for the revision and manifest digest. Each entry identifies the local tag, image configuration blob, CycloneDX file, component count and report SHA-256. A missing image, failed scan or empty component list stops generation before the output directory is created. Keep the reports separate from the bundle so they do not invalidate the installer’s file list. Review the reports before any distribution. This check does not authenticate the source of vendor images or replace the full bundle check, release signing or publication.
+
 ## Recover on a clean host
 
 This procedure is for a backup made by an installation of the same offline bundle with snapshot support.

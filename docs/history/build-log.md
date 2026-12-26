@@ -11339,3 +11339,7 @@ Browser and real-host acceptance remain open.
 ## 2026-12-26 · Standalone HTTPS with local Keycloak
 
 [Standalone HTTPS](https://github.com/zeshaq/cubebi/pull/141) gives the delivery worker and browser sign-in one HTTPS issuer. The separate overlay keeps the console private and verifies Keycloak with a dedicated internal CA. The copy check uses temporary certificates and PostgreSQL in memory. It sends no mail. The base loopback profile and external provider mode remain available. Task 6.1.5 still needs deployment and browser acceptance.
+
+## 2026-12-26 · Offline image inventory
+
+[Local inventory tooling](https://github.com/zeshaq/cubebi/pull/142) splits the multi-image archive into one input per Syft scan. Verified all nine CycloneDX reports against the configuration blobs and checksums for the unsigned development bundle at `a95cdc2`. Syft 1.54.1 found 23,220 component records across images, counting shared packages in each image. The checks reject missing and duplicate images, changed inputs and incomplete scans. No release artifacts were signed or published.
