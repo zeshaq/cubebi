@@ -6,15 +6,15 @@ CubeBI is a self-hosted BI platform built around Cube Core. The owner approved a
 
 ## Work loop
 
-**Manual batch starts.** The owner selects and explicitly starts each batch. Planning, status checks, schedules and completion of earlier work never authorize a new batch. When asked to plan, present options and wait. Do not launch builders or begin implementation until the owner starts the selected work.
+**Autonomous batch starts.** The owner authorizes Codex to select and start consecutive development batches for standalone CubeBI with local PostgreSQL. Skip DataMesh work. Respect later instructions to pause, stop, plan only or narrow the scope. Keep production deployment, release publication and changes to live data under separate owner control.
 
-1. Confirm the owner-selected scope against `docs/roadmap/`. Clarify significant scope changes with the owner.
+1. Check the pool, worktrees, open PRs and CI for work already in progress. Resume unfinished work first and avoid duplicate coordinators. Select the highest-priority unblocked work from `docs/roadmap/` within the approved scope. Clarify significant scope changes with the owner.
 2. Implement it in its branch and worktree. Codex may plan, build, test, review and manage git in the same session. Keep related edits and tests in one PR. Handle small follow-ups directly. Delegate independent work when it helps, giving each builder its own slot and concise brief. Review agents are optional and read-only.
 3. Run the tests relevant to the change. For changes to authentication, authorisation or data handling, exercise the relevant refusal cases as well as success. Fix regressions found by tests or CI. Use an isolated copy for testing that writes data.
 4. Run `scripts/check-secrets.sh` before committing and its range check before pushing. Commit, push, open a PR and merge when the relevant checks pass, following GitHub's branch protections. Use existing full CI when it is applicable; let it run in the background while building independent tasks within the selected batch.
-5. Update the roadmap and affected docs, and record the implemented change and known follow-ups briefly. Report the result and stop at the end of the selected batch.
+5. Update the roadmap and affected docs, and record the implemented change and known follow-ups briefly. Verify the merge, report the result and start the next eligible batch without waiting for another prompt.
 
-When a builder batch finishes, continue directly through draft review, integration, testing, PR, checks and merge. After interruptions, resume only unfinished work in a batch the owner explicitly started. Report concrete blockers and keep any independent work within that batch.
+When a builder batch finishes, continue directly through draft review, integration, testing, PR, checks and merge. After an interruption, check the current state before resuming. Report concrete blockers and continue independent work. Stop when the owner asks, the approved goal is complete or no eligible work remains. Identify any decision or access needed to continue.
 
 Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package fingerprints, mandatory full rebuild rehearsals, model-launch attestations and lengthy plan/review records are deferred. Run larger checks when a change needs them or a regression warrants them. The full process remains documented in `CLAUDE.md` and `docs/guide/workflow.md` for production readiness and use with Claude. The existing Claude agent files remain available. The Codex workflow above takes precedence over older process requirements during development.
 
