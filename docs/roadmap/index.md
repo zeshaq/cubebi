@@ -18,6 +18,8 @@ The governed load run (5.10.6) and DataMesh lab acceptance (5.10.5) remain open.
 
 The [inbox](/guide/inbox) shows direct shares and terminal job failures. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser). The optional worker runs the queue with job handlers still to come. Operators can generate a [service status page](/runbooks/service-status).
 
+Admins can inspect [daily usage](/guide/query-history#usage). Query history defaults to 30 days. The [recovery commands](/runbooks/backup-restore#backup-and-restore-commands) cover both databases.
+
 The Monitor menu gives Developers and Admins [query history](/guide/query-history) and [performance metrics](/guide/query-performance). Admins can also inspect [job runs](/guide/jobs).
 
 [Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Alert conditions](/guide/report-alerts) can be checked manually. Scheduling and notifications remain open.

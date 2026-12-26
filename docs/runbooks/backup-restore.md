@@ -38,8 +38,29 @@ The test refuses a block that starts a command it does not know, or that could l
 given (`cd`, `pushd`, `eval`, `source`, another shell, a `-C` option): keep the blocks to the commands they use now. A
 change to a marked block is reviewed as code, at the standard tier or above.
 
-Scheduled backups and one-command scripts are planned for Phase 6 (tasks 6.2.1 and 6.2.2). Until then this is
-a manual procedure.
+## Backup and restore commands
+
+Use a trusted, unchanged checkout of the deployed revision. Stop the optional worker and follow the checks for
+the chosen database below. In an exported rehearsal copy, set its numbered `CUBEBI_SLOT` and run
+`./scripts/backup.sh`. Keep the printed stamp. For an approved live operation in the main checkout only,
+use slot 0 and place `--live` immediately after the script name on **each** invocation.
+
+The backup contains the app and Keycloak dumps (including realm state), private environment file, a source archive
+and a SHA-256 manifest in `backups/`. The archive contains committed sources including the model and Compose
+configuration. A rehearsal archives only its exported model and configuration. Save uncommitted changes, external
+mounts and certificates separately. Protect the complete set off-host. Checksums detect damage but cannot
+establish the origin of a backup. Inspect a trusted archive in a new private directory and compare its configuration
+and matching environment file before deploying. The restore command never replaces the working tree or `.env`.
+
+After a fresh safety backup, choose the **original** stamp and run only the relevant command during maintenance.
+Replace STAMP with the exact value from that backup.
+
+- `./scripts/restore.sh --confirm bi_app STAMP` swaps application data and runs migrations and verification.
+- `./scripts/restore.sh --confirm keycloak STAMP` restores identity state and checks the running stack.
+
+The scripts run the marked blocks below. Follow the matching validation, put-back and cleanup steps before
+resuming writes. Keep the set-aside data until validation succeeds. Rebuild Cube Store. Scheduled retention
+and the clean-host drill remain task 6.2.2.
 
 ## What holds state
 

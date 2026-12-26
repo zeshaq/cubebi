@@ -41,6 +41,7 @@ api.set('/api/admin/ai/usage', { limits: {userDailyUsd:2,globalMonthlyUsd:25}, r
 api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
   reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
 api.set('/api/admin/ai', { enabled: true });
+api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 const server = createServer((req, res) => {
@@ -99,6 +100,14 @@ const server = createServer((req, res) => {
     let body = api.get(path);
     if (path === '/api/reports' && url.searchParams.get('usage') === '1') body = body.map(r => ({ ...r, dashboards: [{ id: 1, name: dashboard.name }] }));
     if (path === '/api/query-log') queryId = url.searchParams.get('id');
+    if (path === '/api/admin/usage') {
+      const days = Number(url.searchParams.get('days'));
+      body = { days, retentionDays: 14, asOf: record.at,
+        series: Array.from({ length: days }, (_, i) => ({
+          day: new Date(Date.parse(record.at) - (days - 1 - i) * 86400000).toISOString().slice(0, 10),
+          queries: i, errors: i % 2, events: i + 2, denials: 1, calls: 2, tokens: 111, costUsd: 0.05, unpriced: 1,
+        })) };
+    }
     if (path === '/api/query-performance') {
       const hours = Number(url.searchParams.get('hours'));
       const length = hours === 168 ? 7 : 24;
@@ -263,6 +272,13 @@ async function journey() {
     await page.goto('#/jobs');
     await page.waitFor(() => document.body.innerText.includes('Report run #42'), 'job history');
     await checkContrast(page, 'Jobs');
+    await page.goto('#/usage');
+    await page.waitFor(() => document.querySelectorAll('.usage-page tbody tr').length === 7, 'usage week');
+    await checkContrast(page, 'Usage');
+    await page.click('[role=radio]', 'Last 30 days');
+    await page.waitFor(() => document.querySelectorAll('.usage-page tbody tr').length === 30, 'usage month');
+    assert.ok(await page.eval(() => document.body.scrollWidth <= window.innerWidth));
+    assert.ok((await page.text('.usage-metrics')).includes('3,330'));
     await page.goto('#/ai-usage');
     await page.waitFor(() => document.body.innerText.includes('demo-user') && document.body.innerText.includes('60%'), 'AI usage');
     assert.ok(await page.eval(() => document.body.innerText.includes('Rows per AI query')));

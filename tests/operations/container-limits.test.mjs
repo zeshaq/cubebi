@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 const placeholders = [
@@ -43,6 +44,72 @@ function check(service, name) {
 test('the platform, proxy and setup containers have read-only roots, no capabilities and bounded resources', () => {
   const base = services([]);
   for (const name of ['platform', 'proxy', 'migrate', 'db-setup', 'realm']) check(base[name], name);
+});
+
+const coreServices = ['db', 'cube', 'cube-refresh', 'cubestore', 'keycloak'];
+
+test('database, Cube and Keycloak containers run as nonroot with the same limits', () => {
+  const base = services([]);
+  for (const name of coreServices) {
+    const service = base[name];
+    check(service, name);
+    assert.match(service.user ?? '', /^[1-9]\d*(?::[1-9]\d*)?$/, name + ' must specify a nonroot UID or UID:GID');
+    assert.notEqual(service.network_mode, 'host', name);
+    assert.ok(!Object.hasOwn(service.networks ?? {}, 'host'), name);
+    assert.deepEqual(service.devices ?? [], [], name);
+    assert.deepEqual(service.device_cgroup_rules ?? [], [], name);
+    assert.deepEqual(service.gpus ?? [], [], name);
+    assert.deepEqual(service.deploy?.resources?.reservations?.devices ?? [], [], name);
+  }
+});
+
+test('Cube Store runs selects in process and bounds the event loop on high-core hosts', () => {
+  const store = services([]).cubestore;
+  assert.equal(store.environment.CUBESTORE_SELECT_WORKERS, '0');
+  assert.equal(store.environment.CUBESTORE_EVENT_LOOP_WORKER_THREADS, String(store.cpus));
+});
+
+test('Postgres and Cube Store retain writable named data volumes', () => {
+  const base = services([]);
+  for (const [name, source, target] of [
+    ['db', 'cubebi-pgdata', '/var/lib/postgresql/data'],
+    ['cubestore', 'cubebi-cubestore', '/cube/data'],
+  ]) {
+    const mount = base[name].volumes?.find(volume => volume.target === target);
+    assert.equal(mount?.type, 'volume', name);
+    assert.equal(mount.source, source, name);
+    assert.notEqual(mount.read_only, true, name);
+  }
+});
+
+test('only the read-only database init directory is mounted from the host', () => {
+  const base = services([]);
+  const init = fileURLToPath(new URL('db/init', root));
+  for (const name of coreServices) {
+    const binds = (base[name].volumes ?? [])
+      .filter(volume => volume.type === 'bind')
+      .map(({ source, target, read_only }) => [source, target, read_only]);
+    assert.deepEqual(binds, name === 'db' ? [[init, '/docker-entrypoint-initdb.d', true]] : [], name);
+    assert.deepEqual(base[name].volumes_from ?? [], [], name);
+  }
+});
+
+test('database, Cube and Keycloak services publish no external listeners', () => {
+  const base = services([]);
+  const allowed = {
+    db: ['18452:5432/tcp'],
+    cube: ['18451:4000/tcp'],
+    'cube-refresh': [],
+    cubestore: [],
+    keycloak: [],
+  };
+  for (const name of coreServices) {
+    const ports = (base[name].ports ?? []).map(port => {
+      assert.equal(port.host_ip, '127.0.0.1', name);
+      return `${port.published}:${port.target}/${port.protocol ?? 'tcp'}`;
+    });
+    assert.deepEqual(ports, allowed[name], name);
+  }
 });
 
 test('optional services keep the same controls and do not weaken the platform', () => {

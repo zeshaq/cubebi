@@ -69,12 +69,13 @@ describe('query history filters and detail', () => {
       2147483647,
       new Date('2026-01-01T00:00Z'),
       new Date('2026-01-02T00:00Z'),
+      30,
     ]);
     expect(request!.text).not.toContain(user);
     const sql = request!.text.replace(/\s+/g, ' ');
     expect(sql).toContain('q.user_sub = $4 OR (SELECT a.actor_name');
     expect(sql).toContain(
-      'q.api_type = $5 AND q.duration_ms >= $6 AND q.duration_ms <= $7 AND q.at >= $8 AND q.at < $9 ORDER BY q.at DESC, q.id DESC LIMIT $1',
+      "q.api_type = $5 AND q.duration_ms >= $6 AND q.duration_ms <= $7 AND q.at >= $8 AND q.at < $9 AND q.at >= now() - $10::int * interval '24 hours' ORDER BY q.at DESC, q.id DESC LIMIT $1",
     );
   });
 

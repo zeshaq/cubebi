@@ -1,0 +1,82 @@
+.usage-page .usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.875rem;
+  margin: 1rem 0;
+}
+
+.usage-page .usage-metrics .card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-page .usage-metrics dd {
+  margin: 0.375rem 0 0;
+  font-size: clamp(1.125rem, 2vw, 1.625rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-page .usage-chart {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.usage-page .usage-scale,
+.usage-page .usage-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.usage-page .usage-bars {
+  display: flex;
+  height: 4rem;
+  gap: clamp(2px, 0.5vw, 8px);
+  margin-top: 0.5rem;
+  border-bottom: 1px solid currentColor;
+}
+
+.usage-page .usage-bars > span {
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.usage-page .usage-bars > span > span {
+  width: 100%;
+  min-height: 2px;
+  background: currentColor;
+  opacity: 0.8;
+  border-radius: 3px 3px 0 0;
+}
+
+.usage-page .table-wrap {
+  overflow-x: auto;
+}
+
+.usage-page .data-table :is(td, th:not(:first-child)) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-page .data-table time {
+  white-space: nowrap;
+}
+
+@media (max-width: 850px) {
+  .usage-page .usage-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 400px) {
+  .usage-page .usage-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

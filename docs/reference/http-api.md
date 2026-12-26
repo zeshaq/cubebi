@@ -585,6 +585,14 @@ like a token is refused.
 - 409 `No view-as context is active`, on a stop
 - 401 when the session ended while the request ran
 
+## Admin usage
+
+`GET /api/admin/usage?days=7` requires Admin. End view-as first (409). The only parameter is `days`,
+either `7` (default) or `30`. Unknown or repeated parameters return 400. The response has `Cache-Control: no-store`
+and contains `asOf`, `days`, `retentionDays` and `series`. Each UTC day from oldest through today has
+`day`, `queries`, `errors`, `events`, `denials`, `calls`, `tokens`, `costUsd` and `unpriced`.
+See [Usage](/guide/query-history#usage) for coverage and cost handling.
+
 ## Query log
 
 `GET /api/query-log` needs `query-log.read`. It answers 200 with a list in descending order by time and then by ID. Filters combine before applying the limit. The response has `Cache-Control: no-store`. A lookup by an ID that does not exist produces an empty list. See [Query history](/guide/query-history) for the corresponding page.
@@ -610,14 +618,14 @@ Invalid or repeated values of `id`, `user`, `api`, either duration bound or eith
 | `event` | text | The name Cube gives the event |
 | `api_type` | text or null | Which of Cube's interfaces was asked |
 | `user_sub` | text or null | The `sub` of the person who asked |
-| `query` | object or null | The query. In place of one that is too large or too deep, an object with `"omitted": true` ([Query-log events](/reference/configuration#query-log-events)) |
-| `sql` | text or null | The SQL Cube generated. A long one is cut |
+| `query` | object or null | A redacted member and clause summary. In place of one that is too large or too deep, an object with `"omitted": true` ([Query-log events](/reference/configuration#query-log-events)) |
+| `sql` | text or null | `[redacted]` when present |
 | `duration_ms` | number or null | Total recorded duration in milliseconds |
 | `queue_wait_ms` | number or null | Recorded queue wait in milliseconds, null when unknown |
 | `cache_hit` | boolean or null | Whether the result came from cache, null when unknown |
 | `used_pre_aggregations` | true or false | |
 | `db_type` | text or null | |
-| `error` | text or null | |
+| `error` | text or null | `[redacted]` when present |
 | `username` | text or null | The person's username at their latest sign-in. Null when no sign-in is recorded |
 
 ```json

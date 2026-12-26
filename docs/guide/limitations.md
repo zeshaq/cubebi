@@ -85,7 +85,7 @@ the gap. It does not close it. The limits below are recorded in
 | Some `cubesql` joins and aggregates are refused | Rephrase the query, or run it as a JSON query where possible | [ADR 0030](/decisions/0030-access-policies) | No roadmap task |
 | A query of masked measures alone returns empty values, not a refusal | Treat empty masked values as masked, not as zero | [ADR 0030](/decisions/0030-access-policies) | Accepted, by design |
 | A person without a country sees no rows, by design | Give the person a country or the `all-countries` group | [ADR 0030](/decisions/0030-access-policies) | Accepted, by design |
-| The query log grows without limit and stores generated SQL with filter values | Treat the query log as sensitive. Plan retention before production use | [Configuration](/reference/configuration) | [5.1.5](/roadmap/phase-5-ops-modeling-lakes) |
+| Query history contains user identifiers and member names | Restrict Developer access and set a retention window. Protect backups separately because older dumps can retain query text. | [Configuration](/reference/configuration) | [5.1.5](/roadmap/phase-5-ops-modeling-lakes) |
 | Query-log events are lost while their receiver cannot be reached | Treat the query log as best effort during an outage | [Configuration](/reference/configuration) | No roadmap task |
 
 ## Content and reports

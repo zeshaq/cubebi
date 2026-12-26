@@ -18,8 +18,8 @@ a review and a safe path to production. **5C** connects lakehouse data sources. 
 | 5.1.1 | Enrich the query log: queue wait time, cache hit, pre-aggregation used (including for SQL API queries, by joining Cube's lower-level events) | M | | ✅ |
 | 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with the query, generated SQL and error | M | 5.1.1 | ✅ |
 | 5.1.3 | Performance page: p50/p95 duration, slowest queries, share served from pre-aggregations, errors over time | M | 5.1.1 | ✅ |
-| 5.1.4 | Usage analytics as cubes over our own tables (query log, audit log, AI usage), shown in a built-in dashboard | M | 5.1.1 | ☐ |
-| 5.1.5 | Retention and redaction: configurable retention, partitioned table, filter values stripped from stored SQL | M | 5.1.1 | ☐ |
+| 5.1.4 | Usage analytics as cubes over our own tables (query log, audit log, AI usage), shown in a built-in dashboard | M | 5.1.1 | ✅ |
+| 5.1.5 | Retention and redaction: configurable retention, partitioned table, filter values stripped from stored SQL | M | 5.1.1 | ✅ |
 
 ### 5.2 Pre-aggregation console
 
@@ -161,3 +161,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-25: Recorded DataMesh 19c acceptance and added dashboard coverage to 5.10.2, 5.10.3 and 5.10.6.
 - 2026-12-25: Completed the 19c fixtures and release handoff (5.10.2, 5.10.4). Live compatibility and capacity remain subject to lab acceptance.
 - 2026-12-26: Implemented 5.10.3 with sealed credentials, per-call exchange, grouped loads, cancellation, bounded queues and refusal tests. The simulator verifies the HTTP path. Live service capacity and compatibility remain for 5.10.6 and lab acceptance.
+- 2026-12-26: Admin Usage (5.1.4) aggregates daily activity with PostgreSQL GROUP BY CUBE inside the platform. Cube Core gains no access to private app tables. Query history (5.1.5) now has bounded retention and redaction.

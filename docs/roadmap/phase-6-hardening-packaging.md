@@ -17,7 +17,7 @@ can proceed as soon as the affected features are available.
 | 6.1.1 | Threat model for the whole stack: who can reach what, with which token. Written in the design pages for boundaries and for the token on each hop. | M | | ✅ |
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ✅ |
 | 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge. Critical npm advisories block unless allowlisted. Trivy CRITICAL findings are reported and do not block yet. | S | 1.1.3 | ✅ |
-| 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
+| 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ✅ |
 | 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test). The runbook names every key. A source test rejects secret environment values in console calls, and Cube proxy errors drop URL passwords. | S | | ✅ |
 | 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
@@ -26,7 +26,7 @@ can proceed as soon as the affected features are available.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.2.1 | `scripts/backup.sh` and `scripts/restore.sh`: all databases, the Keycloak realm, the model repository, configuration; Cube Store is rebuilt, not backed up | M | | ☐ |
+| 6.2.1 | `scripts/backup.sh` and `scripts/restore.sh`: all databases, the Keycloak realm, the model repository, configuration; Cube Store is rebuilt, not backed up | M | | ✅ |
 | 6.2.2 | Scheduled backups with retention; a restore drill onto a clean host, checked by `scripts/verify.sh` | M | 6.2.1 | ☐ |
 | 6.2.3 | Upgrade procedure: version file, migrations run before services start, rollback steps; tested by upgrading from the previous tag | M | 1.1.2 | ✅ |
 | 6.2.4 | Policy for upgrading pinned images (Cube, Postgres, Keycloak): bump, verify, release note | S | | ✅ |
@@ -98,7 +98,7 @@ Run `scripts/test-demo-ui.sh --release` after the web build to include metric an
 The 6.1.2 matrix checks exact permission names across registered routes, CSRF on writes and Cube
 requests under simulated roles. The independent review in 6.1.7 remains open.
 For 6.1.4, Compose limits cover the platform, proxy, optional application services, database setup,
-migration and realm jobs. Review PostgreSQL, Cube, Cube Store and the Keycloak server separately. For 6.1.5, verify the release certificate,
+migration and realm jobs, PostgreSQL, both Cube processes, Cube Store and Keycloak. Plan container recreation and verify existing volume ownership before upgrading. For 6.1.5, verify the release certificate,
 browser cookie behaviour and network boundaries on the deployment configuration.
 
 ## Exit criteria
@@ -123,3 +123,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
   `__Host-` prefix does not close (G1 pass 3 of epic 1.3 package 1, note 4).
 - 2026-12-25: Added epic 6.7 for the dashboard production review and updated the phase status to reflect work already delivered.
 - 2026-12-25: Verified the route matrix (6.1.2), constrained setup containers (6.1.4) and tested long chart labels, both axis orientations and keyboard access on narrow displays (6.7.8).
+- 2026-12-26: Restricted remaining containers (6.1.4) and added guarded backup and single-database restore commands (6.2.1).

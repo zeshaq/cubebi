@@ -82,23 +82,15 @@ test('an oversized successful load keeps a summary without filter values; a quer
     summary: {
       measures: ['sales.revenue'],
       dimensions: ['sales.channel'],
-      timeDimensions: [{ dimension: 'sales.ordered_at', granularity: 'month', dateRange: 'last 24 months' }],
-      filters: [{ member: 'sales.channel', operator: 'equals' }],
-      limit: 10,
+      timeDimensions: 1,
+      filters: 1,
     },
   });
   assert.ok(!JSON.stringify(b.query).includes(marker), 'no filter value in the stored query');
 
-  assert.deepEqual(rows.deep[0].query, {
-    omitted: true, reason: 'too deep', depth_limit: 100, summary: { measures: ['sales.revenue'] },
-  });
-  // A caller's query shaped like a placeholder is kept inside a wrapper whose "omitted" is false. (Cube adds its own
-  // keys to a query before the hook sees it, such as "timezone", so the wrapped query is compared key by key.)
-  const f = rows.forged[0].query;
-  assert.deepEqual(Object.keys(f).sort(), ['omitted', 'query', 'reason']);
-  assert.equal(f.omitted, false);
-  assert.equal(f.reason, 'shaped like a placeholder');
-  for (const [k, v] of Object.entries(forged)) assert.deepEqual(f.query[k], v, `the wrapped query keeps ${k}`);
+  assert.deepEqual(rows.deep[0].query, { omitted: true, reason: 'too deep' });
+  // A caller-supplied envelope contains no permitted top-level members.
+  assert.deepEqual(rows.forged[0].query, {});
   assert.deepEqual(rows.before[0].query.measures, ['sales.apitest_no_such_member_a']);
   assert.deepEqual(rows.after[0].query.measures, ['sales.apitest_no_such_member_e']);
 });

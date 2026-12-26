@@ -94,7 +94,7 @@ describe('query-log records', () => {
       'rest',
       's',
       '{"measures":["sales.revenue"]}',
-      'select 1',
+      '[redacted]',
       12,
       true,
       'postgres',
@@ -358,6 +358,36 @@ describe('POST /internal/query-log (fix round 2, finding S4)', () => {
   const storedIds = (inserts: unknown[][]) =>
     inserts.flatMap((v) => v.filter((_, i) => i % QUERY_LOG_COLUMNS.length === 1));
 
+  it('redacts the three sensitive fields before the batch INSERT and every retry', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const attempts: unknown[][] = [];
+    const refusal = Object.assign(new Error('refused'), { code: '22007' });
+    const { url, inserts } = await receiver((values) => {
+      attempts.push(values);
+      return values.includes('bad') ? refusal : undefined;
+    });
+    const records = [
+      {
+        request_id: 'ok',
+        query: { measures: ['sales.total'], filters: [{ values: ['private filter'] }] },
+        sql: "select 'private sql'",
+        error: 'private error',
+      },
+      { request_id: 'bad', query: 'private query', sql: ['private sql'], error: { message: 'private error' } },
+    ];
+    expect((await post(url, JSON.stringify({ records }))).status).toBe(204);
+    expect(storedIds(inserts)).toEqual(['ok']);
+    expect(storedIds(attempts)).toEqual(['ok', 'bad', 'ok', 'bad']);
+    expect(attempts[0]).toEqual(attempts.slice(1).flat());
+    expect(attempts[1]?.[6]).toBe('{"measures":["sales.total"],"filters":1}');
+    expect(attempts[2]?.[6]).toBe('{}');
+    for (const values of attempts.slice(1)) {
+      expect(values[7]).toBe('[redacted]');
+      expect(values[11]).toBe('[redacted]');
+    }
+    expect(JSON.stringify([attempts, errors.mock.calls])).not.toContain('private');
+  });
+
   it('stores the other records of a batch with a query nested too deep to serialise, and logs a count only', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { url, inserts } = await receiver();
@@ -478,8 +508,8 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
       {
         text:
           `SELECT ${COLUMNS.map((c) => `q.${c}`).join(', ')}, ${subquery} ` +
-          'FROM query_log q WHERE q.status = $2 ORDER BY q.at DESC, q.id DESC LIMIT $1',
-        values: [2, 'error'],
+          "FROM query_log q WHERE q.status = $2 AND q.at >= now() - $3::int * interval '24 hours' ORDER BY q.at DESC, q.id DESC LIMIT $1",
+        values: [2, 'error', 30],
       },
     ]);
   });

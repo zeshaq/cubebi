@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
 import { queryFilters, queryUsername } from '../queryFilters.js';
+import { redactedQueryJson, redactedText } from '../queryRedaction.js';
 import { wholeNumber, type Body } from '../validate.js';
 
 /**
@@ -57,12 +58,12 @@ export function recordValues(record: unknown, now: () => string = () => new Date
     String(r.event || 'unknown').slice(0, 100),
     r.api_type ?? null,
     r.user_sub ?? null,
-    r.query == null ? null : JSON.stringify(r.query),
-    r.sql ?? null,
+    redactedQueryJson(r.query),
+    redactedText(r.sql),
     Number.isFinite(r.duration_ms) ? r.duration_ms : null,
     Boolean(r.used_pre_aggregations),
     r.db_type ?? null,
-    r.error ?? null,
+    redactedText(r.error),
     typeof r.queue_wait_ms === 'number' &&
     Number.isInteger(r.queue_wait_ms) &&
     r.queue_wait_ms >= 0 &&
@@ -162,7 +163,7 @@ export function queryLogLimit(raw: unknown): number {
   return Math.min(Math.max(wholeNumber(raw, 'limit') || 100, 1), 1000);
 }
 
-export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: string): void {
+export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: string, retentionDays = 30): void {
   app.post(
     '/internal/query-log',
     wrap(async (req, res) => {
@@ -197,7 +198,9 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
     wrap(async (req, res) => {
       const limit = queryLogLimit(req.query.limit);
       const params: unknown[] = [limit];
-      const where = queryFilters(req.query, params);
+      const filters = queryFilters(req.query, params);
+      const cutoff = '$' + params.push(retentionDays);
+      const where = `${filters ? filters + ' AND' : 'WHERE'} q.at >= now() - ${cutoff}::int * interval '24 hours'`;
       const { rows } = await pool.query(
         `SELECT q.id, q.at, q.request_id, q.status, q.event, q.api_type, q.user_sub, q.query, q.sql, q.duration_ms,
                 q.used_pre_aggregations, q.db_type, q.error,

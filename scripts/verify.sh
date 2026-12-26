@@ -3991,6 +3991,7 @@ ACCESS_SPECS=(
   'PUT /api/threads/0/messages/0/feedback {}'
   'GET /api/admin/ai -' 'POST /api/admin/ai/check {}'
   'GET /api/admin/jobs -'
+  'GET /api/admin/usage -'
   'GET /api/admin/ai/usage -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'

@@ -39,6 +39,7 @@ import { registerAi } from './routes/ai.js';
 import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
+import { registerUsage } from './routes/usage.js';
 import { registerPerformance } from './routes/performance.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerDownloads, checkRender } from './routes/downloads.js';
@@ -219,8 +220,10 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     res.set('Cache-Control', 'no-store').json(nextRuns(schedule, new Date(), 5));
   });
 
-  if (!governed) registerPerformance(app, pool);
-  if (!governed) registerQueryLog(app, pool, config.internalToken);
+  const retentionDays = config.queryLogRetentionDays ?? 30;
+  registerUsage(app, pool, retentionDays);
+  if (!governed) registerPerformance(app, pool, retentionDays);
+  if (!governed) registerQueryLog(app, pool, config.internalToken, retentionDays);
   registerAuditLog(app, pool);
 
   app.use('/api', (_req, res) => {

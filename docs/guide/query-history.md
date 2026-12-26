@@ -21,16 +21,23 @@ For example, to investigate failed requests lasting at least a second, set **Sta
 
 ## Inspect the details
 
-Select **Details** to see the recorded query, generated SQL and any error. To revisit an entry by its log number,
+Select **Details** to see the query summary and whether Cube supplied SQL or an error. To revisit an entry by its log number,
 open `#/queries/123` with the corresponding number. **All queries** returns to the list.
 
 A dash means the value was unavailable. Zero queue wait and a known cache miss are displayed separately from unknowns.
 Cache hit describes whether the result came from cache. A pre-aggregation can be used independently of a cache hit.
 The username comes from the latest recorded sign-in and can change after a query runs.
 
-Logging is best effort. A missing row alone cannot establish whether a query ran. Very large or deeply nested queries
-can be replaced by a summary and long SQL or errors can be truncated. See [Query-log events](/reference/configuration#query-log-events)
+Logging is best effort. A missing row alone cannot establish whether a query ran. History normally covers
+the last 30 days. The platform keeps selected member names and counts of filters and time dimensions.
+It replaces SQL and error text with `[redacted]`. Earlier payloads show a legacy omission marker.
+Usernames, request IDs and member names can still be sensitive. See [Query-log events](/reference/configuration#query-log-events)
 and the [HTTP API](/reference/http-api#query-log).
 
-Treat these details as sensitive. Filter values, SQL literals and error messages can contain private data.
-Review and redact any text or screenshots before sharing them.
+## Usage
+
+Admins can open **Monitor → Usage** (`#/usage`) for 7 or 30 UTC calendar days, including today so far.
+The chart scales each activity row to its own peak. Use the daily table to compare actual counts.
+Query errors, audit refusals and AI calls without a known price have separate counts. Known cost excludes
+unpriced calls. Token totals include input, output and cache reads and writes. Shorter query retention
+can leave partial days or zeros for queries while audit and AI activity remains visible. End **View as** first.

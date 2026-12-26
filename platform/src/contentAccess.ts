@@ -544,6 +544,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   ...both(PATHS.chatMenu, { exempt: 'Skills and questions for the current Cube identity' }),
   [`DELETE ${PATHS.threads}`, { exempt: 'Only the session owner can clear personal history' }],
   [`POST ${PATHS.threadRun}`, { exempt: 'Personal thread and current Cube credentials only' }],
+  ...both(PATHS.adminUsage, { exempt: 'Operational metadata only, no object names or content' }),
   ...both(PATHS.adminAiUsage, { exempt: 'Operational metadata only, no object names or content' }),
   ...both(PATHS.threads, { exempt: 'Private chat history scoped to the session owner' }),
   ...both(PATHS.thread, { exempt: 'Private chat scoped to the session owner' }),

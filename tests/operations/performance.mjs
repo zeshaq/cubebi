@@ -4,7 +4,7 @@ import pg from 'pg';
 import { PERFORMANCE_SQL } from './dist/routes/performance.js';
 const pool = new pg.Pool({ connectionString: process.env.APP_DB_URL });
 const db = await pool.connect();
-const report = async (hours) => (await db.query(PERFORMANCE_SQL, [hours])).rows[0].report;
+const report = async (hours) => (await db.query(PERFORMANCE_SQL, [hours, 30])).rows[0].report;
 try {
   await db.query('BEGIN');
   await db.query("SET LOCAL TIME ZONE 'America/New_York'");

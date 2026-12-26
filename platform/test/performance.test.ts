@@ -87,6 +87,6 @@ describe('GET /api/query-performance', () => {
     app.answer = () => ({ rows: [{ report }] });
     const reply = await app.raw(await app.session('developer'), 'GET', '/api/query-performance' + suffix);
     expect(reply.body).toEqual(report);
-    expect(app.values(PERFORMANCE_SQL)).toEqual([Number(suffix.slice(7) || 24)]);
+    expect(app.values(PERFORMANCE_SQL)).toEqual([Number(suffix.slice(7) || 24), 30]);
   });
 });
