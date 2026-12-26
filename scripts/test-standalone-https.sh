@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# Fresh PostgreSQL and local Keycloak only. No host listeners, live env, schedules or mail.
+# Fresh PostgreSQL and local Keycloak only. No live env, schedules or mail.
+# --isolated publishes a random loopback port on a keyless entry point.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
+overlays=()
+if [[ $# == 1 && $1 == --isolated ]]; then
+  overlays=(-f docker-compose.isolated.yml -f docker-compose.isolated-smtp.yml)
+elif [[ $# != 0 ]]; then
+  echo 'Usage: scripts/test-standalone-https.sh [--isolated]' >&2
+  exit 2
+fi
 tmp=$(mktemp -d)
 project=cubebi-https-$(openssl rand -hex 8)
 compose=(env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$tmp/.env" -p "$project")
@@ -27,20 +35,28 @@ cp scripts/init-env.sh "$tmp/scripts/"
 cp .env.example "$tmp/"
 env -i PATH="$PATH" "$tmp/scripts/init-env.sh" >/dev/null
 printf 'CUBEBI_PUBLIC_URL=https://reports.example.test:18450\nCUBEBI_TLS_DIR=%s\n' "$tmp" >> "$tmp/.env"
-for pair in front:reports.example.test keycloak:keycloak; do
+pairs=(front:reports.example.test keycloak:keycloak)
+if (( ${#overlays[@]} )); then
+  printf 'CUBEBI_SMTP_HOST=smtp.example.test\nCUBEBI_SMTP_PORT=465\n' >> "$tmp/.env"
+  pairs+=(smtp:smtp.example.test)
+fi
+for pair in "${pairs[@]}"; do
   dir=$tmp/${pair%:*}
   name=${pair#*:}
   mkdir -m 755 "$dir"
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$name" \
     -addext "subjectAltName=DNS:$name" -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
-  chmod 444 "$dir/"*.pem
+  chmod 444 "$dir/cert.pem"
+  uid=1000
+  if [[ $name == reports.example.test ]]; then uid=65534; fi
+  setfacl -m "u:$uid:r" "$dir/key.pem"
 done
 cp "$tmp/keycloak/cert.pem" "$tmp/ca.pem"
 chmod 444 "$tmp/ca.pem"
-network=$(docker network create --internal --subnet 10.246.215.0/24 "$project")
+network=$(docker network create --internal --subnet 10.246.215.0/25 "$project")
 subnet=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$network")
 "${compose[@]}" -f docker-compose.yml -f docker-compose.worker.yml -f docker-compose.deliveries.yml \
-  -f docker-compose.standalone-https.yml config --format json > "$tmp/rendered.json"
+  -f docker-compose.standalone-https.yml "${overlays[@]}" config --format json > "$tmp/rendered.json"
 
 # Only the rewritten file can be started. Replace all fixed names and use memory for PostgreSQL.
 python3 - "$tmp" "$project" "$subnet" <<'PY'
@@ -49,7 +65,10 @@ root, project, subnet = sys.argv[1:]
 data = json.loads((pathlib.Path(root) / 'rendered.json').read_text())
 services = data['services']
 address = str(ipaddress.ip_network(subnet)[-2])
-ports = services['proxy'].pop('ports')
+networks = {'cubebi-net': {'external': True, 'name': project}}
+isolated = 'https-entry' in services
+entry = services['https-entry' if isolated else 'proxy']
+ports = entry.pop('ports')
 if len(ports) != 1 or ports[0]['host_ip'] != '127.0.0.1' or ports[0]['target'] != 8443:
     sys.exit('Expected only the HTTPS loopback listener')
 for service in ('cube', 'cube-refresh', 'cubestore'):
@@ -68,12 +87,52 @@ for name, service in services.items():
         if not service['image'].startswith('cubebi-'):
             sys.exit('Unexpected image')
         service['image'] = project + service['image'][6:]
+if isolated:
+    # Allocate the other half of the test range to the copy's four small bridges.
+    # Even the simulated SMTP provider is on a private network. It only speaks TLS.
+    for i, name in enumerate(('front-link', 'front-port', 'smtp-link', 'smtp-uplink')):
+        networks[name] = {'internal': name != 'front-port', 'ipam': {
+            'config': [{'subnet': f'10.246.215.{128 + 16 * i}/28'}]}}
+    services['proxy']['networks']['front-link']['ipv4_address'] = '10.246.215.130'
+    entry['extra_hosts'] = ['proxy=10.246.215.130']
+    entry['ports'] = [{'target': 8443, 'host_ip': '127.0.0.1'}]
+    services['worker']['networks']['smtp-link']['ipv4_address'] = '10.246.215.162'
+    services['smtp-egress']['environment']['CUBEBI_SMTP_PEER'] = '10.246.215.162'
+    tls = pathlib.Path(root) / 'smtp'
+    services['tls-fixture'] = {
+        'image': entry['image'], 'read_only': True, 'cap_drop': ['ALL'],
+        'security_opt': ['no-new-privileges:true'], 'healthcheck': {'disable': True},
+        'networks': {'smtp-uplink': {'aliases': ['smtp.example.test']}},
+        'volumes': [f'{tls}:/tls:ro'],
+        'command': ['node', '-e', '''
+            const read = name => require('node:fs').readFileSync('/tls/' + name + '.pem');
+            require('node:tls').createServer({key:read('key'), cert:read('cert')},
+              socket => socket.end()).listen(465, '0.0.0.0');
+        '''],
+    }
 if services['worker']['environment']['CUBEBI_MAIL_ENABLED'] != 'false':
     sys.exit('Expected mail off')
 (pathlib.Path(root) / 'copy.json').write_text(json.dumps({
-    'name': project, 'services': services, 'networks': {'cubebi-net': {'external': True, 'name': project}}
+    'name': project, 'services': services, 'networks': networks
 }))
 PY
 "${copy[@]}" build -q platform proxy keycloak realm db-setup
 "${copy[@]}" up --no-build --pull never --wait --wait-timeout 600
-python3 tests/operations/standalone-https.py "$project" "$tmp"
+if (( ${#overlays[@]} )); then
+  addr=$("${copy[@]}" port https-entry 8443)
+  [[ "$addr" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+  # Only a public unauthenticated request crosses the temporary host listener.
+  curl -q --silent --show-error --fail --max-time 10 --noproxy '*' --cacert "$tmp/front/cert.pem" \
+    --connect-to "::$addr" 'https://reports.example.test:18450/' -o /dev/null
+  echo 'Isolated loopback HTTPS passed'
+  "${copy[@]}" exec -T worker node -e '
+    const ca = require("node:fs").readFileSync(0);
+    const socket = require("node:tls").connect({
+      host:"smtp-egress", port:2525, servername:"smtp.example.test", ca, rejectUnauthorized:true
+    }, () => socket.end());
+    socket.setTimeout(5000, () => process.exit(1));
+    socket.on("close", () => { if (!socket.authorized) process.exit(1); });
+  ' < "$tmp/smtp/cert.pem"
+  echo 'Worker verified the synthetic TLS endpoint through the SMTP forwarder'
+fi
+python3 tests/operations/standalone-https.py "$project" "$tmp" "$@"

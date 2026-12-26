@@ -658,7 +658,12 @@ jobs:
       - name: Check the isolated HTTPS front
         run: |
           ./scripts/test-proxy-https.sh
+          if ! command -v setfacl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends acl
+          fi
           ./scripts/test-standalone-https.sh
+          ./scripts/test-standalone-https.sh --isolated
 
       # The slot table, the slot binding and every slot-aware script's refusals (plan 1.1 package 8) in a throwaway
       # repository with throwaway worktrees for slots 1 and 2, with a stub docker; tests/api/lib.mjs's allow-list in the

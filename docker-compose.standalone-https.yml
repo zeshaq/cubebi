@@ -1,4 +1,4 @@
-# Apply last, after the worker and deliveries overlays. Use a fresh installation only.
+# Apply after the worker and deliveries overlays. Use a fresh installation only.
 # Keep each private key out of every other service and out of the source tree.
 x-front: &front
   CUBEBI_PUBLIC_URL: ${CUBEBI_PUBLIC_URL:?set the HTTPS origin}

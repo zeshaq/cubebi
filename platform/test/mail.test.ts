@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test');
   vi.stubEnv('CUBEBI_SMTP_HOST', 'mailpit');
   vi.stubEnv('CUBEBI_SMTP_PORT', '1025');
+  vi.stubEnv('CUBEBI_SMTP_PASSTHROUGH', undefined);
   vi.stubEnv('CUBEBI_SMTP_FROM', sender);
   vi.stubEnv('CUBEBI_SMTP_USER', undefined);
   vi.stubEnv('CUBEBI_SMTP_PASSWORD', undefined);
@@ -122,6 +123,81 @@ describe('report mail', () => {
         socketTimeout: 15_000,
       }),
     );
+  });
+
+  describe('SMTP passthrough', () => {
+    const host = 'smtp.example.test';
+
+    beforeEach(() => {
+      vi.stubEnv('CUBEBI_SMTP_PASSTHROUGH', 'true');
+      vi.stubEnv('CUBEBI_SMTP_HOST', host);
+      vi.stubEnv('CUBEBI_SMTP_PORT', '587');
+    });
+
+    it.each([
+      ['465', true],
+      ['587', false],
+    ] as const)('verifies the upstream through smtp-egress for port %s', async (port, secure) => {
+      vi.stubEnv('CUBEBI_SMTP_PORT', port);
+      vi.stubEnv('CUBEBI_SMTP_USER', 'test-user');
+      vi.stubEnv('CUBEBI_SMTP_PASSWORD', 'test-only');
+      expect(mailConfigured()).toBe(true);
+      await send();
+      expect(smtp.createTransport).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          host: 'smtp-egress',
+          port: 2525,
+          secure,
+          requireTLS: !secure,
+          ignoreTLS: false,
+          tls: { servername: host, rejectUnauthorized: true, minVersion: 'TLSv1.2' },
+          auth: { user: 'test-user', pass: 'test-only' },
+        }),
+      );
+      expect(smtp.sendMail).toHaveBeenCalledOnce();
+    });
+
+    it('uses the direct transport when explicitly disabled', async () => {
+      vi.stubEnv('CUBEBI_SMTP_PASSTHROUGH', 'false');
+      await send();
+      expect(smtp.createTransport).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ host, port: 587, requireTLS: true }),
+      );
+    });
+
+    it.each([
+      ['', host, '587'],
+      ['TRUE', host, '587'],
+      ['1', host, '465'],
+      ['true ', 'mailpit', '1025'],
+      ['true', 'mailpit', '1025'],
+      ['true', 'mailpit', '587'],
+      ['true', '127.0.0.1', '465'],
+      ['true', '::1', '587'],
+      ['true', 'smtp://example.test', '587'],
+      ['true', host, '25'],
+      ['true', host, '1025'],
+      ['true', host, '2525'],
+      ['true', host, '0587'],
+    ])('refuses flag %j and upstream %s:%s before connecting', async (flag, upstream, port) => {
+      vi.stubEnv('CUBEBI_SMTP_PASSTHROUGH', flag);
+      vi.stubEnv('CUBEBI_SMTP_HOST', upstream);
+      vi.stubEnv('CUBEBI_SMTP_PORT', port);
+      expect(mailConfigured()).toBe(false);
+      await expect(send()).rejects.toThrow('Report mail is not configured');
+      expect(smtp.createTransport).not.toHaveBeenCalled();
+    });
+
+    it('does not retry in plaintext when STARTTLS fails', async () => {
+      smtp.sendMail.mockRejectedValueOnce(new Error('STARTTLS unavailable'));
+      await expect(send()).rejects.toThrow(/^Report mail delivery failed$/);
+      expect(smtp.createTransport).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ host: 'smtp-egress', port: 2525, requireTLS: true, ignoreTLS: false }),
+      );
+      expect(smtp.createTransport).not.toHaveBeenCalledWith(expect.objectContaining({ opportunisticTLS: true }));
+      expect(smtp.sendMail).toHaveBeenCalledOnce();
+      expect(smtp.close).toHaveBeenCalledOnce();
+    });
   });
 
   it.each([

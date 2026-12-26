@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
 
-project, root = sys.argv[1:]
+project, root = sys.argv[1:3]
+entry = 'https-entry' if sys.argv[3:] == ['--isolated'] else '127.0.0.1'
 origin = 'https://reports.example.test:18450'
 if not re.fullmatch(r'cubebi-https-[0-9a-f]{16}', project):
     sys.exit('Expected an isolated test project')
@@ -31,7 +32,7 @@ def request(url, form=None, csrf=None):
         options.append('header = ' + json.dumps('X-CSRF-Token: ' + csrf))
     result = subprocess.run([
         'docker', 'exec', '-i', project + '-proxy', 'curl', '-s', '--max-time', '10',
-        '--connect-to', '::127.0.0.1:8443', '--cacert', '/run/tls/cert.pem',
+        '--connect-to', f'::{entry}:8443', '--cacert', '/run/tls/cert.pem',
         '-b', '/data/test.jar', '-c', '/data/test.jar', '-D', '-', '-K', '-',
     ], input='\n'.join(options) + '\n', text=True, capture_output=True)
     check(result.returncode == 0, 'HTTPS request failed')

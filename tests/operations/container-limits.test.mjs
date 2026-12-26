@@ -13,7 +13,7 @@ const placeholders = [
   'KEYCLOAK_ADMIN_PASSWORD', 'CUBEBI_FIRST_ADMIN_PASSWORD',
 ];
 
-function services(overlays) {
+function configuration(overlays, settings = {}) {
   const files = ['docker-compose.yml', ...overlays.map(name => 'docker-compose.' + name + '.yml')];
   const config = execFileSync('docker', [
     'compose', '--env-file', '/dev/null', ...files.flatMap(file => ['-f', file]), 'config', '--format', 'json',
@@ -21,11 +21,16 @@ function services(overlays) {
     cwd: root, encoding: 'utf8',
     env: {
       PATH: process.env.PATH,
+      ...settings,
       DOCKER_HOST: 'unix:///nonexistent/cubebi-config-test.sock',
       ...Object.fromEntries(placeholders.map(key => [key, 'synthetic'])),
     },
   });
-  return JSON.parse(config).services;
+  return JSON.parse(config);
+}
+
+function services(overlays) {
+  return configuration(overlays).services;
 }
 
 function check(service, name) {
@@ -161,3 +166,51 @@ test('observability stays internal, with bounded container logs and an optional 
   assert.equal(config.cubestore.environment.CUBESTORE_EVENT_LOOP_WORKER_THREADS,'2');
   assert.equal(Number(config.cubestore.cpus),2);
 });
+
+for (const smtp of [false, true]) for (const ai of [false, true]) {
+  test(`standalone isolation with SMTP=${smtp} and scheduled AI=${ai}`, () => {
+    const overlays = ['worker', 'deliveries'];
+    if (ai) overlays.push('ai', 'delivery-ai');
+    overlays.push('standalone-https', 'isolated');
+    if (smtp) overlays.push('isolated-smtp');
+    const { services: stack, networks } = configuration(overlays, {
+      CUBEBI_TLS_DIR: '/synthetic',
+      CUBEBI_PUBLIC_URL: 'https://reports.example.test:18450',
+      CUBEBI_MAIL_ENABLED: 'true',
+      CUBEBI_SMTP_HOST: 'smtp.example.test',
+      CUBEBI_SMTP_PASSWORD: 'synthetic',
+    });
+    const outside = { 'https-entry': 'front-port' };
+    if (smtp) outside['smtp-egress'] = 'smtp-uplink';
+    if (ai) outside.egress = 'uplink';
+    for (const [name, service] of Object.entries(stack)) {
+      const links = Object.keys(service.networks);
+      assert.deepEqual(links.filter(n => !networks[n].internal), outside[name] ? [outside[name]] : [], name);
+      const ports = (service.ports ?? []).map(p => [p.host_ip, p.published, p.target]);
+      assert.deepEqual(ports, name === 'https-entry' ? [['127.0.0.1', '18450', 8443]] : [], name);
+      if (name !== 'worker') assert.ok(!('CUBEBI_SMTP_PASSWORD' in (service.environment ?? {})), name);
+      if (name in outside) {
+        check(service, name);
+        assert.deepEqual(service.volumes ?? [], []);
+      }
+    }
+    function members(network) {
+      return Object.keys(stack).filter(name => network in stack[name].networks).sort();
+    }
+    assert.deepEqual(members('front-link'), ['https-entry', 'proxy']);
+    assert.deepEqual(stack['https-entry'].environment ?? {}, {});
+    assert.equal(stack.proxy.networks['cubebi-net'].ipv4_address, '10.246.10.250');
+    assert.equal(stack['https-entry'].extra_hosts[0], 'proxy=' + stack.proxy.networks['front-link'].ipv4_address);
+    assert.deepEqual(members('smtp-link'), smtp ? ['smtp-egress', 'worker'] : []);
+    for (const name of ['worker', 'platform']) assert.equal(stack[name].environment.CUBEBI_MAIL_ENABLED, String(smtp));
+    assert.equal(stack.worker.environment.CUBEBI_SMTP_PASSTHROUGH, smtp ? 'true' : undefined);
+    assert.deepEqual(Object.keys(stack.worker.networks).sort(), [
+      ...(ai ? ['agent-local'] : []), 'cubebi-net', ...(smtp ? ['smtp-link'] : []),
+    ]);
+    if (smtp) assert.deepEqual(stack['smtp-egress'].environment, {
+      CUBEBI_SMTP_HOST: 'smtp.example.test',
+      CUBEBI_SMTP_PORT: '587',
+      CUBEBI_SMTP_PEER: stack.worker.networks['smtp-link'].ipv4_address,
+    });
+  });
+}

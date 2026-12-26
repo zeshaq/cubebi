@@ -41,7 +41,7 @@ stage=$(mktemp -d "$(dirname "$out")/.bundle.XXXXXXXX")
 git archive "$sha" | (umask 022; tar -xf - -C "$tmp")
 cd "$tmp"
 # No workstation .env, credentials, or generated Compose config enter the bundle.
-cp -a CHANGELOG.md VERSION LICENSE THIRD-PARTY.md .env.example docker-compose{,.docs,.pilot,.worker,.deliveries,.standalone-https}.yml db cube keycloak platform proxy web scripts docs "$stage/"
+cp -a CHANGELOG.md VERSION LICENSE THIRD-PARTY.md .env.example docker-compose{,.docs,.pilot,.worker,.deliveries,.standalone-https,.isolated,.isolated-smtp}.yml db cube keycloak platform proxy web scripts docs "$stage/"
 files=(docker-compose.yml docker-compose.docs.yml)
 if $with_ai; then
   cp -a docker-compose.ai.yml docker-compose.delivery-ai.yml agents "$stage/"

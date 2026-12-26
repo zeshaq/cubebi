@@ -73,7 +73,7 @@ echo "cosign $*" >> "$LOG"
   for (const name of [...base.slice(2), ...ai, 'web', 'db']) put(name + '/source');
   for (const name of ['CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD-PARTY.md', '.env.example',
     'scripts/install.sh', 'agents/default.yml']) put(name);
-  for (const name of ['pilot', 'worker', 'deliveries', 'standalone-https', 'delivery-ai'])
+  for (const name of ['pilot', 'worker', 'deliveries', 'standalone-https', 'isolated', 'isolated-smtp', 'delivery-ai'])
     put(`docker-compose.${name}.yml`, 'services: {}\n');
   put('docker-compose.yml', yaml(base.slice(0, -1)));
   put('docker-compose.docs.yml', yaml(['docs']));
@@ -122,6 +122,8 @@ echo "cosign $*" >> "$LOG"
       .replace(pins.postgres, local('postgres')).replace(pins.store, local('store')));
     assert.equal(read(join(out, 'docker-compose.docs.yml')), yaml(['docs']));
     for (const file of ['.env', 'agents/.env', 'agent', 'egress']) assert.ok(!existsSync(join(out, file)));
+    for (const file of ['docker-compose.isolated.yml', 'docker-compose.isolated-smtp.yml'])
+      assert.equal(read(join(out, file)), 'services: {}\n');
     for (const file of ['docker-compose.ai.yml', 'docker-compose.delivery-ai.yml', 'agents'])
       assert.equal(existsSync(join(out, file)), withAI);
     if (withAI) {
