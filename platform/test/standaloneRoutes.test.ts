@@ -48,7 +48,7 @@ describe('standalone model drafts', () => {
       status: 200,
       body: { removed: ['sales.revenue'], added: [], affected, revision: 0 },
     });
-    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([['sales.revenue']]);
+    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([['sales.revenue'], 102]);
     const saved = await app.send(admin, 'PUT', route, first);
     expect(saved).toMatchObject({ status: 200, body: { revision: 1, affected } });
     expect(app.seen.find((q) => q.text.includes('INSERT INTO model_drafts'))?.values).toEqual([
@@ -60,6 +60,18 @@ describe('standalone model drafts', () => {
     expect((await app.send(admin, 'GET', route)).body).toEqual({ original, yaml: draft?.source, revision: 1 });
     expect((await app.send(admin, 'PUT', route, first)).status).toBe(409);
     expect(app.texts().filter((q) => q.includes('INSERT INTO model_drafts'))).toHaveLength(1);
+  });
+
+  it.each([100, 101, 102])('marks partial impact lists on preview and save with %i matches', async (count) => {
+    const admin = await app.session('admin');
+    const yaml = (await source('sales')).replace('ordered_at, revenue, units', 'ordered_at, units');
+    const rows = Array.from({ length: count }, (_, i) => ({ kind: 'report', id: i + 1 }));
+    app.answer = (sql) => (sql.includes('WITH affected_reports') ? { rows } : {});
+    for (const method of ['POST', 'PUT']) {
+      const result = await app.send(admin, method, path + 'sales', { yaml, revision: 0 });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({ affected: rows.slice(0, 101), affectedTruncated: count > 101 });
+    }
   });
 
   it('rejects unauthorized roles and view-as before reading drafts', async () => {

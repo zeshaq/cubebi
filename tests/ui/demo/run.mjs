@@ -51,7 +51,9 @@ const server = createServer((req, res) => {
   if (path === '/api/admin/model-drafts/sales') {
     const yaml = 'views:\n  - name: sales\n';
     return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
-      original: yaml, yaml, revision: req.method === 'PUT' ? 1 : 0, removed: [], added: [], affected: []
+      original: yaml, yaml, revision: req.method === 'PUT' ? 1 : 0, removed: ['sales.revenue'], added: [],
+      affected: Array.from({ length: 101 }, (_, i) => ({ kind: 'report', id: i + 1 })),
+      affectedTruncated: req.method === 'POST'
     }));
   }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
@@ -327,8 +329,12 @@ async function journey() {
     await page.waitFor(() => document.querySelector('#model-editor-yaml')?.value.includes('sales'), 'model draft');
     await page.click('button', 'Validate');
     await page.waitFor(() => document.body.innerText.includes('YAML is valid.'), 'preview model impact');
+    assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101+)')));
+    assert.ok(await page.eval(() => document.body.innerText.includes('Only the first 101 matches')));
     await page.click('button', 'Save draft');
     await page.waitFor(() => document.body.innerText.includes('Shared draft saved'), 'model revision');
+    assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101)')));
+    assert.ok(await page.eval(() => !document.body.innerText.includes('Only the first 101 matches')));
     schedule = null;
     await page.goto('#/reports');
     await page.waitFor(() => document.querySelector('button[aria-label^="Schedule "]'), 'report scheduling');

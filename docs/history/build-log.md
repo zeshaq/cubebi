@@ -11389,3 +11389,7 @@ An isolated VM with Docker Compose 2.40.3 rejected the disabled health check on 
 [PR 149](https://github.com/zeshaq/cubebi/pull/149) separated directory mail from scheduled report mail. The isolated rehearsal passed on Compose 5.1.1 and 2.40.3 after the readiness fixes. A clean guest verified the private signatures and passed [207 startup checks and a combined offline rehearsal](/runbooks/offline-bundle#private-installation-check-27-december-2026) with the packaged images.
 
 The [pilot update](/runbooks/standalone#isolated-private-pilot-27-december-2026) preserved both named volumes. The network checks covered all ten bridges, the host firewall, the two SMTP routes and the AI relay. The login form passed in three browser engines. Native Safari and partitioned cookies still need verification. Release image review and publisher verification remain open.
+
+## 2026-12-27 · Standalone model impact preview
+
+The [view editor](/guide/semantic-model#edit-a-view-draft) displayed the length of a limited result as the total number of matches. Validation and save now check one extra row and flag partial lists without returning more than 101 references. Disposable PostgreSQL checks covered 100, 101 and 102 matches, Viewer refusal and stale revisions. Chromium checked the warning and its removal on desktop and narrow screens. The preview still searches stored report queries and cannot certify a model change.

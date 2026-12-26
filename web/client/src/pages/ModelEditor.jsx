@@ -23,17 +23,20 @@ function downloadYaml(name, yaml) {
 
 function Impact({ result }) {
   const groups = [
-    ['Removed members', result.removed],
-    ['Added members', result.added],
-    ['Affected content', result.affected.map(({ kind, id }) => `${kind} #${id}`)],
+    ['Removed members', result.removed, false],
+    ['Added members', result.added, false],
+    ['Affected content', result.affected.map(({ kind, id }) => `${kind} #${id}`), result.affectedTruncated],
   ];
   return (
     <section className="card">
       <h2>Change impact</h2>
+      {result.affectedTruncated && <p role="status">
+        Only the first {result.affected.length} matches are shown. Review the remaining content before deploying.
+      </p>}
       <div className="model-editor-impact">
-        {groups.map(([title, items]) => (
+        {groups.map(([title, items, partial]) => (
           <div key={title}>
-            <h3>{title} ({items.length})</h3>
+            <h3>{title} ({items.length}{partial ? '+' : ''})</h3>
             {items.length ? <ul>{items.map(item => <li key={item}><code>{item}</code></li>)}</ul>
               : <span className="muted">None</span>}
           </div>
