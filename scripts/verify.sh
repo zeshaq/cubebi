@@ -601,7 +601,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # that add the report's (after the chart's, which stay: their rows are kept forever), and 0008_folders.sql (plan 1.6
 # package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
 # replaced the action's again, by one that adds the moves and the grants.
-AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'delivery.save'::text, 'delivery.delete'::text, 'delivery.now'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text, 'ai.check'::text, 'chat.delete-all'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
@@ -3991,6 +3991,8 @@ ACCESS_SPECS=(
   'PUT /api/threads/0/messages/0/feedback {}'
   'GET /api/admin/ai -' 'POST /api/admin/ai/check {}'
   'GET /api/admin/jobs -'
+  'GET /api/admin/model-drafts/sales -' 'POST /api/admin/model-drafts/sales {}' 'PUT /api/admin/model-drafts/sales {}'
+  'GET /api/reports/0/delivery -' 'PUT /api/reports/0/delivery {}' 'DELETE /api/reports/0/delivery -' 'POST /api/reports/0/delivery/now {}'
   'GET /api/admin/usage -'
   'GET /api/admin/ai/usage -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'

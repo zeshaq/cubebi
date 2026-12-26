@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import Button from '../ui/Button.jsx';
+import ErrorState from '../ui/ErrorState.jsx';
+import Field from '../ui/Field.jsx';
+import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import PageHeader from '../ui/PageHeader.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
+import './ModelEditor.css';
+
+const views = ['sales', 'orders_overview'];
+
+function downloadYaml(name, yaml) {
+  const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${name}.yml`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Impact({ result }) {
+  const groups = [
+    ['Removed members', result.removed],
+    ['Added members', result.added],
+    ['Affected content', result.affected.map(({ kind, id }) => `${kind} #${id}`)],
+  ];
+  return (
+    <section className="card">
+      <h2>Change impact</h2>
+      <div className="model-editor-impact">
+        {groups.map(([title, items]) => (
+          <div key={title}>
+            <h3>{title} ({items.length})</h3>
+            {items.length ? <ul>{items.map(item => <li key={item}><code>{item}</code></li>)}</ul>
+              : <span className="muted">None</span>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default function ModelEditor() {
+  const [name, setName] = useState(views[0]);
+  const [attempt, setAttempt] = useState(0);
+  const [draft, setDraft] = useState(null);
+  const [yaml, setYaml] = useState('');
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState('Loading draft…');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState(null);
+  const [stale, setStale] = useState(false);
+  const controller = useRef(null);
+  const path = `/api/admin/model-drafts/${name}`;
+  const dirty = draft && yaml !== draft.yaml;
+  const saved = draft && draft.saved && !dirty;
+
+  useEffect(() => {
+    const request = new AbortController();
+    controller.current = request;
+    const { signal } = request;
+    api.get(path, { signal, cancelOnAbort: true }).then(data => {
+      if (signal.aborted) return;
+      setDraft({ ...data, saved: data.revision > 0 });
+      setYaml(data.yaml);
+      setStale(false);
+    }).catch(e => {
+      if (!signal.aborted) setError(e.message);
+    }).finally(() => {
+      if (!signal.aborted) setBusy('');
+    });
+    return () => request.abort();
+  }, [path, attempt]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(event) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  function clearFeedback() {
+    setResult(null);
+    setMessage('');
+    setError(null);
+  }
+
+  function load(next) {
+    if (busy || (dirty && !window.confirm(`Discard unsaved changes to views/${name}.yml?`))) return;
+    clearFeedback();
+    setBusy('Loading draft…');
+    // Keep local edits available if reloading a conflicting revision fails.
+    if (next !== name) {
+      setDraft(null);
+      setYaml('');
+      setStale(false);
+      setName(next);
+    } else {
+      setAttempt(n => n + 1);
+    }
+  }
+
+  async function submit(action) {
+    if (busy || stale || !draft || (action === 'download' && !saved)) return;
+    const { signal } = controller.current;
+    const body = { yaml, revision: draft.revision };
+    clearFeedback();
+    setBusy(action === 'save' ? 'Saving draft…' : 'Validating YAML…');
+    try {
+      const data = action === 'save'
+        ? await api.put(path, body, { signal })
+        : await api.post(path, body, { signal });
+      if (signal.aborted) return;
+      if (action === 'save') {
+        setDraft({ ...draft, yaml: data.yaml, revision: data.revision, saved: true });
+        setYaml(data.yaml);
+        setMessage('Shared draft saved and validated.');
+      } else if (data.revision !== draft.revision) {
+        setStale(true);
+        return;
+      } else if (action === 'download') {
+        // Check the saved revision again even after a successful save in this tab.
+        if (data.yaml !== draft.yaml) {
+          setError('Validated YAML differs from the saved file. Reload and review it before downloading.');
+          return;
+        }
+        downloadYaml(name, draft.yaml);
+        setMessage('Saved draft validated. Download started.');
+      } else {
+        setMessage(dirty ? 'YAML is valid. Changes remain unsaved.' : 'YAML is valid.');
+      }
+      setResult(data);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e.status === 409) setStale(true);
+      else setError(e.message);
+    } finally {
+      if (!signal.aborted) setBusy('');
+    }
+  }
+
+  return (
+    <div className="page wide model-editor">
+      <PageHeader title="Model editor" controls={
+        <Field label="View file">
+          <select value={name} disabled={!!busy} onChange={e => load(e.target.value)}>
+            {views.map(view => <option key={view} value={view}>views/{view}.yml</option>)}
+          </select>
+        </Field>
+      } />
+      <p className="muted">Saving updates a shared draft. The running model stays unchanged.
+        An operator reviews the downloaded YAML in Git, compiles the model and runs tests before deployment.</p>
+      {!draft && error && (isRoleRefusal(error) ? <NoAccess compact /> :
+        <ErrorState what="Could not load the draft" message={error} onRetry={() => load(name)} />)}
+      {!draft && busy && <Skeleton lines={8} block />}
+      {draft && <section className="card model-editor-workspace">
+        <div className="model-editor-row">
+          <h2>Shared draft</h2>
+          <span className="muted small">Revision {draft.revision} · {dirty ? 'Unsaved changes' : saved ? 'Saved' : 'Original'}</span>
+          <Button disabled={!!busy} onClick={() => load(name)}>Reload latest</Button>
+        </div>
+        <details key={name}>
+          <summary>Original YAML</summary>
+          <pre tabIndex={0}>{draft.original}</pre>
+        </details>
+        <label htmlFor="model-editor-yaml">YAML for views/{name}.yml</label>
+        <p id="model-editor-help" className="muted small">Only change the title, description, permitted included members
+          and their aliases. Validate to preview the impact without saving.</p>
+        <textarea id="model-editor-yaml" aria-describedby="model-editor-help" rows={20}
+          readOnly={!!busy || stale} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          wrap="off" value={yaml} onChange={e => {
+            setYaml(e.target.value);
+            clearFeedback();
+          }} />
+        <div className="model-editor-row">
+          <Button disabled={!!busy || stale} onClick={() => submit('validate')}>Validate</Button>
+          <Button variant="primary" disabled={!!busy || stale || saved} onClick={() => submit('save')}>Save draft</Button>
+          <Button disabled={!!busy || stale || !saved} onClick={() => submit('download')}>Download saved YAML</Button>
+        </div>
+        {stale && <p role="alert">This draft has changed since you loaded it. Copy any edits you want to keep,
+          then use Reload latest above and reapply them before saving.</p>}
+        {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
+      </section>}
+      <div role="status">{busy || message}</div>
+      {result && <Impact result={result} />}
+    </div>
+  );
+}

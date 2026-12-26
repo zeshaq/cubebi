@@ -1,0 +1,192 @@
+import { readFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TestApp } from './helpers/app.js';
+import { ID } from './helpers/content.js';
+
+const app = new TestApp();
+beforeAll(() => app.start(undefined, 'made-up-for-standalone-summary-tests'));
+afterAll(() => app.stop());
+beforeEach(() => app.reset());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('standalone model drafts', () => {
+  const path = '/api/admin/model-drafts/';
+  const source = (name: string) => readFile(new URL(`../../cube/model/views/${name}.yml`, import.meta.url), 'utf8');
+
+  it.each(['sales', 'orders_overview'])('opens and validates the shipped %s view without saving', async (name) => {
+    const admin = await app.session('admin');
+    const yaml = await source(name);
+    const result = await app.raw(admin, 'GET', path + name);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body).toEqual({ original: yaml, yaml, revision: 0 });
+    const preview = await app.send(admin, 'POST', path + name, { yaml, revision: 0 });
+    expect(preview).toMatchObject({ status: 200, body: { removed: [], added: [], revision: 0, affected: [] } });
+    expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(false);
+  });
+
+  it('previews member impact, saves a normalized revision with its author, then rejects a stale writer', async () => {
+    const admin = await app.session('admin');
+    const original = await source('sales');
+    const yaml = original.replace('ordered_at, revenue, units', 'ordered_at, units');
+    const affected = [{ kind: 'report', id: ID }];
+    let draft: { source: string; revision: number } | undefined;
+    app.answer = (sql, values) => {
+      if (sql.includes('FROM model_drafts')) return { rows: draft ? [draft] : [] };
+      if (sql.includes('WITH affected_reports')) return { rows: affected };
+      if (sql.includes('INSERT INTO model_drafts')) {
+        draft = { source: String(values?.[2]), revision: Number(values?.[1]) };
+        return { rowCount: 1 };
+      }
+      return {};
+    };
+    const route = path + 'sales';
+    const first = { yaml, revision: 0 };
+    const preview = await app.send(admin, 'POST', route, first);
+    expect(preview).toMatchObject({
+      status: 200,
+      body: { removed: ['sales.revenue'], added: [], affected, revision: 0 },
+    });
+    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([['sales.revenue']]);
+    const saved = await app.send(admin, 'PUT', route, first);
+    expect(saved).toMatchObject({ status: 200, body: { revision: 1, affected } });
+    expect(app.seen.find((q) => q.text.includes('INSERT INTO model_drafts'))?.values).toEqual([
+      'sales',
+      1,
+      draft?.source,
+      'made-up-sub-admin',
+    ]);
+    expect((await app.send(admin, 'GET', route)).body).toEqual({ original, yaml: draft?.source, revision: 1 });
+    expect((await app.send(admin, 'PUT', route, first)).status).toBe(409);
+    expect(app.texts().filter((q) => q.includes('INSERT INTO model_drafts'))).toHaveLength(1);
+  });
+
+  it('rejects unauthorized roles and view-as before reading drafts', async () => {
+    const developer = await app.session('developer');
+    const simulated = await app.session('admin', { role: 'viewer', groups: [], country: null });
+    for (const method of ['GET', 'POST', 'PUT']) {
+      expect((await app.send(developer, method, path + 'sales')).status).toBe(403);
+      expect([403, 409]).toContain((await app.send(simulated, method, path + 'sales')).status);
+    }
+    expect(app.texts().some((q) => q.includes('model_drafts'))).toBe(false);
+  });
+
+  it('rejects unknown views and changes to approved policies', async () => {
+    const admin = await app.session('admin');
+    expect((await app.send(admin, 'GET', path + 'unknown')).status).toBe(404);
+    const yaml = (await source('sales')).replace('group: finance', 'group: everyone');
+    for (const method of ['POST', 'PUT']) {
+      expect((await app.send(admin, method, path + 'sales', { yaml, revision: 0 })).status).toBe(400);
+    }
+    expect(app.texts().some((q) => q.includes('INSERT INTO model_drafts'))).toBe(false);
+  });
+});
+
+describe('personal deliveries', () => {
+  const path = `/api/reports/${ID}/delivery`;
+  const form = { every: 'day', time: '08:00', timeZone: 'Asia/Dhaka' };
+  const body = { form, email: true, prompt: '' };
+
+  beforeEach(() => {
+    vi.stubEnv('CUBEBI_DELIVERIES', 'true');
+    vi.stubEnv('CUBEBI_SCHEDULED_AI', 'true');
+    vi.stubEnv('CUBEBI_MAIL_ENABLED', 'true');
+  });
+
+  it('scopes reads, saves, immediate runs and removals to the person, issuer and report', async () => {
+    const user = await app.session('explorer');
+    const prompt = 'Describe this report';
+    const owner = 'made-up-sub-explorer';
+    const issuer = 'http://127.0.0.1:18550/auth/realms/cubebi';
+    const identity = [ID, owner, issuer];
+    app.answer = (sql, values) => {
+      if (sql.includes('INSERT INTO report_deliveries')) return { rows: [{ id: 17 }] };
+      if (sql.includes('UPDATE report_deliveries')) return { rowCount: 1 };
+      if (sql.includes('FROM report_deliveries WHERE report_id')) return { rows: [{ id: 17, email: true, prompt }] };
+      return app.world.answer(sql, values) ?? {};
+    };
+    const result = await app.raw(user, 'GET', path);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body).toEqual({ delivery: null, emailEnabled: true, aiEnabled: true });
+    expect(app.seen.find((q) => q.text.includes('FROM report_deliveries d'))?.values?.slice(0, 3)).toEqual(identity);
+    expect((await app.send(user, 'PUT', path, { ...body, prompt })).status).toBe(200);
+    expect(app.seen.find((q) => q.text.includes('INSERT INTO report_deliveries'))?.values).toEqual([
+      ...identity,
+      true,
+      prompt,
+    ]);
+    expect(app.seen.find((q) => q.text.includes('INSERT INTO schedules'))?.values).toEqual([
+      17,
+      owner,
+      issuer,
+      form,
+      expect.any(Date),
+    ]);
+    expect((await app.send(user, 'POST', path + '/now')).status).toBe(200);
+    expect((await app.send(user, 'DELETE', path)).status).toBe(200);
+    expect(app.records()).toEqual(
+      ['delivery.save', 'delivery.now', 'delivery.delete'].map((action) => [action, 'ok', 'report', String(ID), '{}']),
+    );
+  });
+
+  it('rejects disabled channels, viewer AI prompts, invalid schedules and SQL reports', async () => {
+    const user = await app.session('viewer');
+    expect((await app.send(user, 'GET', path)).body).toEqual({ delivery: null, emailEnabled: true, aiEnabled: false });
+    expect((await app.send(user, 'PUT', path, { ...body, prompt: 'Explain' })).status).toBe(409);
+    expect((await app.send(user, 'PUT', path, { ...body, form: { ...form, every: 'hour' } })).status).toBe(400);
+    vi.stubEnv('CUBEBI_MAIL_ENABLED', 'false');
+    expect((await app.send(user, 'PUT', path, body)).status).toBe(409);
+    vi.stubEnv('CUBEBI_DELIVERIES', 'false');
+    const admin = await app.session('admin');
+    expect((await app.send(admin, 'PUT', path, { ...body, email: false, prompt: 'Explain' })).status).toBe(409);
+    app.world.reports[0]!.query_kind = 'sql';
+    expect((await app.send(admin, 'PUT', path, body)).status).toBe(400);
+    expect(app.records()).toEqual([]);
+  });
+
+  it('refuses other users’ definitions and duplicate requests', async () => {
+    const user = await app.session('admin');
+    expect((await app.send(user, 'DELETE', path)).status).toBe(404);
+    expect((await app.send(user, 'POST', path + '/now')).status).toBe(409);
+    app.answer = (sql, values) =>
+      sql.includes('FROM report_deliveries WHERE report_id')
+        ? { rows: [{ id: 17, email: true, prompt: '' }] }
+        : (app.world.answer(sql, values) ?? {});
+    expect((await app.send(user, 'POST', path + '/now')).status).toBe(409);
+    expect(app.records()).toEqual([]);
+  });
+
+  it('enforces the owner quota and rolls back a replacement if its audit write fails', async () => {
+    const user = await app.session('viewer');
+    app.answer = (sql, values) =>
+      sql.includes('SELECT 1 FROM report_deliveries WHERE owner_sub')
+        ? { rows: Array.from({ length: 20 }, () => ({})) }
+        : (app.world.answer(sql, values) ?? {});
+    expect((await app.send(user, 'PUT', path, body)).status).toBe(409);
+    expect(app.texts().some((sql) => sql.includes('INSERT INTO schedules'))).toBe(false);
+    app.answer = (sql, values) => {
+      if (sql.includes('FROM report_deliveries WHERE report_id'))
+        return { rows: [{ id: 17, email: true, prompt: '' }] };
+      if (sql.includes('INSERT INTO report_deliveries')) return { rows: [{ id: 18 }] };
+      return app.world.answer(sql, values) ?? {};
+    };
+    app.auditAnswer = new Error('made up');
+    expect((await app.send(user, 'PUT', path, body)).status).toBe(500);
+    expect(app.texts().some((sql) => sql.includes('DELETE FROM report_deliveries'))).toBe(true);
+    expect(app.texts().some((sql) => sql.includes('INSERT INTO schedules'))).toBe(true);
+    expect(app.texts().at(-1)).toBe('ROLLBACK');
+  });
+
+  it('checks report access and refuses view-as before touching delivery data', async () => {
+    const simulated = await app.session('admin', { role: 'viewer', groups: [], country: null });
+    const user = await app.session('viewer');
+    app.world.grants = [];
+    for (const method of ['GET', 'PUT', 'DELETE', 'POST']) {
+      const route = method === 'POST' ? path + '/now' : path;
+      expect((await app.send(simulated, method, route, body)).status).toBe(409);
+      expect((await app.send(user, method, route, body)).status).toBe(403);
+    }
+    expect(app.texts().some((q) => q.includes('report_deliveries'))).toBe(false);
+  });
+});

@@ -225,6 +225,35 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 }
 ```
 
+## Personal report delivery
+
+The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/reports/:id/delivery`. All methods require the caller's own session and view access to the report. The server derives the person and issuer from the session. The caller cannot set a recipient. The write methods require the usual CSRF protection.
+
+- `GET` returns `emailEnabled`, `aiEnabled` and `delivery`. The latter is null if there is no personal schedule. Otherwise it contains `form`, `email`, `prompt`, `state`, `nextRunAt`, `lastStatus` and `answer`. The answer is null unless a recent result still matches the report version and access context.
+- `PUT` creates or replaces a daily schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
+- `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. Poll the delivery resource for the outcome. A busy, paused, recently run or unavailable schedule returns 409.
+- `DELETE` removes the personal schedule and its answer. A missing schedule returns 404.
+
+```json
+{
+  "form": { "every": "day", "time": "09:00", "timeZone": "UTC" },
+  "email": true,
+  "prompt": ""
+}
+```
+
+Successful mutations return `{"ok":true}`. An invalid delivery form returns 400. An unavailable channel or the limit of 20 schedules per person returns 409.
+
+## Standalone model drafts
+
+Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` or `orders_overview`. See [Edit a view draft](/guide/semantic-model#edit-a-view-draft) for the allowed changes.
+
+- `GET` returns the bundled `original`, the latest `yaml` and its integer `revision`. Before the first save the revision is zero and the YAML is the original.
+- `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged.
+- `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
+
+An invalid draft returns 400. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.
+
 ## Dashboards
 
 | Request | Permission | Answer |

@@ -405,6 +405,11 @@ describe('the class of every entry of the permission table', () => {
       'HEAD /api/reports list',
       'GET /api/reports/:id view report',
       'HEAD /api/reports/:id view report',
+      'GET /api/reports/:id/delivery view report',
+      'HEAD /api/reports/:id/delivery view report',
+      'PUT /api/reports/:id/delivery view report',
+      'DELETE /api/reports/:id/delivery view report',
+      'POST /api/reports/:id/delivery/now view report',
       'GET /api/reports/:id/alerts view report',
       'HEAD /api/reports/:id/alerts view report',
       'POST /api/reports/:id/alerts view report',
@@ -579,6 +584,9 @@ describe('through the app', () => {
         if (levels.indexOf(have) >= levels.indexOf(e.needs)) {
           if (e.name.endsWith('/download'))
             expect(a.status).toBe(503); // Passed access checks, renderer absent.
+          else if (e.name.includes('/delivery') && method !== 'GET' && method !== 'HEAD')
+            // This fixture has no schedule or delivery body. Successful writes use standaloneRoutes.
+            expect(a.status).toBe(method === 'POST' ? 409 : method === 'DELETE' ? 404 : 400);
           else expect(a.status, `with ${String(have)}`).toBeLessThan(300);
           expect(app.audit.records, `with ${String(have)}`).toEqual([]);
           continue;

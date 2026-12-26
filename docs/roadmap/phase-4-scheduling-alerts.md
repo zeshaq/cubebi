@@ -9,6 +9,10 @@ anything on screen can be downloaded as an image or PDF.
 [02 Deliveries, alerts, scheduled tasks](/cloud-vs-core/findings/02-explore-analyze),
 [07 Platform API](/cloud-vs-core/findings/07-embedding-cloud-apis).
 
+## Standalone PostgreSQL
+
+The [local release](/runbooks/standalone) supports daily saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
+
 ## Epics and tasks
 
 ### 4.1 Worker

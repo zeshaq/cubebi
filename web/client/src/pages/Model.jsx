@@ -1,6 +1,6 @@
 import AiCheck from '../components/AiCheck.jsx';
 import { useEffect, useState } from 'react';
-import { api, loadMeta } from '../api.js';
+import { api, can, currentMe, loadMeta } from '../api.js';
 import { usageIndex } from '../components/modelUsage.js';
 import { catalogueUrl } from '../components/catalogue.js';
 import ModelUses from '../components/ModelUses.jsx';
@@ -72,6 +72,7 @@ export default function Model({ admin }) {
 
   return (
     <div className="page wide">
+      {can('admin') && !currentMe()?.governed && !currentMe()?.viewAs && !catalogue && <Button href="#/model-editor">Edit view YAML</Button>}
       <PageHeader title="Data model" controls={catalogue &&
         <Button href={catalogue} target="_blank" rel="noopener noreferrer">DataMesh catalogue</Button>}
         primary={<Button onClick={refresh} disabled={!data && !error}>Refresh</Button>} />

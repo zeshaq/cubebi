@@ -1,0 +1,17 @@
+# Add after docker-compose.worker.yml on the standalone stack.
+services:
+  platform:
+    environment: &delivery
+      CUBEBI_DELIVERIES: "true"
+      CUBEBI_MAIL_ENABLED: ${CUBEBI_MAIL_ENABLED:-false}
+  worker:
+    environment:
+      <<: *delivery
+      CUBEBI_PUBLIC_URL: http://127.0.0.1:18450
+      KEYCLOAK_URL: http://keycloak:8080/auth
+      KEYCLOAK_DIRECTORY_CLIENT_SECRET: ${KEYCLOAK_DIRECTORY_CLIENT_SECRET:?set in .env}
+      CUBEBI_SMTP_HOST: ${CUBEBI_SMTP_HOST:-}
+      CUBEBI_SMTP_PORT: ${CUBEBI_SMTP_PORT:-587}
+      CUBEBI_SMTP_FROM: ${CUBEBI_SMTP_FROM:-}
+      CUBEBI_SMTP_USER: ${CUBEBI_SMTP_USER:-}
+      CUBEBI_SMTP_PASSWORD: ${CUBEBI_SMTP_PASSWORD:-}

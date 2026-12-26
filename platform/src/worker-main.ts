@@ -3,7 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { makeQueue, recover, tick, dispatch, type Handler, type Kind } from './jobs/runner.js';
 
-// No jobs may access governed data until the named-person check is implemented.
+import { deliveryHandler } from './jobs/delivery.js';
+import { configureSpend, parseSpendLimits } from './spend.js';
 const handlers = new Map<Kind, Handler>();
 const heartbeat = '/tmp/cubebi-heartbeat';
 
@@ -37,6 +38,10 @@ async function run() {
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
+  if (process.env.CUBEBI_DELIVERIES === 'true') {
+    configureSpend(pool, parseSpendLimits(process.env));
+    handlers.set('delivery', deliveryHandler(pool, process.env));
+  }
   const boss = makeQueue(connectionString);
   while (!(await leader.query<{ active: boolean }>('SELECT pg_try_advisory_lock(417,1) AS active')).rows[0]?.active) {
     await writeFile(heartbeat, 'standby');

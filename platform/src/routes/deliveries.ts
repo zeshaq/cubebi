@@ -1,0 +1,115 @@
+import type { Express } from 'express';
+import type pg from 'pg';
+import { actorOf, writeRecord } from '../audit.js';
+import type { Config } from '../config.js';
+import { contentRoute, loadContent, reportObject, type ReportRow } from '../contentAccess.js';
+import { inTransaction } from '../db.js';
+import { HttpError } from '../errors.js';
+import { PATHS, type RefusalHook } from '../permissions.js';
+import { nextRun, parseSchedule } from '../schedule.js';
+import { sessionOf } from '../session.js';
+import { parseDbId } from '../validate.js';
+import { identityFor } from '../viewAs.js';
+import { REPORT_SQL } from './reports.js';
+
+export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, onRefused: RefusalHook) {
+  const route = (method: 'GET' | 'PUT' | 'DELETE' | 'POST') =>
+    contentRoute(method, method === 'POST' ? PATHS.deliveryNow : PATHS.delivery, onRefused, async (req, res, who) => {
+      res.set('Cache-Control', 'no-store');
+      if (!who.sub || config.governed || config.provider.external)
+        throw new HttpError(409, 'Use your own standalone account');
+      const id = parseDbId(req.params.id);
+      const issuer = config.provider.issuer;
+      const owner = who.sub;
+      const { role, groups, country } = identityFor(sessionOf(res)!);
+      const enabled = process.env.CUBEBI_DELIVERIES === 'true';
+      const emailEnabled = enabled && process.env.CUBEBI_MAIL_ENABLED === 'true';
+      const aiEnabled =
+        enabled && process.env.CUBEBI_SCHEDULED_AI === 'true' && role !== 'viewer' && !!config.aiAgentSecret;
+      const context = JSON.stringify({ role, groups: [...groups].sort(), country });
+      const result = await inTransaction(pool, async (db) => {
+        const report = (
+          await db.query<ReportRow & { version: number }>(method === 'GET' ? REPORT_SQL.one : REPORT_SQL.lock, [id])
+        ).rows[0];
+        if (!report) throw new HttpError(404, 'Not found');
+        const obj = reportObject(report);
+        (await loadContent(db, [obj])).require(who, obj, 'view');
+        const args = [id, owner, issuer];
+        if (method === 'GET') {
+          const row = (
+            await db.query<Record<string, unknown>>(
+              `SELECT s.form,d.email,d.prompt,s.state,s.next_run_at AS "nextRunAt",
+      CASE WHEN d.run_now THEN 'queued' ELSE (SELECT status FROM job_runs WHERE schedule_id=s.id ORDER BY id DESC LIMIT 1) END AS "lastStatus",
+      CASE WHEN $6 AND d.answer_context=$4::jsonb AND d.answer_version=$5 AND d.answered_at>now()-interval '1 day' THEN d.answer END AS answer
+      FROM report_deliveries d JOIN schedules s ON s.target_id=d.id AND s.kind='delivery' AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
+      WHERE d.report_id=$1 AND d.owner_sub=$2 AND d.issuer=$3`,
+              [...args, context, report.version, aiEnabled],
+            )
+          ).rows[0];
+          return { emailEnabled, aiEnabled, delivery: row ?? null };
+        }
+        const old = (
+          await db.query<{ id: number; email: boolean; prompt: string }>(
+            `SELECT id,email,prompt FROM report_deliveries WHERE report_id=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
+            args,
+          )
+        ).rows[0];
+        if (method === 'POST') {
+          if (!old || (!old.email && !old.prompt) || (old.email && !emailEnabled) || (old.prompt && !aiEnabled))
+            throw new HttpError(409, 'Schedule unavailable');
+          const queued = await db.query(
+            `UPDATE report_deliveries d SET run_now=true FROM schedules s WHERE d.id=$1 AND s.kind='delivery' AND s.target_id=d.id AND s.state='active' AND NOT d.run_now
+      AND NOT EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND (status IN ('queued','running','waiting','held') OR created_at>now()-interval '1 minute'))`,
+            [old.id],
+          );
+          if (!queued.rowCount) throw new HttpError(409, 'Schedule paused, busy or recently run');
+        } else {
+          if (method === 'DELETE' && !old) throw new HttpError(404, 'Not found');
+          if (old) await db.query('DELETE FROM report_deliveries WHERE id=$1', [old.id]);
+          if (method === 'PUT') {
+            const body = req.body as { form?: unknown; email?: unknown; prompt?: unknown } | undefined;
+            if (
+              report.query_kind !== 'json' ||
+              !body ||
+              typeof body.email !== 'boolean' ||
+              typeof body.prompt !== 'string' ||
+              body.prompt.length > 1000 ||
+              body.prompt.includes('\0')
+            )
+              throw new HttpError(400, 'Invalid report delivery');
+            const prompt = body.prompt.trim();
+            if (!body.email && !prompt) throw new HttpError(400, 'Choose email or AI');
+            if ((body.email && !emailEnabled) || (prompt && !aiEnabled))
+              throw new HttpError(409, 'Channel unavailable');
+            const form = parseSchedule(body.form, { forms: ['day'] });
+            await db.query('SELECT pg_advisory_xact_lock(73114,hashtext($1))', [owner]);
+            if (
+              (await db.query('SELECT 1 FROM report_deliveries WHERE owner_sub=$1 LIMIT 20', [owner])).rows.length >= 20
+            )
+              throw new HttpError(409, 'Limit of 20 schedules');
+            const saved = (
+              await db.query<{ id: number }>(
+                'INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt) VALUES($1,$2,$3,$4,$5) RETURNING id',
+                [...args, body.email, prompt],
+              )
+            ).rows[0]!;
+            await db.query(
+              "INSERT INTO schedules(kind,target_id,owner_sub,issuer,form,next_run_at) VALUES('delivery',$1,$2,$3,$4,$5)",
+              [saved.id, owner, issuer, form, nextRun(form, new Date())],
+            );
+          }
+        }
+        await writeRecord(db, {
+          actor: actorOf(res),
+          action: method === 'PUT' ? 'delivery.save' : method === 'POST' ? 'delivery.now' : 'delivery.delete',
+          objectId: id,
+        });
+        return { ok: true };
+      });
+      res.json(result);
+    });
+  app.get(PATHS.delivery, route('GET'));
+  app.put(PATHS.delivery, route('PUT'));
+  app.delete(PATHS.delivery, route('DELETE'));
+  app.post(PATHS.deliveryNow, route('POST'));
+}
