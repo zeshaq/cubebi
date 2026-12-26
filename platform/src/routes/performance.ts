@@ -14,7 +14,7 @@ WITH bounds AS (
   SELECT q.id, q.at, q.api_type, q.status, q.duration_ms, q.used_pre_aggregations,
          date_bin(b.step, q.at, b.start) AS bucket
   FROM public.query_log q CROSS JOIN bounds b
-  WHERE q.at >= b.start AND q.at < b.finish
+  WHERE q.at >= greatest(b.start, b.finish - $2::int * interval '24 hours') AND q.at < b.finish
 ), totals AS (
   SELECT count(*) AS total, count(*) FILTER (WHERE status='error') AS errors,
          count(*) FILTER (WHERE status='success') AS successes,
@@ -43,7 +43,7 @@ SELECT json_build_object(
 ) AS report
 FROM bounds CROSS JOIN totals`;
 
-export function registerPerformance(app: Express, pool: pg.Pool) {
+export function registerPerformance(app: Express, pool: pg.Pool, retentionDays = 30) {
   app.get(
     PATHS.queryPerformance,
     wrap(async (req, res) => {
@@ -52,7 +52,7 @@ export function registerPerformance(app: Express, pool: pg.Pool) {
       if (Object.keys(req.query).some((k) => k !== 'hours') || (hours !== '1' && hours !== '24' && hours !== '168')) {
         throw new HttpError(400, 'Choose a window of 1, 24 or 168 hours');
       }
-      const { rows } = await pool.query<{ report: unknown }>(PERFORMANCE_SQL, [Number(hours)]);
+      const { rows } = await pool.query<{ report: unknown }>(PERFORMANCE_SQL, [Number(hours), retentionDays]);
       res.json(rows[0]?.report);
     }),
   );

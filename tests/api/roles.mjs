@@ -193,6 +193,7 @@ const readCells = (fx) => [
   ['GET', '/api/query-log?limit=1', 'query-log.read'], ['HEAD', '/api/query-log?limit=1', 'query-log.read'],
   ['GET', '/api/audit-log?limit=1', 'admin'], ['HEAD', '/api/audit-log?limit=1', 'admin'],
   ['GET', '/api/admin/jobs', 'admin'], ['HEAD', '/api/admin/jobs', 'admin'],
+  ['GET', '/api/admin/usage', 'admin'], ['HEAD', '/api/admin/usage', 'admin'],
   ['GET', '/api/admin/ai/usage', 'admin'], ['HEAD', '/api/admin/ai/usage', 'admin'],
   ['GET', '/api/admin/ai', 'admin'], ['HEAD', '/api/admin/ai', 'admin'],
 ];

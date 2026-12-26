@@ -24,6 +24,7 @@ docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U owner -d owner \
   -c 'CREATE USER bi_app' -c 'CREATE DATABASE bi_app OWNER bi_app'
 cd platform
 export APP_DB_URL="postgres://bi_app@localhost/bi_app?host=$dir/socket"
+node --input-type=module <../tests/operations/query-retention.mjs
 node dist/migrate-main.js
 # Check the release probe against a migrated database as the unprivileged application role.
 node --input-type=module <<'JS'
@@ -46,6 +47,7 @@ try {
 }
 JS
 # Exercise the rolling-window calculations before the worker fixtures insert any data.
+node --input-type=module <../tests/operations/usage.mjs
 node --input-type=module <../tests/operations/performance.mjs
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';

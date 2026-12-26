@@ -39,6 +39,7 @@ describe('loadConfig', () => {
     const c = loadConfig(base);
     expect(c).toEqual({
       port: 8080,
+      queryLogRetentionDays: 30,
       cubeUrl: 'http://cube:4000',
       extraAllowedHosts: [],
       linkHosts: [],
@@ -379,5 +380,20 @@ describe('Chat row cap', () => {
     expect(refusal({ ...base, AI_ENABLED: 'true', CUBEBI_AI_ROW_CAP: raw }).message).toBe(
       'CUBEBI_AI_ROW_CAP must be an integer from 1 to 100',
     );
+  });
+});
+
+describe('query history retention', () => {
+  it.each(['0', '01', '1.5', '-2', '3651', ' 7'])('rejects %s', (value) => {
+    expect(() => loadConfig({ ...base, CUBEBI_QUERY_LOG_RETENTION_DAYS: value })).toThrow(
+      'CUBEBI_QUERY_LOG_RETENTION_DAYS',
+    );
+  });
+  it.each([
+    ['', 30],
+    ['1', 1],
+    ['3650', 3650],
+  ] as const)('reads %s', (value, days) => {
+    expect(loadConfig({ ...base, CUBEBI_QUERY_LOG_RETENTION_DAYS: value }).queryLogRetentionDays).toBe(days);
   });
 });

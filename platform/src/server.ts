@@ -10,6 +10,7 @@ import { auditLog, viewAsEndRecorder } from './audit.js';
 import { consoleSink } from './authLog.js';
 import { ConfigError, loadConfig, type Config } from './config.js';
 import { createPool } from './db.js';
+import { startQueryPurge } from './queryRetention.js';
 import { purgeThreads } from './chatRetention.js';
 import { purgeNotices } from './notices.js';
 import { startSessionPurge } from './sessionStore.js';
@@ -33,6 +34,7 @@ function main(): void {
   const server: Server = app.listen(config.port, () => console.log(`cubebi-platform listening on ${config.port}`));
   // The audit writer of the purge's records: the same writer as createApp's, on the same pool (it keeps no state).
   const audit = auditLog(pool, consoleSink);
+  const stopQueryPurge = startQueryPurge(pool, config.queryLogRetentionDays ?? 30);
   const stopPurge = startSessionPurge(pool, undefined, viewAsEndRecorder(audit, 'expired'));
 
   const clearNotices = () => {
@@ -59,6 +61,7 @@ function main(): void {
       setTimeout(() => process.exit(0), 5000).unref();
       clearInterval(noticeTimer);
       clearInterval(chatTimer);
+      stopQueryPurge();
       stopPurge();
       server.close(() => {
         void pool.end().finally(() => process.exit(0));

@@ -1,7 +1,4 @@
-// A query-log record that Postgres refuses must not take the other records of its batch with it (fix round 1 of
-// package 4, finding S1 of its G1 review). Any caller can produce such a record: a member name holding a NUL escape
-// is answered 400 by Cube, and the logged query holds "\u0000", which jsonb refuses. Before the fix the receiver
-// answered the whole batch 500 and Cube's logger dropped every record of that two-second window.
+// Invalid member names must be stripped before jsonb storage without losing adjacent records.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -26,7 +23,7 @@ const load = (query, callerId) =>
     'x-request-id': callerId,
   });
 
-test('a record Postgres refuses is skipped; the other records of its batch are still stored', async () => {
+test('redaction removes a NUL member and preserves the batch', async () => {
   const run = `apitest-qlog-${randomUUID().slice(0, 8)}`;
   const ids = { before: `${run}-a`, bad: `${run}-b`, after: `${run}-c` };
   // Three requests in one flush window, the middle one with a NUL escape in a member name. The other two name a
@@ -51,8 +48,8 @@ test('a record Postgres refuses is skipped; the other records of its batch are s
   assert.equal(after.length, 1, 'the request after the refused one is in the query log');
   assert.equal(before[0].status, 'error');
   assert.equal(after[0].status, 'error');
-  // The record with the NUL escape is not stored. Its absence alone does not prove that Postgres refused it: it would
-  // also be absent if a later Cube stopped producing a record for this query. The proof is the platform's log line
-  // "Query log records skipped" with code 22P05, which these tests cannot read (it is checked by hand).
-  assert.equal((await rowsFor(ids.bad)).length, 0, 'the record with the NUL escape is not stored');
+  const invalid = await rowsFor(ids.bad);
+  assert.equal(invalid.length, 1);
+  assert.deepEqual(invalid[0].query, {});
+  assert.equal(invalid[0].error, '[redacted]');
 });

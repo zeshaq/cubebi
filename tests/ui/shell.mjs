@@ -8,7 +8,7 @@ export const PEOPLE = {
   'demo-developer': { shown: 'Demo Developer', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Query history', 'Performance'] },
   'demo-finance': { shown: 'Demo Finance', items: ['Inbox', 'Home', 'Dashboards', 'Reports'] },
   'demo-de': { shown: 'Demo Germany', items: ['Inbox', 'Home', 'Dashboards', 'Reports'] },
-  'demo-admin': { shown: 'Demo Admin', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Query history', 'Performance', 'Jobs', 'AI usage', 'Audit log', 'People', 'Groups'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Query history', 'Performance', 'Jobs', 'Usage', 'AI usage', 'Audit log', 'People', 'Groups'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */

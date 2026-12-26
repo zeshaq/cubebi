@@ -33,6 +33,7 @@ const Model = route(() => import('./pages/Model.jsx'));
 const Queries = route(() => import('./pages/Queries.jsx'));
 const Performance = route(() => import('./pages/Performance.jsx'));
 const Jobs = route(() => import('./pages/Jobs.jsx'));
+const Usage = route(() => import('./pages/Usage.jsx'));
 const AiUsage = route(() => import('./pages/AiUsage.jsx'));
 const AuditLog = route(() => import('./pages/AuditLog.jsx'));
 const People = route(() => import('./pages/People.jsx'));
@@ -298,6 +299,7 @@ export default function App() {
   else if (section === 'queries') page = can('query-log.read') ? <Queries key={id || 'list'} id={id} /> : <NotForRole />;
   else if (section === 'performance') page = can('query-log.read') ? <Performance /> : <NotForRole />;
   else if (section === 'jobs') page = can('admin') ? <Jobs /> : <NotForRole />;
+  else if (section === 'usage') page = can('admin') ? <Usage /> : <NotForRole />;
   else if (section === 'ai-usage') page = can('admin') ? <AiUsage /> : <NotForRole />;
   else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'people') page = can('admin') ? <People key={id || 'list'} id={id} /> : <NotForRole />;
