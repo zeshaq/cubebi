@@ -23,7 +23,7 @@ Each row covers one subject on one UTC date. The daily boundary is midnight UTC,
 
 ## Spending limits
 
-Set these optional platform settings in the AI overlay and recreate the platform service to apply changes.
+Set these optional limits in the AI overlay and recreate the platform service. If scheduled AI is enabled, recreate the worker with the same limits and overlays too. Each service reads the settings at startup.
 
 | Setting | Default USD | Scope |
 |---|---:|---|

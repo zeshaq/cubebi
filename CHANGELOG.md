@@ -6,13 +6,16 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Select DeepSeek Flash for standalone chat, model checks and scheduled summaries. Migration 0032 records each AI schedule’s provider. Review and save existing AI schedules again when switching providers.
+- Package the optional agent and relay with `scripts/build-bundle.sh --with-ai`. The default installation keeps AI disabled. [Release builds](docs/runbooks/offline-bundle.md) require a trusted upstream identity for both Cube images.
+
 - Document [known limitations](docs/guide/limitations.md) and their follow-ups. Preview evaluation costs and rehearse grading with offline fixtures. Route the optional development agent through a restricted HTTPS relay. Base services still have outbound access.
 
 - Preview suggested dashboard changes, summarize a dashboard and investigate tile changes in Chat. Administrators can export certified query candidates and configure how many rows each result shares with AI.
 
 - Chat can use dashboard titles and current controls with permission. Add slash workflows, suggested questions, answer feedback and a history meter. Query results support SQL inspection, Explore, private reports and dashboard drafts.
 
-- Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The optional AI overlay now enables streaming chat for signed-in users and can send query rows to Anthropic. Review data sharing before enabling it.
+- Store private chat history, validate agent configuration and record model usage. Add approval-based report tools and a streaming model adapter. The optional AI overlay now enables streaming chat for signed-in users and can send query rows to the selected provider. Review data sharing before enabling it.
 - Add a dashboard chat panel, conditional guidance, spending limits, administrator usage summaries, chat retention and bulk deletion.
 
 - Add local Semantic SQL and chart conversion tools for the future chat service. The admin AI check remains metadata-only.

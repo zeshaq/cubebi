@@ -12,7 +12,30 @@ bundle="../cubebi-$(cat VERSION)-$(git rev-parse --short HEAD)"
 (cd "$bundle" && sha256sum SHA256SUMS)
 ```
 
-The builder reads the committed revision. It packages the standalone stack and docs, including nine images, migrations and the sample model. Optional renderer and external AI services are outside this profile. Retain the manifest digest separately through a trusted channel. Checksums detect damage but cannot authenticate a substituted bundle. Production signing remains open under 6.3.2.
+The builder reads the committed revision. It packages the standalone stack and docs, including nine images, migrations and the sample model. This base profile omits the optional renderer and AI services. Retain the manifest digest separately through a trusted channel. Checksums detect damage but cannot authenticate a substituted bundle. Production signing remains open under 6.3.2.
+
+### Include the optional AI services
+
+Add `--with-ai` before the output directory to package eleven images. This includes the agent, its keyless relay, the two AI overlays and the committed `agents/` configuration. Review these tracked files for distribution. Workstation settings and provider keys stay outside the archive. The installer still starts the base stack with AI off.
+
+```sh
+./scripts/build-bundle.sh --with-ai "$bundle"
+```
+
+To enable AI after installation, follow [AI setup](/guide/ai-check#development-setup) in the private installation directory. Keep the same overlays and use `up -d --no-build --pull never` in place of a source build. Include the docs overlay if serving the bundled documentation. Model calls require access to the selected provider even when the software was installed offline. Scheduled summaries also require the [worker and delivery overlays](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy).
+
+### Verify Cube images before a release build
+
+Ordinary builds are for development. For release preparation, obtain Cube’s official signing public key or exact issuer and signing identity through a trusted vendor channel. Use Cosign on the connected build host. Choose **one** command below with a new output directory.
+
+```sh
+./scripts/build-bundle.sh --with-ai --release --cube-key "$CUBE_VENDOR_PUBLIC_KEY" "$bundle"
+./scripts/build-bundle.sh --with-ai --release --cube-identity "$CUBE_VENDOR_ISSUER" "$CUBE_VENDOR_SUBJECT" "$bundle"
+```
+
+The build checks both committed image digests before pulling, building or saving images. A missing identity or failed verification stops a release build. Preserve the verification log with the release evidence. If the vendor identity is unavailable, keep the candidate private and record the check as pending. A local CubeBI signature authenticates the transfer only. [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/) explains the signature and identity checks.
+
+### Transfer and install
 
 Transfer the **entire directory**, including hidden files, preserving modes. Keep the destination private. Compare the manifest digest with the trusted value before executing anything. Inside the new directory run
 
@@ -32,7 +55,7 @@ Run this check on the build host from a trusted source checkout. Use Python 3.9 
 ./scripts/bundle-sbom.py "$bundle" "$manifest_digest" "$bundle.inventory"
 ```
 
-The output must be a new directory outside the bundle. The script checks the manifest digest and the three inputs it uses, `REVISION`, `IMAGES` and `images.tar`. It makes one temporary Docker archive per image and runs Syft with update checks and remote lookups disabled. It does not start or load the images. The inventory covers the nine runtime images in the standalone bundle. Optional services outside that archive and build-only packages are outside the scan.
+The output must be a new directory outside the bundle. The script checks the manifest digest and the three inputs it uses, `REVISION`, `IMAGES` and `images.tar`. It makes one temporary Docker archive per image and runs Syft with update checks and remote lookups disabled. It does not start or load the images. The inventory covers the nine base images and both additional images when built with `--with-ai`. A partial AI pair is refused. Optional services outside that archive and build-only packages are outside the scan.
 
 Check `inventory.json` for the revision and manifest digest. Each entry identifies the local tag, image configuration blob, CycloneDX file, component count and report SHA-256. A missing image, failed scan or empty component list stops generation before the output directory is created. Keep the reports separate from the bundle so they do not invalidate the installer’s file list. Review the reports before any distribution. This check does not authenticate the source of vendor images or replace the full bundle check, release signing or publication.
 
@@ -48,9 +71,9 @@ Obtain the expected full Git commit and test key fingerprint through a trusted c
   "${EXPECTED_REVISION:?supply the expected commit}"
 ```
 
-Reject the copy on any error. The verifier checks the signatures on `RELEASE.sha256`, `bundle/SHA256SUMS` and `inventory/inventory.json`. It compares the two file lists and hashes the files once, including the image archive. It checks the inventory against the revision, bundle manifest, nine image tags and report digests. It rejects symbolic links, special files and unlisted files. The checks cover file contents. Preserve permissions separately. They do not rerun Syft or establish vendor identity.
+Reject the copy on any error. The verifier checks the signatures on `RELEASE.sha256`, `bundle/SHA256SUMS` and `inventory/inventory.json`. It compares the two file lists and hashes the files once, including the image archive. It checks the inventory against the revision, bundle manifest, the complete set of nine or eleven image tags and the report digests. It rejects symbolic links, special files and unlisted files. The checks cover file contents. Preserve permissions separately. They do not rerun Syft or establish vendor identity.
 
-Only after success, use a separate disposable copy of `bundle/` for the isolated installation. Keep the review, reports and signatures outside that directory. A one-time test signature grants no production approval. See the [standalone acceptance record](/runbooks/standalone#test-candidate-and-release-acceptance).
+Only after success, use a separate disposable copy of `bundle/` for the isolated installation. Keep the review, reports and signatures outside that directory. Neither a one-time test key nor a persistent private distribution key grants production approval. See the [standalone acceptance record](/runbooks/standalone#test-candidate-and-release-acceptance).
 
 ## Recover on a clean host
 

@@ -137,7 +137,7 @@ jobs:
       - name: Check offline installation and recovery with synthetic backup sets
         working-directory: .
         run: |
-          node --test tests/tools/offline-bundle.test.mjs
+          node --test tests/tools/build-bundle.test.mjs tests/tools/offline-bundle.test.mjs
           python3 tests/tools/test_bundle_sbom.py
           python3 tests/tools/test_verify_test_candidate.py
 

@@ -12,7 +12,7 @@ One line each. The text, the evidence and the reasoning are on the
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
 | Plain HTTP on loopback. Cookies are shared between ports of the same host. `localhost` and `[::1]` are not the app's address | Use only `127.0.0.1:18450`. Do not expose the install beyond localhost | [Security](/guide/security#known-gaps) | [6.1.5](/roadmap/phase-6-hardening-packaging) |
-| No rate limits on sign-in and the APIs. The account lockout can be used against a person | An administrator re-enables a locked user in the console | [Security](/guide/security#known-gaps) | [6.1.5](/roadmap/phase-6-hardening-packaging) |
+| The base HTTP profile has no platform rate limits. The HTTPS profile limits platform sign-in and API requests. The account lockout can be used against a person | An administrator re-enables a locked user in the console | [Security](/guide/security#known-gaps) | [6.1.5](/roadmap/phase-6-hardening-packaging) |
 | Realm `master` has no brute-force detection and records no admin events | Guard the generated administrator password as a secret | [Security](/guide/security#known-gaps) | No roadmap task |
 | Under another cookie prefix, the app's cookies reach its own Keycloak | Keep the default cookie prefix while its own Keycloak is in the stack | [Security](/guide/security#known-gaps) | [5.10.4](/roadmap/phase-5-ops-modeling-lakes) |
 | The audit log's owner role can undo its append-only protection. Writes outside the platform are not recorded | Run `scripts/verify.sh` regularly. Make content changes through the app | [Security](/guide/security#known-gaps) | No roadmap task |

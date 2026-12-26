@@ -11355,3 +11355,9 @@ Added a [read-only verifier](/runbooks/offline-bundle#verify-a-signed-test-candi
 [ADR 0077](/decisions/0077-ai-provider) extends the standalone agent to DeepSeek Flash. The browser discloses the selected provider and the platform and agent check that choice. The keyless relay permits one host. Migration 0032 assigns earlier schedules to Anthropic, so switching providers pauses AI delivery until the subscriber saves the schedule again.
 
 Tested the migration, provider mismatch handling, worker permissions, cost estimates, synthetic chat and schedule controls. The offline bundle still excludes the optional AI services. Live model grading and the final release review remain open.
+
+## 2026-12-26 · Standalone release preparation
+
+The [offline builder](/runbooks/offline-bundle) now supports a nine-image base installation or eleven images with the optional agent and relay. Compose lists some images more than once because migrations and refresh use existing services’ images. The builder validates the distinct set. The inventory and transfer checks refuse an incomplete AI pair. Release mode runs Cosign against both pinned Cube digests before touching Docker images.
+
+A separate read-only review of the product revision [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) led to corrections in the rate-limit and worker spending instructions. Disposable PostgreSQL tests and Chromium dashboard release checks passed. The [pilot evidence](/runbooks/standalone#subsequent-private-pilot) records the scope of browser and provider tests. Vendor signatures, final acceptance and release publication are still open.
