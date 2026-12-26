@@ -1,3 +1,4 @@
+import { requestId } from './observability.js';
 // The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token this
 // service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), which
 // carries the role the gate decided for the request (under a view-as context, the admin's own role, while the gate decides
@@ -185,7 +186,7 @@ async function forwardToCube(
         (opts.nowSeconds ?? realNowSeconds)(),
       ),
       'Content-Type': 'application/json',
-      'x-request-id': mintRequestId(caller),
+      'x-request-id': mintRequestId(caller, () => requestId(res) ?? randomUUID()),
     };
     if (decided === 'cube.cancel') {
       const ids = running.cancel(session.idHash.toString('hex'), String(req.params.id));

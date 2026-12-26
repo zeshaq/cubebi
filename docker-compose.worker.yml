@@ -1,7 +1,7 @@
 # Optional worker overlay: `docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d worker`.
 # Uses the shared platform image with a different command (plan 4.1, C2); the platform
 # Dockerfile sets a CMD and no ENTRYPOINT, so `command` below replaces it.
-# Foundation only: it never queries Cube or signs in, so APP_DB_URL is its only
+# Foundation only: it never queries Cube or signs in, so APP_DB_URL is its only sensitive
 # environment value — no Cube or session secrets.
 services:
   worker:
@@ -13,7 +13,11 @@ services:
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     environment:
+      CUBEBI_OBSERVABILITY: ${CUBEBI_OBSERVABILITY:-false}
       APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD:?set in .env}@db:5432/bi_app
     read_only: true
     cap_drop: [ALL]

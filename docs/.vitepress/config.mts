@@ -201,6 +201,8 @@ export default defineConfig({
         items: [
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Standalone PostgreSQL', link: '/runbooks/standalone' },
+          { text: 'Monitoring', link: '/runbooks/monitoring' },
+          { text: 'Sizing', link: '/runbooks/sizing' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
           { text: 'Offline installation', link: '/runbooks/offline-bundle' },
           { text: 'DataMesh release', link: '/runbooks/datamesh-release' },

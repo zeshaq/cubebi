@@ -5,6 +5,7 @@
 // this service starts.
 import type { Server } from 'node:http';
 import { startRenderBridge } from './routes/downloads.js';
+import { startMetrics, httpMetrics } from './metrics.js';
 import { createApp } from './app.js';
 import { auditLog, viewAsEndRecorder } from './audit.js';
 import { consoleSink } from './authLog.js';
@@ -32,6 +33,10 @@ function main(): void {
   const app = createApp(config, pool);
   if (process.env.CUBEBI_RENDERER === '1') startRenderBridge(config.port, config.publicUrl);
   const server: Server = app.listen(config.port, () => console.log(`cubebi-platform listening on ${config.port}`));
+  const http = process.env.CUBEBI_OBSERVABILITY === 'true' ? httpMetrics(server) : undefined;
+  const metrics =
+    http &&
+    startMetrics('platform', () => ({ ...http(), db_connections: pool.totalCount, db_waiters: pool.waitingCount }));
   // The audit writer of the purge's records: the same writer as createApp's, on the same pool (it keeps no state).
   const audit = auditLog(pool, consoleSink);
   const stopQueryPurge = startQueryPurge(pool, config.queryLogRetentionDays ?? 30);
@@ -63,6 +68,7 @@ function main(): void {
       clearInterval(chatTimer);
       stopQueryPurge();
       stopPurge();
+      metrics?.close();
       server.close(() => {
         void pool.end().finally(() => process.exit(0));
       });

@@ -44,6 +44,7 @@ made-up files.
 
 | Key | Used by | Purpose |
 |---|---|---|
+| `CUBEBI_OBSERVABILITY` | Platform, Cube, worker and optional AI agent | Set to `true` to enable [request events and local metrics](/runbooks/monitoring). Defaults to `false`. |
 | `POSTGRES_PASSWORD` | `cubebi-db` | Password of the superuser `cubebi_admin` (setup, and the backup and restore of `keycloak`; never a session on `bi_app`, [ADR 0038](/decisions/0038-ops-read-role)) |
 | `CUBE_READER_PASSWORD` | `cubebi-db`, Cube | Password of `cube_reader`, Cube's read-only login to `warehouse` |
 | `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-platform` | Password of `bi_app`, the platform service's login to its own database |

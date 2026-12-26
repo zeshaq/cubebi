@@ -1,5 +1,6 @@
 // The worker has one advisory lock. The public tables own all retries and
 // history. pg-boss transports only a run id, in the same transaction.
+import { observeAttempt } from '../observability.js';
 import type pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { inTransaction } from '../db.js';
@@ -17,6 +18,7 @@ type Run = {
   schedule_id: number | null;
   attempt: number;
   issuer: string;
+  request_id: string;
 };
 type ScheduleRow = {
   id: number;
@@ -97,19 +99,24 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       await db.query(
         "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL WHERE answered_at<=now()-interval '1 day'",
       );
-      const pending = await db.query<{ id: number; schedule_id: number; owner_sub: string }>(`
-        SELECT d.id,s.id AS schedule_id,s.owner_sub FROM report_deliveries d
+      const pending = await db.query<{
+        id: number;
+        schedule_id: number;
+        owner_sub: string;
+        pending_request_id: string | null;
+      }>(`
+        SELECT d.id,s.id AS schedule_id,s.owner_sub,d.pending_request_id FROM report_deliveries d
         JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.issuer=d.issuer AND s.owner_sub=d.owner_sub
         WHERE d.run_now AND s.state='active' ORDER BY d.id LIMIT 50 FOR UPDATE OF d,s SKIP LOCKED`);
       for (const request of pending.rows) {
         const queued = await db.query<{ id: number }>(
           `
-          INSERT INTO job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger,status)
-          VALUES($1,$2,'delivery',$3,now(),'now','queued') ON CONFLICT DO NOTHING RETURNING id`,
-          [request.schedule_id, request.owner_sub, request.id],
+          INSERT INTO job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger,status,request_id)
+          VALUES($1,$2,'delivery',$3,now(),'now','queued',$4) ON CONFLICT DO NOTHING RETURNING id`,
+          [request.schedule_id, request.owner_sub, request.id, request.pending_request_id],
         );
         if (queued.rows[0]) await enqueue(db, boss, queued.rows[0].id);
-        await db.query('UPDATE report_deliveries SET run_now=false WHERE id=$1', [request.id]);
+        await db.query('UPDATE report_deliveries SET run_now=false,pending_request_id=NULL WHERE id=$1', [request.id]);
       }
     }
     const { rows } = await db.query<ScheduleRow>(
@@ -188,7 +195,7 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
   const row = await inTransaction(pool, async (db) => {
     const run = (
       await db.query<Run>(
-        `SELECT r.id,r.kind,r.target_id,r.person_sub,r.schedule_id,r.attempt,s.issuer
+        `SELECT r.id,r.kind,r.target_id,r.person_sub,r.schedule_id,r.attempt,s.issuer,COALESCE(r.request_id,gen_random_uuid()) AS request_id
         FROM public.job_runs r LEFT JOIN public.schedules s ON s.id=r.schedule_id
         WHERE r.id=$1 AND r.status='queued' FOR UPDATE OF r`,
         [id],
@@ -210,8 +217,8 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
       return;
     }
     await db.query(
-      "UPDATE public.job_runs SET status='running',started_at=now(),attempt=attempt+1,retry_at=NULL WHERE id=$1",
-      [id],
+      "UPDATE public.job_runs SET status='running',started_at=now(),attempt=attempt+1,retry_at=NULL,request_id=$2 WHERE id=$1",
+      [id, run.request_id],
     );
     return { ...run, attempt: run.attempt + 1 };
   });
@@ -219,7 +226,7 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
   const handler = handlers.get(row.kind);
   if (!handler) throw Error('Unknown job kind');
   try {
-    await runWithTimeout((signal) => handler.run(row, signal), 300000);
+    await observeAttempt(row.request_id, () => runWithTimeout((signal) => handler.run(row, signal), 300000));
   } catch (e) {
     await inTransaction(pool, async (db) => {
       const delay = handler.repeatable ? retryDelay(row.attempt) : null;

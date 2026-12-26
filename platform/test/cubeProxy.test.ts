@@ -4,6 +4,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { observeRequest } from '../src/observability.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
@@ -201,6 +202,7 @@ describe('the Cube token', () => {
     beforeAll(async () => {
       cube = await stubCube();
       const app = express();
+      app.use((req, res, next) => (req.headers['x-test-telemetry'] ? observeRequest(req, res, next) : next()));
       app.use(express.json());
       app.use((_req, res, next) => {
         if (session) (res.locals as { session?: unknown }).session = { idHash: Buffer.alloc(32), ...session };
@@ -244,6 +246,34 @@ describe('the Cube token', () => {
       session = { userSub: 'viewer', claims: { roles: ['viewer'] } };
       expect((await call('expr')).status).toBe(403);
       expect(cube.seen).toHaveLength(1);
+    });
+
+    it('correlates the response, platform log and Cube without logging client values', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const ids = new Set();
+        for (let i = 0; i < 2; i++) {
+          const response = await fetch(`http://127.0.0.1:${port}/cubejs-api/v1/load?query=sensitive`, {
+            headers: { 'x-test-telemetry': '1', 'X-CubeBI-Request-Id': 'client-controlled', 'x-request-id': 'caller' },
+          });
+          await response.text();
+          const id = response.headers.get('x-cubebi-request-id');
+          expect(id).toMatch(/^[0-9a-f-]{36}$/);
+          ids.add(id);
+          expect(cube.seen[i]?.['x-request-id']).toBe(id + '-caller');
+          expect(JSON.parse(String(log.mock.calls[i]?.[0]))).toEqual({
+            service: 'platform',
+            event: 'request',
+            area: 'cube',
+            requestId: id,
+            status: 200,
+            durationMs: expect.any(Number) as number,
+          });
+        }
+        expect(ids.size).toBe(2);
+      } finally {
+        log.mockRestore();
+      }
     });
 
     it('a new token per request: each one signed at its own time, never one reused', async () => {

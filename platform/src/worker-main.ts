@@ -1,5 +1,7 @@
 import { stat, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { startMetrics } from './metrics.js';
+import { workerMetrics } from './observability.js';
 import pg from 'pg';
 import { makeQueue, recover, tick, dispatch, type Handler, type Kind } from './jobs/runner.js';
 
@@ -31,9 +33,23 @@ async function run() {
     console.error('Worker lost database lock connection');
     process.exit(1);
   });
+  let active = 0;
+  let ticks = 0;
+  let lastTick = 0;
+  const metrics =
+    process.env.CUBEBI_OBSERVABILITY === 'true'
+      ? startMetrics('worker', () => ({
+          ...workerMetrics(),
+          leader: active,
+          ticks_total: ticks,
+          last_tick_timestamp_seconds: lastTick,
+          db_waiters: pool.waitingCount,
+        }))
+      : undefined;
   let stopping = false;
   const stop = () => {
     stopping = true;
+    metrics?.close();
     setTimeout(() => process.exit(1), 20000).unref();
   };
   process.once('SIGTERM', stop);
@@ -54,11 +70,14 @@ async function run() {
   }
   await boss.start();
   await recover(pool, boss, handlers);
+  active = 1;
   let running: Promise<void> | undefined;
   while (!stopping) {
     // Probe the session holding the lock, independently of the pool.
     await leader.query('SELECT 1');
     await tick(pool, boss, handlers);
+    ticks++;
+    lastTick = Date.now() / 1000;
     await writeFile(heartbeat, 'ok');
     if (!running && handlers.size) {
       running = dispatch(pool, boss, handlers).then(

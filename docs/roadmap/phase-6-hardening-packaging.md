@@ -45,15 +45,15 @@ can proceed as soon as the affected features are available.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 6.4.1 | Structured JSON logs with a request ID that follows a request through proxy, platform, Cube and worker | M | | ☐ |
-| 6.4.2 | Metrics endpoint for the platform, worker and agent; log rotation and disk-usage guidance | S | 6.4.1 | ☐ |
+| 6.4.1 | Structured JSON logs with a request ID that follows a request through proxy, platform, Cube and worker | M | | ✅ |
+| 6.4.2 | Metrics endpoint for the platform, worker and agent; log rotation and disk-usage guidance | S | 6.4.1 | ✅ |
 
 ### 6.5 Performance and sizing
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 6.5.1 | Load test: a realistic mix of dashboard views for a target number of concurrent users; record the results | M | | ✅ |
-| 6.5.2 | Tune query concurrency, connection pools and Cube Store; publish a sizing guide (users → CPU, memory, disk) | M | 6.5.1 | ☐ |
+| 6.5.2 | Tune query concurrency, connection pools and Cube Store; publish a sizing guide (users → CPU, memory, disk) | M | 6.5.1 | ✅ |
 | 6.5.3 | Front-end performance: bundle splitting, lazy-loaded chart library, large-table virtualisation. The chart library is brought forward to Phase 2 (plan 2.6 charts, package 5, D-2.6-j); pages one by one, ECharts in parts and compression in the proxy stay here | S | | ✅ |
 
 ### 6.6 Documentation and release
@@ -63,7 +63,7 @@ can proceed as soon as the affected features are available.
 | 6.6.1 | Complete the guides: user, modeler, administrator, operator; every setting in the configuration reference | L | | ☐ |
 | 6.6.2 | The docs site served from the stack itself, so it is available offline | S | | ✅ |
 | 6.6.3 | Accessibility pass on the main flows (keyboard, contrast, screen reader) | M | | ✅ |
-| 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ☐ |
+| 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ✅ |
 | 6.6.5 | Release notes, version tag `v1.0.0`, final build-log entry | S | all | ☐ |
 
 ### 6.7 Dashboard hardening
@@ -125,3 +125,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-25: Verified the route matrix (6.1.2), constrained setup containers (6.1.4) and tested long chart labels, both axis orientations and keyboard access on narrow displays (6.7.8).
 - 2026-12-26: Restricted remaining containers (6.1.4) and added guarded backup and single-database restore commands (6.2.1).
 - 2026-12-26: Completed 6.2.2 with an opt-in daily timer, verified set retention and a [two-guest offline restore](/runbooks/offline-bundle#clean-host-recovery-drill-26-december-2026). For 6.1.5, added HTTPS cookie and IPv6 loopback regression checks. Public certificate, browser partitioning and deployment acceptance remain open.
+- 2026-12-26: Added [local monitoring](/runbooks/monitoring) for 6.4.1 and 6.4.2, a measured optional [pilot profile and sizing guide](/runbooks/sizing) for 6.5.2 and [distribution checks](/guide/releases#distribution-checks) for 6.6.4. Verify sustained capacity on the target deployment.
