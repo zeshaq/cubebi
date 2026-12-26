@@ -145,7 +145,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 |---|---|---|---|
 | The optional standalone worker supports one daily schedule per saved JSON report and subscriber. | Enable the [delivery overlays](/runbooks/standalone) and verify the mailbox before scheduling. | [Schedules and worker](/guide/jobs) | 4.4.1 |
 | Only four schedule forms exist (hourly, daily, weekly, monthly). There is no cron text, working-day or holiday rule. After downtime only the latest due time within six hours runs, and five consecutive failures stop a schedule. | Choose the closest form. Expect at most one catch-up run. | [Schedules and worker](/guide/jobs). [Phase 4](/roadmap/phase-4-scheduling-alerts) | No roadmap task |
-| The shipped HTTPS mode requires an external identity provider. The scheduled report worker requires local Keycloak. | Keep production SMTP disabled. Test link delivery on a copy using [Mailpit](/runbooks/standalone#test-scheduled-mail-locally). | [Delivery settings](/reference/configuration#standalone-delivery-settings) | 6.1.5 |
+| The [local Keycloak HTTPS profile](/runbooks/standalone#rehearse-https-with-local-keycloak) is for fresh copies. Production certificates, browser behaviour and the mail relay still need acceptance. | Keep production SMTP disabled. Test link delivery on a copy using [Mailpit](/runbooks/standalone#test-scheduled-mail-locally). | [Delivery settings](/reference/configuration#standalone-delivery-settings) | 6.1.5 |
 | Scheduled reports require the local Keycloak directory. | External sign-in and governed accounts cannot use these schedules. | [Standalone PostgreSQL](/runbooks/standalone) | 4.1.4 |
 | Report alerts are manual only: there is no schedule and no notification yet, a check only shows its result, and Semantic SQL, raw rows, multiple queries and comparison ranges are unsupported. | Check by hand. Up to 20 alerts per person. | [Report alerts](/guide/report-alerts) | 4.5.4 |
 | A fixed date filter can exclude the alert period and leave checks with no rows. | Save the alert on a report without a fixed date filter. | [Report alerts](/guide/report-alerts). `docs/plans/4.4-deliveries-alerts.md` (package 2, answered, not changed) | No roadmap task |
@@ -168,7 +168,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
 | Public-host acceptance and final independent security review remain open. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.5 and 6.1.7 |
-| Release bundles are not signed and no software bill of materials is published yet. Cube's own image signatures are not verified at build time. | Verify checksums from the release, and treat signing as absent. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
+| Release bundles are not signed and no software bill of materials is published yet. Cube's own image signatures are not verified at build time. | Verify the manifest against a separately retained digest and [review the local inventory](/runbooks/offline-bundle#generate-a-local-software-bill-of-materials). These checks do not establish publisher identity. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
 
 ## Resolved
 
