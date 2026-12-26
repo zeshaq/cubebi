@@ -81,10 +81,11 @@ live install without the owner's word. Keycloak's admin console is at
 <http://127.0.0.1:18456/auth/admin/> (realm `master`, user `admin`, `KEYCLOAK_ADMIN_PASSWORD` in `.env`); the proxy
 accepts only `Host: 127.0.0.1:18456` there, and sign-in pages only on 18450.
 
-Until HTTPS (task 6.1.5), Chrome at `http://127.0.0.1:18450` is the tested, supported browser path. Safari does not
-keep the required Secure cookies on plain HTTP. If two automatic trips to sign-in produce no session, the client stops
-rather than looping and explains this; deleting site data for `127.0.0.1` also recovers from a duplicate planted
-session cookie.
+For the local HTTP installation, use Chrome at `http://127.0.0.1:18450`. Safari does not keep the required
+Secure cookies on plain HTTP. For a [standalone HTTPS installation](/runbooks/standalone#rehearse-https-with-local-keycloak),
+use the HTTPS address supplied by your administrator. After two unsuccessful automatic sign-in attempts,
+the client stops and shows the current hostname. Check that cookies are allowed for that site.
+Clearing its cookies signs you out across tabs and can resolve duplicate cookies.
 
 The client's files are public, but they show no data until `GET /api/me` succeeds. Every platform route then needs
 the session except `GET /api/health`, the two sign-in GET routes and the internal query-log POST (which has its own

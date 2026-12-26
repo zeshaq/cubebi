@@ -11384,6 +11384,12 @@ The Compose checks cover eight configurations. The [runtime check](/guide/networ
 
 An isolated VM with Docker Compose 2.40.3 rejected the disabled health check on the SMTP service during `up --wait`. Both mail forwarders now check their own listening socket on loopback. The peer check closes these local connections before the forwarder contacts a provider. The worker and directory wait for the corresponding listener.
 
+## 2026-12-27 · Standalone HTTPS browser sessions
+
+The [browser rehearsal](/runbooks/standalone#rehearse-https-with-local-keycloak) follows local sign-in through to the account menu. Chromium and Firefox needed writable copies of the test certificate database in their temporary profiles. Linux WebKit exposed HSTS on the final page but omitted the intermediate header. Curl checks each redirect. An initial scripted logout failed in two engines. All three passed using the actual **Sign out** action after a refused request without the CSRF token.
+
+Both sign-in error screens now identify the current site. The old instructions pointed HTTPS users to loopback. The revised guidance passed on HTTP and HTTPS in all three engines. Native Safari and the separate partitioned cookie case remain open.
+
 ## 2026-12-27 · Private pilot deployment
 
 [PR 149](https://github.com/zeshaq/cubebi/pull/149) separated directory mail from scheduled report mail. The isolated rehearsal passed on Compose 5.1.1 and 2.40.3 after the readiness fixes. A clean guest verified the private signatures and passed [207 startup checks and a combined offline rehearsal](/runbooks/offline-bundle#private-installation-check-27-december-2026) with the packaged images.
