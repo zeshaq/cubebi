@@ -70,7 +70,7 @@ the gap. It does not close it. The limits below are recorded in
 | Signing out in one tab while another tab finishes signing in can leave the other signed in | Sign out in every tab of the browser | [ADR 0025](/decisions/0025-sign-in-and-sessions) | No roadmap task |
 | After a reload during a Keycloak outage, a page may be unable to sign out until Keycloak recovers | Wait for the sign-in service, then sign out. The server-side session still ends on its own limits | [ADR 0025](/decisions/0025-sign-in-and-sessions) | No roadmap task |
 | There is no back-channel sign-out | Rely on the periodic session check. Changes apply within about 70 seconds | [ADR 0025](/decisions/0025-sign-in-and-sessions) | Accepted, by design |
-| Browser checks run in Chromium only. Safari does not keep the sign-in cookies over plain HTTP | Test in Chromium. Re-check other browsers with HTTPS | [ADR 0022](/decisions/0022-keycloak-behind-the-proxy) | [6.1.5](/roadmap/phase-6-hardening-packaging) |
+| The HTTPS pilot login form was checked in Chromium, Firefox and Linux WebKit. Treat Safari sign-in over plain HTTP as unsupported. Native Safari on HTTPS and cookie partitioning still need acceptance. | Use HTTPS. Complete sign-in and sign-out checks on each supported browser. | [ADR 0022](/decisions/0022-keycloak-behind-the-proxy) | [6.1.5](/roadmap/phase-6-hardening-packaging) |
 | An open page shows the old role's navigation until it is reloaded. The server already uses the new role | Reload the page after a role change | [Demo users](/guide/demo-users) | No roadmap task |
 | A role or group whose name contains `/` or a few other characters cannot be opened in the admin console | Use names without those characters | [ADR 0022](/decisions/0022-keycloak-behind-the-proxy) | No roadmap task |
 | Keycloak administrators have a separate impersonation feature. | Review Keycloak admin events for console actions separately from CubeBI's View as log. | [ADR 0032](/decisions/0032-audit-log) | Accepted, by design |
@@ -103,7 +103,7 @@ the gap. It does not close it. The limits below are recorded in
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
 | One host, one organisation, no high availability | Run it as a single-host install. Plan capacity on one machine | [ADR 0009](/decisions/0009-compose-single-host-single-org) | Backlog |
-| Stack-wide container hardening and dependency scanning are incomplete | Keep images pinned by digest and verify before upgrading | [Roadmap](/roadmap/) | [6.1.3](/roadmap/phase-6-hardening-packaging), [6.1.4](/roadmap/phase-6-hardening-packaging) |
+| CI reports critical filesystem findings. Image-level checks remain open. | Keep images pinned by digest and verify before upgrading | [Roadmap](/roadmap/) | [6.1.3](/roadmap/phase-6-hardening-packaging), [6.1.4](/roadmap/phase-6-hardening-packaging) |
 | Directory federation (LDAP, Active Directory) is described, not built or tested | Use the runbook as a guide only. Do not rely on it for production | [Directory federation](/runbooks/directory-federation) | No roadmap task |
 | The visual regression check covers the demo dashboard in Chromium. Other browsers and layouts can differ. | Inspect other layouts and browsers separately. | [Phase 4](/roadmap/phase-4-scheduling-alerts) | No roadmap task |
 | The listener check sees this host at the moment it runs, not the machine at the other end of a tunnel | Re-run it on the machine where the browser runs | [ADR 0025](/decisions/0025-sign-in-and-sessions) | No roadmap task |
@@ -168,7 +168,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
 | Public-host acceptance and final independent security review remain open. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.5 and 6.1.7 |
-| Release bundles are not signed and no software bill of materials is published yet. Cube's own image signatures are not verified at build time. | Verify the manifest against a separately retained digest and [review the local inventory](/runbooks/offline-bundle#generate-a-local-software-bill-of-materials). These checks do not establish publisher identity. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
+| The private candidate has local signatures and an unpublished inventory. Upstream verification is pending for both pinned Cube images. | [Verify the private transfer](/runbooks/offline-bundle#verify-a-signed-test-candidate). For releases, [require the vendor identity](/runbooks/offline-bundle#verify-cube-images-before-a-release-build). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
 
 ## Resolved
 

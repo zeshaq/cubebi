@@ -17,9 +17,17 @@ Local mail capture and simulated AI runs leave external delivery and paid model 
 
 ### Subsequent private pilot
 
-The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The mail server accepted one test link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
+The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The recipient confirmed inbox delivery of the single approved test message containing a synthetic report link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
 
-These observations do not establish native Safari behavior, delivery into the inbox, measured model quality or release approval. Preserve the evidence for the final release separately. For AI packaging, see [the optional bundle profile](/runbooks/offline-bundle#include-the-optional-ai-services).
+The browser checks ended at the login form. Native Safari, cookie partitioning and final network acceptance remain open. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
+
+### Private standalone candidate
+
+The [60be023 build](https://github.com/zeshaq/cubebi/commit/60be0235469600c9d4d6ea0958b5721ac2a09e49) passed the [offline installation and transfer checks](/runbooks/offline-bundle#private-installation-check-26-december-2026). The pilot remains on the earlier product revision. The two builds have identical application code.
+
+An isolated source rebuild passed 211 startup checks, 116 access checks in the API suite and 374 restore checks using disposable data. The [updated browser tests](https://github.com/zeshaq/cubebi/pull/146) passed 352 checks in Chromium at 1280 and 390 pixels in both themes. They cover permission changes, delayed queries and recovery from edit conflicts. Separate print and renderer checks covered the selected dashboard tab and exported the dashboard and one tile to PDF and PNG.
+
+A separate Codex reviewer checked the control tests and recorded results for access, masking, audit, worker permissions, provider selection and spending limits. The signed review is for private testing. Release clearance still requires evidence for the finished images, resolution of any high-severity findings and acceptance of the base services’ outbound network boundaries. Keep the candidate and its inventory private pending upstream verification and distribution approval.
 
 ## Start a new installation
 
