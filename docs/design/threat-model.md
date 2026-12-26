@@ -87,15 +87,16 @@ Under `docker-compose.ai.yml` the agent gets three networks, two of them marked 
 - `uplink` carries `cubebi-egress` only. It is the one overlay network with a route off the host.
 
 The agent is pointed at the relay with `HTTPS_PROXY: http://egress:8080`
-(`docker-compose.ai.yml:26`), and `cube` is exempted from that proxy, so the agent's Cube calls stay
+(`docker-compose.ai.yml:32`), and `cube` is exempted from that proxy, so the agent's Cube calls stay
 on `agent-local`. The agent publishes no port and holds no database credential.
 
 ### The provider
 
-The provider is the Anthropic API at `api.anthropic.com:443`. The agent negotiates and verifies TLS
-end-to-end through the relay; the relay itself holds no key and sees no provider traffic as plaintext.
+The provider is Anthropic at `api.anthropic.com:443` by default or DeepSeek at
+`api.deepseek.com:443` when selected. The agent negotiates and verifies TLS
+end-to-end through the relay. The relay itself holds no key and sees no provider traffic as plaintext.
 Only the relay is intended to have a route off the host for provider traffic, and it allows only
-`api.anthropic.com:443` (`egress/relay.mjs:7`). The provider key stays in the agent container and is
+the selected endpoint (`egress/relay.mjs:7`). The provider key stays in the agent container and is
 never sent to the platform, to Cube, or to any other service.
 
 ## Reachability

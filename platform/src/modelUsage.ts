@@ -1,4 +1,5 @@
-import { reserve } from './spend.js';
+import type { AiProvider } from './config.js';
+import { deepSeekNanoUsd, reserve } from './spend.js';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 
@@ -23,12 +24,12 @@ function record(value: unknown): value is Record<string, unknown> {
 
 // Standard API list price in nanodollars per token, 2026-12-24.
 // https://platform.claude.com/docs/en/about-claude/pricing
-function attempt(raw: unknown) {
+function attempt(raw: unknown, provider: AiProvider) {
   if (!record(raw)) return null;
   const { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens } = raw;
   if (
     typeof model !== 'string' ||
-    !/^claude-[a-z0-9-]{1,80}$/.test(model) ||
+    (provider === 'deepseek' ? model !== 'deepseek-flash' : !/^claude-[a-z0-9-]{1,80}$/.test(model)) ||
     !count(inputTokens) ||
     !count(outputTokens) ||
     !count(cacheReadTokens) ||
@@ -37,6 +38,12 @@ function attempt(raw: unknown) {
     hourWriteTokens > cacheWriteTokens
   )
     return null;
+  if (provider === 'deepseek') {
+    // No separate cache creation charge is specified. If the API introduces
+    // one, retain the reservation until its price is known.
+    const nanoUsd = cacheWriteTokens ? null : deepSeekNanoUsd(inputTokens, outputTokens, cacheReadTokens);
+    return { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens, nanoUsd };
+  }
   const opus = model === 'claude-opus-5-5' || model === 'claude-opus-5-6';
   // Cache reads are 5% of standard input for these three models.
   const base =
@@ -49,14 +56,14 @@ function attempt(raw: unknown) {
   return { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens, nanoUsd };
 }
 
-export function parseUsage(value: unknown) {
+export function parseUsage(value: unknown, provider: AiProvider = 'anthropic') {
   if (
     !record(value) ||
     !count(value.durationMs) ||
     typeof value.stopReason !== 'string' ||
     !Array.isArray(value.attempts) ||
     !value.attempts.length ||
-    value.attempts.length > 10
+    value.attempts.length > (provider === 'deepseek' ? 1 : 10)
   )
     return null;
   const attempts = [];
@@ -66,7 +73,7 @@ export function parseUsage(value: unknown) {
     write = 0;
   let cost: number | null = 0;
   for (const item of value.attempts) {
-    const row = attempt(item);
+    const row = attempt(item, provider);
     if (!row) return null;
     attempts.push(row);
     input += row.inputTokens;
@@ -96,9 +103,10 @@ export async function beginCall(
   threadId: string | null,
   route: 'check' | 'chat' | 'analysis',
   inputBytes = 0,
+  provider: AiProvider = 'anthropic',
 ) {
   const id = randomUUID();
-  await reserve(pool, id, userSub, threadId, route, inputBytes);
+  await reserve(pool, id, userSub, threadId, route, inputBytes, provider);
   const start = performance.now();
   return async (usage: ReturnType<typeof parseUsage>, success: boolean) => {
     const saved = await pool.query(

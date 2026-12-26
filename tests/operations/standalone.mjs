@@ -17,9 +17,9 @@ const pool = new pg.Pool({ connectionString: process.env.APP_DB_URL });
 const boss = makeQueue(process.env.APP_DB_URL);
 const origin = 'http://127.0.0.1:18450';
 const owner = '12345678-abcd-4321-abcd-123456789abc';
-const config = {provider:defaultProviderSettings({publicUrl:origin,keycloakPublicUrl:origin+'/auth',keycloakUrl:'http://keycloak:8080/auth'}),aiAgentSecret:'fixture'};
+const config = {aiProvider:'deepseek',provider:defaultProviderSettings({publicUrl:origin,keycloakPublicUrl:origin+'/auth',keycloakUrl:'http://keycloak:8080/auth'}),aiAgentSecret:'fixture'};
 Object.assign(process.env,{
-  CUBEBI_PUBLIC_URL:origin,KEYCLOAK_URL:'http://keycloak:8080/auth',KEYCLOAK_DIRECTORY_CLIENT_SECRET:'fixture',
+  CUBEBI_AI_PROVIDER:'deepseek',CUBEBI_PUBLIC_URL:origin,KEYCLOAK_URL:'http://keycloak:8080/auth',KEYCLOAK_DIRECTORY_CLIENT_SECRET:'fixture',
   CUBEBI_DELIVERIES:'true',CUBEBI_MAIL_ENABLED:'true',CUBEBI_SCHEDULED_AI:'true',AI_ENABLED:'true',
   CUBEBI_SMTP_HOST:'mailpit',CUBEBI_SMTP_PORT:'1025',CUBEBI_SMTP_FROM:'reports@cubebi.test',
   CUBEBI_SMTP_USER:'',CUBEBI_SMTP_PASSWORD:'',NODE_ENV:'test',AI_AGENT_SECRET:'fixture',CUBEJS_API_SECRET:'synthetic'
@@ -53,9 +53,10 @@ globalThis.fetch=async (url,init)=>{
     return Response.json({data:[{'sales.revenue':12}]});
   }
   assert.equal(url,'http://agent:8080/turn');
+  assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
   if(++turns===2)changed=true;
   return new Response([
-    {t:'usage',usage:{stopReason:'end_turn',durationMs:20,attempts:[{model:'claude-sonnet-5-6',inputTokens:40,outputTokens:6,cacheReadTokens:0,cacheWriteTokens:0,hourWriteTokens:0}]}},
+    {t:'usage',usage:{stopReason:'end_turn',durationMs:20,attempts:[{model:'deepseek-flash',inputTokens:40,outputTokens:6,cacheReadTokens:0,cacheWriteTokens:0,hourWriteTokens:0}]}},
     {t:'turn',content:[{type:'text',text:'Private result'}],results:[]}
   ].map(event=>JSON.stringify(event)).join('\n'));
 };
@@ -73,7 +74,7 @@ try{
   const path='/reports/'+id+'/delivery';
   async function request(method,body,status=200,route=path,role='developer'){
     const response=await localFetch('http://127.0.0.1:'+server.address().port+'/api'+route,{
-      method,headers:{'content-type':'application/json',role},body:JSON.stringify(body)
+      method,headers:{'content-type':'application/json','x-cubebi-ai-provider':'deepseek',role},body:JSON.stringify(body)
     });
     if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
     const result=await response.json();
@@ -100,6 +101,7 @@ try{
   assert.equal((await pool.query('SELECT pending_request_id FROM report_deliveries WHERE owner_sub=$1',[owner])).rows[0].pending_request_id,null);
   assert.equal(workerMetrics().attempts_ok_total,1);
   const result=(await request('GET')).delivery;
+  assert.equal(result.aiProvider,'deepseek');
   assert.equal(result.lastStatus,'ok');
   assert.equal(result.answer,'Private result');
   assert.equal(mail.length,1);
@@ -124,6 +126,14 @@ try{
   assert.equal(workerMetrics().attempts_in_flight,0);
   assert.equal((await request('GET')).delivery.answer,null);
   changed=false;
+  // A deployment switch cannot transfer an existing approval to the new provider.
+  handlers.set('delivery',deliveryHandler(pool,{...process.env,CUBEBI_AI_PROVIDER:'anthropic'}));
+  await request('PUT',body);
+  await due();
+  assert.equal((await request('GET')).delivery.lastStatus,'failed');
+  assert.equal(turns,2);
+  assert.equal(loads.length,2);
+  assert.equal(mail.length,1);
   enabled=false;
   await request('PUT',{...body,prompt:''});
   await due();

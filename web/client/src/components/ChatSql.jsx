@@ -4,7 +4,7 @@ import { newRequestId } from './useCubeQuery.js';
 import { asFields } from './explore/SqlWorkspace.jsx';
 
 // Recompile on demand under the browser session. Keep physical SQL out of
-// stored messages, requests to Anthropic and links.
+// stored messages, requests to the AI provider and links.
 export default function ChatSql({ sql, query }) {
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState(null);

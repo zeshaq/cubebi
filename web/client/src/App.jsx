@@ -290,7 +290,7 @@ export default function App() {
   let page;
   if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} reportId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
   else if (section === 'apply') page = can('content.write') ? <ApproveContent key={id} challenge={id} /> : <NotForRole />;
-  else if (section === 'chat') page = chat ? <Chat rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} />
+  else if (section === 'chat') page = chat ? <Chat aiProvider={chat.aiProvider} rowLimit={chat.rowLimit} retentionDays={chat.retentionDays} />
     : <div className="page">{eligible && status?.user !== user ? 'Checking chat availability…' : 'Chat is unavailable.'}</div>;
   else if (section === 'inbox') page = <Inbox />;
   else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
@@ -343,7 +343,7 @@ export default function App() {
           {context && <ViewAsBanner text={context} csrf={latest.csrfToken} unsaved={unsaved} />}
           <ViewChangedNotice shown={held} unsaved={unsaved} onLoadAgain={loadAgain} />
           <SessionServiceBanner count={retryCount} />
-          {chat && <AiBanner rowLimit={chat.rowLimit} />}
+          {chat && <AiBanner aiProvider={chat.aiProvider} rowLimit={chat.rowLimit} />}
         </>
       )}
       context={context}

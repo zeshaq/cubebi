@@ -13,7 +13,9 @@ The schedule belongs to the person who saved it. The worker checks the current a
 
 When you select both channels, the worker checks the email configuration and address first. It runs the AI analysis and saves the answer before sending the link. A failed analysis prevents the email. A mail failure can leave the answer available in the app.
 
-An AI prompt starts a fresh analysis under your access rules and [AI limits](/guide/ai-usage). Report data can reach the provider. Reopen **Schedule** for the private answer. It is available for up to 24 hours while your report version, role, groups and country still match and AI is enabled. Anyone else sharing the report has their own schedule and results.
+An AI prompt starts a fresh analysis under your access rules and [AI limits](/guide/ai-usage). Report data can reach the provider shown when you save. Reopen **Schedule** for the private answer. It is available for up to 24 hours while your report version, role, groups and country still match and AI is enabled. Anyone else sharing the report has their own schedule and results.
+
+Each AI schedule keeps its saved provider. Earlier schedules use Anthropic. If the administrator switches providers, review the new destination under **Schedule** and choose **Save schedule** again to allow future runs. Until then, the schedule cannot send data to the new provider.
 
 ## Preview a schedule
 

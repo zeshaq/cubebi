@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { parseAiRows, loadProvider, localKeycloakTls } from '../config.js';
+import { parseAiProvider, parseAiRows, loadProvider, localKeycloakTls } from '../config.js';
 import { contentIdentity, loadContent, reportObject, type ReportRow } from '../contentAccess.js';
 import { directoryFetch } from '../directoryTransport.js';
 import { knownClaims } from '../directory.js';
@@ -10,7 +10,7 @@ import { resolveOwner } from './owner.js';
 import { scheduledSummary } from './summary.js';
 import type { Handler } from './runner.js';
 
-type Target = ReportRow & { email: boolean; prompt: string; version: number };
+type Target = ReportRow & { email: boolean; prompt: string; ai_provider: string; version: number };
 
 export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler {
   const origin = env.CUBEBI_PUBLIC_URL;
@@ -25,6 +25,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
     directoryClientSecret: env.KEYCLOAK_DIRECTORY_CLIENT_SECRET ?? '',
   };
   const ai = env.CUBEBI_SCHEDULED_AI === 'true' && env.AI_ENABLED === 'true';
+  const aiProvider = ai ? parseAiProvider(env.CUBEBI_AI_PROVIDER) : undefined;
   return {
     repeatable: false,
     async run(job, signal) {
@@ -38,7 +39,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           const row = (
             await db.query<Target>(
               `
-          SELECT d.email,d.prompt,r.id,r.folder_id,r.owner_sub,r.query_kind,r.query,r.version
+          SELECT d.email,d.prompt,d.ai_provider,r.id,r.folder_id,r.owner_sub,r.query_kind,r.query,r.version
           FROM report_deliveries d JOIN reports r ON r.id=d.report_id
           JOIN schedules s ON s.target_id=d.id AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
           WHERE d.id=$1 AND d.owner_sub=$2 AND d.issuer=$3 AND s.id=$4 AND s.kind='delivery' AND s.state='active'`,
@@ -64,7 +65,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
       const { owner, target, context } = await read();
       let recipient = owner.email;
       if (target.prompt) {
-        if (!ai) throw Error('AI unavailable');
+        if (!aiProvider || aiProvider !== target.ai_provider) throw Error('AI unavailable');
         const answer = await scheduledSummary(
           pool,
           {
@@ -72,6 +73,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
             cubeUrl: 'http://cube:4000',
             cubeApiSecret: env.CUBEJS_API_SECRET ?? '',
             aiAgentSecret: env.AI_AGENT_SECRET ?? '',
+            aiProvider,
             aiMaxRows: parseAiRows(env.CUBEBI_AI_ROW_CAP),
           },
           owner,
@@ -86,6 +88,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           target.version !== current.target.version ||
           target.id !== current.target.id ||
           target.email !== current.target.email ||
+          target.ai_provider !== current.target.ai_provider ||
           target.prompt !== current.target.prompt
         )
           throw Error('Access changed');

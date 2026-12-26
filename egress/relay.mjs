@@ -4,11 +4,13 @@ import http from 'node:http';
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
 
-const host = 'api.anthropic.com';
+const hosts = { anthropic: 'api.anthropic.com', deepseek: 'api.deepseek.com' };
 const port = 443;
 const reject = socket => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
 
-export function createRelay({ connect = net.createConnection, maxConnections = 32, idleTimeout = 300_000 } = {}) {
+export function createRelay({ provider = 'anthropic', connect = net.createConnection, maxConnections = 32, idleTimeout = 300_000 } = {}) {
+  if (!Object.hasOwn(hosts, provider)) throw new Error('Invalid CUBEBI_AI_PROVIDER');
+  const host = hosts[provider];
   const clients = new Set();
   const server = http.createServer({ maxHeaderSize: 4096 }, (_, res) => {
     res.writeHead(403, { Connection: 'close' }).end();
@@ -57,7 +59,7 @@ export function createRelay({ connect = net.createConnection, maxConnections = 3
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const relay = createRelay();
+  const relay = createRelay({ provider: process.env.CUBEBI_AI_PROVIDER });
   process.once('SIGINT', () => relay.close());
   process.once('SIGTERM', () => relay.close());
   relay.server.listen(8080, '0.0.0.0');

@@ -23,3 +23,22 @@ it('never stores untrusted stop text or invalid usage', () => {
   expect(parseUsage({ ...usage, attempts: [{ ...row, hourWriteTokens: 11 }] })).toBeNull();
   expect(parseUsage({ ...usage, attempts: [] })).toBeNull();
 });
+
+it('prices DeepSeek Flash cache misses, hits and output separately at peak rates', () => {
+  const flash = { ...row, model: 'deepseek-flash', cacheWriteTokens: 0, hourWriteTokens: 0 };
+  const record = { ...usage, attempts: [flash] };
+  expect(parseUsage(record, 'deepseek')).toMatchObject({
+    model: 'deepseek-flash',
+    cost: '0.000015060',
+    input: 10,
+    output: 10,
+    read: 10,
+    write: 0,
+  });
+  expect(parseUsage({ ...usage, attempts: [{ ...flash, cacheWriteTokens: 1 }] }, 'deepseek')?.cost).toBeNull();
+  expect(parseUsage({ ...usage, attempts: [{ ...flash, model: 'deepseek-v4-pro' }] }, 'deepseek')).toBeNull();
+  expect(parseUsage({ ...usage, attempts: [flash, flash] }, 'deepseek')).toBeNull();
+  expect(parseUsage({ ...usage, attempts: [{ ...flash, inputTokens: -1 }] }, 'deepseek')).toBeNull();
+  expect(parseUsage(record, 'anthropic')).toBeNull();
+  expect(parseUsage(usage, 'deepseek')).toBeNull();
+});

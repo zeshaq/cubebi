@@ -150,6 +150,7 @@ describe('readMigrations', () => {
       '0029_query_history.sql',
       '0030_standalone.sql',
       '0031_request_ids.sql',
+      '0032_delivery_provider.sql',
     ]);
   });
 

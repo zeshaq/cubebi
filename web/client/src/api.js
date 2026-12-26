@@ -242,6 +242,7 @@ export const cubeApi = cube('via-proxy', {
 async function req(method, url, body, options = {}) {
   const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
   if (UNSAFE.has(method)) headers['X-CSRF-Token'] = options.csrf ?? csrfToken;
+  if (options.aiProvider) headers['X-CubeBI-AI-Provider'] = options.aiProvider;
   const res = await fetchWithAuth(url, {
     method,
     headers,

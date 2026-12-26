@@ -55,7 +55,7 @@ export class TestApp {
     return this.store.get(sessionIdHash(s.value))!.row;
   }
 
-  async start(directoryFetch?: typeof fetch, aiSecret?: string): Promise<void> {
+  async start(directoryFetch?: typeof fetch, aiSecret?: string, aiProvider?: string): Promise<void> {
     const query = (text: string, values?: unknown[]): Promise<unknown> => {
       this.seen.push({ text, values });
       if ([SNAPSHOT, 'BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
@@ -69,6 +69,7 @@ export class TestApp {
     const config = loadConfig({
       AI_ENABLED: aiSecret ? 'true' : 'false',
       AI_AGENT_SECRET: aiSecret,
+      CUBEBI_AI_PROVIDER: aiProvider,
       CUBEJS_API_SECRET: 'made-up-cube-secret-for-content-tests',
       APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
       CUBEBI_PUBLIC_URL: PUBLIC,
@@ -159,6 +160,7 @@ export class TestApp {
     method: string,
     path: string,
     body?: unknown,
+    aiProvider?: string,
   ): Promise<{ status: number; body: unknown; headers: http.IncomingHttpHeaders }> {
     const text = body === undefined ? '' : JSON.stringify(body);
     return new Promise((resolve, reject) => {
@@ -172,6 +174,7 @@ export class TestApp {
             host: '127.0.0.1:18550',
             cookie: `cubebi_session=${s.value}`,
             'x-csrf-token': s.csrf,
+            ...(aiProvider ? { 'x-cubebi-ai-provider': aiProvider } : {}),
             origin: PUBLIC,
             'content-type': 'application/json',
             'content-length': String(Buffer.byteLength(text)),

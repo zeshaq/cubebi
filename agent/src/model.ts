@@ -1,18 +1,21 @@
 import { dataPolicy } from './untrusted.js';
-import type Anthropic from '@anthropic-ai/sdk';
+import type { ModelClient, Provider } from './provider.js';
 import type { BetaMessage, BetaMessageParam, BetaStopReason, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages';
 
 export type Route = 'chat' | 'analysis' | 'check';
-export const model = 'claude-opus-5-5';
 
-export function settings(route: Route) {
+export function settings(route: Route, provider: Provider = 'anthropic') {
+  const max_tokens = route === 'check' ? 4096 : 16000;
+  if (provider === 'deepseek') {
+    return { model: 'deepseek-flash', max_tokens, thinking: { type: 'disabled' as const } };
+  }
   return {
-    model,
+    model: 'claude-opus-5-5',
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default' as const,
     thinking: { type: 'adaptive' as const },
     output_config: { effort: route === 'analysis' ? 'high' as const : 'medium' as const },
-    max_tokens: route === 'check' ? 4096 : 16000,
+    max_tokens,
   };
 }
 
@@ -43,14 +46,14 @@ export type Usage = {
 };
 
 // With server-side fallback the top-level counters cover only the answering attempt.
-export function usageOf(message: BetaMessage, durationMs: number): Usage {
+export function usageOf(message: BetaMessage, durationMs: number, requestedModel: string): Usage {
   const { usage } = message;
   const attempts = usage.iterations?.length ? usage.iterations : [usage];
   return {
     durationMs,
     stopReason: message.stop_reason ?? 'unknown',
     attempts: attempts.map(item => ({
-      model: ('model' in item && item.model) || model,
+      model: ('model' in item && item.model) || requestedModel,
       inputTokens: item.input_tokens,
       outputTokens: item.output_tokens,
       cacheReadTokens: item.cache_read_input_tokens ?? 0,
@@ -63,23 +66,29 @@ export function usageOf(message: BetaMessage, durationMs: number): Usage {
 type Prompt = { system: string; guidance?: string; messages: BetaMessageParam[]; tools: BetaTool[] };
 type Delta = { type: 'text'; text: string } | { type: 'reset' };
 
-export async function requestModel(client: Anthropic, route: Route, prompt: Prompt, signal: AbortSignal,
+export async function requestModel(client: ModelClient, route: Route, prompt: Prompt, signal: AbortSignal,
   record: (usage: Usage) => void, emit?: (event: Delta) => void) {
   signal.throwIfAborted();
   const start = performance.now();
-  // The provider includes tools preceding this breakpoint. Catalogue text,
+  // Anthropic includes tools preceding this breakpoint. Catalogue text,
   // scope-dependent rules, selected workflows and history stay after it.
   const prefix = dataPolicy + ' ' + prompt.system;
+  const cache = client.provider === 'anthropic' ? { cache_control: { type:'ephemeral' as const } } : {};
   const system = route === 'chat' ? [
-    { type:'text' as const, text:prefix, cache_control:{type:'ephemeral' as const} },
+    { type:'text' as const, text:prefix, ...cache },
     ...(prompt.guidance ? [{type:'text' as const, text:prompt.guidance}] : []),
   ] : prefix;
-  const params = { tools:prompt.tools, messages:prompt.messages, system, ...settings(route) };
+  // DeepSeek supports client tools with these three fields. All tool inputs
+  // still pass through the same local role checks and argument validation.
+  const tools = client.provider === 'deepseek'
+    ? prompt.tools.map(({ name, description, input_schema }) => ({ name, description, input_schema }))
+    : prompt.tools;
+  const params = { tools, messages:prompt.messages, system, ...settings(route, client.provider) };
   let result: BetaMessage;
   if (route === 'check') {
-    result = await client.beta.messages.create({ ...params, tool_choice: { type: 'none' } }, { signal });
+    result = await client.messages.create({ ...params, tool_choice: { type: 'none' } }, { signal });
   } else {
-    const stream = client.beta.messages.stream(params, { signal });
+    const stream = client.messages.stream(params, { signal });
     try {
       for await (const event of stream) {
         if (event.type === 'content_block_start' && event.content_block.type === 'fallback') emit?.({ type: 'reset' });
@@ -94,7 +103,7 @@ export async function requestModel(client: Anthropic, route: Route, prompt: Prom
       throw error;
     }
   }
-  record(usageOf(result, Math.round(performance.now() - start)));
+  record(usageOf(result, Math.round(performance.now() - start), params.model));
   const outcome = stopDisposition(result.stop_reason);
   if (outcome !== 'complete' && !(outcome === 'tools' && route !== 'check')) {
     emit?.({ type: 'reset' });

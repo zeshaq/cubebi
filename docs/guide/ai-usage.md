@@ -33,8 +33,9 @@ Set these optional platform settings in the AI overlay and recreate the platform
 Use a nonnegative decimal with up to nine whole digits and six fractional digits. Empty settings use defaults.
 Zero blocks all calls. Invalid settings also block calls and produce a configuration warning.
 
-Before each model request, including the connection check, CubeBI reserves enough for two attempts at Opus
-list prices. It estimates one input token per payload byte plus 80 KiB for context and framing. The output
+CubeBI reserves part of the budget before each model request, including the connection check. For Anthropic,
+it allows two attempts at Opus list prices. For DeepSeek, it allows one attempt at [peak rates](/guide/agent-safety#model-calls).
+It estimates one input token per payload byte plus 80 KiB for context and framing. The output
 allowance per attempt is 4,096 tokens for the check and 16,000 for chat. A single question can involve several
 requests. A large prompt can exceed the limit even at the start of the day.
 

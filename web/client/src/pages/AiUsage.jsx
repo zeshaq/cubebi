@@ -9,7 +9,7 @@ import Skeleton from '../ui/Skeleton.jsx';
 
 const strings = {
   title: 'AI usage',
-  intro: 'Last 30 days in UTC. Cost uses estimated list prices. Unknown calls retain their reservation. The final columns count requests blocked by each limit.',
+  intro: 'Last 30 days in UTC. Cost uses estimated list prices, including peak rates for DeepSeek Flash. Unknown calls retain their reservation. The final columns count requests blocked by each limit.',
   failed: 'AI usage could not be loaded',
   empty: 'No AI usage recorded.',
   limitsHeading: 'Limits and retention',

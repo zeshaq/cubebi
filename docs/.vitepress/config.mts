@@ -75,6 +75,7 @@ const adrs = [
   ['0074-query-metrics', '0074 Query metrics'],
   ['0075-dashboard-history', '0075 Dashboard history'],
   ['0076-provider-client-authentication', '0076 Provider client authentication'],
+  ['0077-ai-provider', '0077 One AI provider per installation'],
 ]
 
 export default defineConfig({

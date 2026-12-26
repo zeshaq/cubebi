@@ -1,12 +1,13 @@
 import { queryRowLimit } from './rowLimit.js';
 import { validTurn, validMenu, type Handler, type MenuIdentity } from './turn.js';
 import type { Usage } from './model.js';
+import type { Provider } from './provider.js';
 import { createServer as httpServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 
 type Menu = (identity:MenuIdentity & {skillsOnly:boolean}, signal:AbortSignal) => Promise<unknown>;
 
-export function createServer(secret: string, check: (token: string, signal: AbortSignal, record: (usage: Usage) => void) => Promise<string>, turn?: Handler, menu?: Menu) {
+export function createServer(secret: string, check: (token: string, signal: AbortSignal, record: (usage: Usage) => void) => Promise<string>, turn?: Handler, menu?: Menu, provider: Provider = 'anthropic') {
   const expected = Buffer.from('Bearer ' + secret);
   let active = false;
   let turns = 0;
@@ -19,6 +20,8 @@ export function createServer(secret: string, check: (token: string, signal: Abor
     const auth = Buffer.from(req.headers.authorization ?? '');
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return fail(401);
     if (req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') return fail(415);
+    // Only inference routes send data off the host. Older platforms used Anthropic.
+    if (!discover && (req.headers['x-cubebi-ai-provider'] ?? 'anthropic') !== provider) return fail(503);
     const controller = new AbortController();
     res.once('close', () => { if (!res.writableEnded) controller.abort(); });
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(chat ? 90000 : 50000)]);

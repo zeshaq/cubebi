@@ -1,7 +1,7 @@
 import { requestModel, settings, stopDisposition, type Usage } from '../src/model.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clientFor } from '../src/check.js';
+import { clientFor } from '../src/provider.js';
 
 const sse = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -20,7 +20,7 @@ test('messages.stream assembles text, end_turn and final usage from synthetic SS
     sse('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 9 } }),
     sse('message_stop', { type: 'message_stop' }),
   ].join('');
-  const client = clientFor('fixture-key', async (url, init) => {
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (url, init) => {
     calls++;
     assert.equal(String(url), 'https://api.anthropic.com/v1/messages');
     assert.equal(init?.redirect, 'error');
@@ -47,7 +47,7 @@ test('central model policy covers route effort, fallback and terminal states', (
   for (const route of ['chat','analysis','check'] as const) {
     const config = settings(route);
     assert.equal(config.thinking.type, 'adaptive');
-    assert.equal(config.output_config.effort, route === 'analysis' ? 'high' : 'medium');
+    assert.equal(config.output_config?.effort, route === 'analysis' ? 'high' : 'medium');
     assert.equal(config.fallbacks, 'default');
   }
   assert.equal(stopDisposition('end_turn'), 'complete');
@@ -60,7 +60,7 @@ test('central model policy covers route effort, fallback and terminal states', (
 
 test('a fallback discards abandoned text and counts both attempts once', async () => {
   const usage = {input_tokens: 25, output_tokens: 8, cache_creation_input_tokens: 7, cache_read_input_tokens: 3};
-  const client = clientFor('synthetic', async (_url, init) => {
+  const client = clientFor({ ANTHROPIC_API_KEY: 'fixture' }, async (_url, init) => {
     assert.match(new Headers(init?.headers).get('anthropic-beta') ?? '', /server-side-fallback-2026-07-01/);
     return Response.json({stop_reason:'end_turn',content:[
       {type:'text',text:'discard'}, {type:'fallback'}, {type:'text',text:'final'},

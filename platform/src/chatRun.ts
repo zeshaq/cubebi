@@ -6,7 +6,7 @@ import { ChatFrames } from './chatFrames.js';
 import type { parseChatDashboard } from './chatDashboard.js';
 import type { ChatQueue } from './chatQueue.js';
 import { appendMessage } from './chatStore.js';
-import type { Config } from './config.js';
+import type { AiProvider, Config } from './config.js';
 import { cubeTokenFor } from './cubeProxy.js';
 import { inTransaction } from './db.js';
 import { HttpError } from './errors.js';
@@ -32,10 +32,11 @@ async function invoke(
   send: Send,
   frames: ChatFrames,
   rowLimit: number,
+  provider: AiProvider,
 ) {
   if (Buffer.byteLength(body) > 1048576) throw new Error('Context too large');
   signal.throwIfAborted();
-  const finish = await beginCall(pool, owner, id, 'chat', Buffer.byteLength(body));
+  const finish = await beginCall(pool, owner, id, 'chat', Buffer.byteLength(body), provider);
   let usage: ReturnType<typeof parseUsage> = null,
     success = false;
   try {
@@ -46,6 +47,7 @@ async function invoke(
         authorization: 'Bearer ' + secret,
         'content-type': 'application/json',
         'x-cubebi-ai-row-cap': String(rowLimit),
+        'x-cubebi-ai-provider': provider,
       },
       body,
       signal,
@@ -57,7 +59,7 @@ async function invoke(
     }
     for await (const event of agentStream(response.body, signal)) {
       if (!object(event)) break;
-      if (event.t === 'usage') usage = parseUsage(event.usage);
+      if (event.t === 'usage') usage = parseUsage(event.usage, provider);
       else if (event.t === 'delta' && typeof event.text === 'string') send({ t: 'delta', text: event.text });
       else if (event.t === 'discard') send({ t: 'discard' });
       else if (event.t === 'tool' && typeof event.id === 'string' && typeof event.name === 'string')
@@ -164,6 +166,7 @@ export async function runChat(
           send,
           frames,
           config.aiMaxRows ?? 100,
+          config.aiProvider ?? 'anthropic',
         );
         const answer = content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
         const tools = content.filter((b) => b.type === 'tool_use');

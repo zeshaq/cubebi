@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { AiProvider } from './config.js';
 import { inTransaction } from './db.js';
 import { HttpError } from './errors.js';
 
@@ -31,12 +32,20 @@ export function spendLimits(pool: pg.Pool) {
   return limitsByPool.get(pool) ?? defaults;
 }
 
-// Allow a second attempt for fallback. Estimate one input token per byte at
-// Opus prices, including room for the system prompt, tools and framing.
-export function reservation(route: string, inputBytes: number) {
+// DeepSeek Flash peak list prices, in nanodollars per token. Off-peak
+// discounts are excluded from both estimates and reservations.
+// https://api-docs.deepseek.com/quick_start/pricing
+export function deepSeekNanoUsd(input: number, output: number, read = 0) {
+  return input * 300 + output * 1200 + read * 6;
+}
+
+// Allow one input token per byte plus room for instructions, tools and framing.
+// Anthropic has a second attempt for fallback. DeepSeek uses a single model.
+export function reservation(route: string, inputBytes: number, provider: AiProvider = 'anthropic') {
   if (!Number.isSafeInteger(inputBytes) || inputBytes < 0) throw new Error('Invalid prompt size');
   const input = inputBytes + 80 * 1024;
   const output = route === 'check' ? 4096 : 16000;
+  if (provider === 'deepseek') return (deepSeekNanoUsd(input, output) / 1e9).toFixed(9);
   return ((2 * (input * 4 + output * 20)) / 1e6).toFixed(9);
 }
 
@@ -47,9 +56,10 @@ export async function reserve(
   thread: string | null,
   route: string,
   inputBytes: number,
+  provider: AiProvider,
 ) {
   const { userDailyUsd, globalMonthlyUsd, invalid } = spendLimits(pool);
-  const amount = reservation(route, inputBytes);
+  const amount = reservation(route, inputBytes, provider);
   const blocked = await inTransaction(pool, async (db) => {
     // Separate statements ensure a fresh READ COMMITTED snapshot after the wait.
     await db.query('SELECT pg_advisory_xact_lock(3701, 119)');

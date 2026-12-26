@@ -12,9 +12,11 @@ import { nextRun, parseSchedule } from '../schedule.js';
 import { sessionOf } from '../session.js';
 import { parseDbId } from '../validate.js';
 import { identityFor } from '../viewAs.js';
+import { requireAiProvider } from './ai.js';
 import { REPORT_SQL } from './reports.js';
 
 export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, onRefused: RefusalHook) {
+  const aiProvider = config.aiProvider ?? 'anthropic';
   const route = (method: 'GET' | 'PUT' | 'DELETE' | 'POST') =>
     contentRoute(method, method === 'POST' ? PATHS.deliveryNow : PATHS.delivery, onRefused, async (req, res, who) => {
       res.set('Cache-Control', 'no-store');
@@ -40,7 +42,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         if (method === 'GET') {
           const row = (
             await db.query<Record<string, unknown>>(
-              `SELECT s.form,d.email,d.prompt,s.state,s.next_run_at AS "nextRunAt",
+              `SELECT s.form,d.email,d.prompt,CASE WHEN d.prompt<>'' THEN d.ai_provider END AS "aiProvider",s.state,s.next_run_at AS "nextRunAt",
       CASE WHEN d.run_now THEN 'queued' ELSE (SELECT status FROM job_runs WHERE schedule_id=s.id ORDER BY id DESC LIMIT 1) END AS "lastStatus",
       CASE WHEN $6 AND d.answer_context=$4::jsonb AND d.answer_version=$5 AND d.answered_at>now()-interval '1 day' THEN d.answer END AS answer
       FROM report_deliveries d JOIN schedules s ON s.target_id=d.id AND s.kind='delivery' AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
@@ -48,17 +50,27 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               [...args, context, report.version, aiEnabled],
             )
           ).rows[0];
-          return { emailEnabled, aiEnabled, delivery: row ?? null };
+          return {
+            emailEnabled,
+            aiEnabled,
+            ...(aiEnabled ? { aiProvider, rowLimit: config.aiMaxRows ?? 100 } : {}),
+            delivery: row ?? null,
+          };
         }
         const old = (
-          await db.query<{ id: number; email: boolean; prompt: string }>(
-            `SELECT id,email,prompt FROM report_deliveries WHERE report_id=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
+          await db.query<{ id: number; email: boolean; prompt: string; ai_provider: string }>(
+            `SELECT id,email,prompt,ai_provider FROM report_deliveries WHERE report_id=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
             args,
           )
         ).rows[0];
         if (method === 'POST') {
           if (!old || (!old.email && !old.prompt) || (old.email && !emailEnabled) || (old.prompt && !aiEnabled))
             throw new HttpError(409, 'Schedule unavailable');
+          if (old.prompt) {
+            requireAiProvider(req, aiProvider);
+            if (old.ai_provider !== aiProvider)
+              throw new HttpError(409, 'Review the new AI provider and save the schedule again.');
+          }
           const queued = await db.query(
             `UPDATE report_deliveries d SET run_now=true,pending_request_id=$2 FROM schedules s WHERE d.id=$1 AND s.kind='delivery' AND s.target_id=d.id AND s.state='active' AND NOT d.run_now
       AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
@@ -86,6 +98,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             if (!body.email && !prompt) throw new HttpError(400, 'Choose email or AI');
             if ((body.email && !emailEnabled) || (prompt && !aiEnabled))
               throw new HttpError(409, 'Channel unavailable');
+            if (prompt) requireAiProvider(req, aiProvider);
             const form = parseSchedule(body.form, { forms: ['day'] });
             await db.query('SELECT pg_advisory_xact_lock(73114,hashtext($1))', [owner]);
             if (
@@ -94,8 +107,8 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               throw new HttpError(409, 'Limit of 20 schedules');
             const saved = (
               await db.query<{ id: number }>(
-                'INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt) VALUES($1,$2,$3,$4,$5) RETURNING id',
-                [...args, body.email, prompt],
+                'INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt,ai_provider) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+                [...args, body.email, prompt, aiProvider],
               )
             ).rows[0]!;
             await db.query(

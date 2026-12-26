@@ -49,7 +49,7 @@ it('stays disabled without configuration and never contacts the service', async 
 it('checks only as the signed-in admin after the attempt has been audited', async () => {
   const admin = await app.session('admin', null, { groups: ['sales'] });
   const config = await app.raw(admin, 'GET', status);
-  expect(config.body).toEqual({ enabled: true });
+  expect(config.body).toEqual({ enabled: true, aiProvider: 'anthropic' });
   expect(config.headers['cache-control']).toBe('no-store');
   expect(send).not.toHaveBeenCalled();
   let before: unknown;
@@ -158,4 +158,59 @@ it('reports budget exhaustion before sending a request', async () => {
   expect(reply.status).toBe(429);
   expect(JSON.stringify(reply.body)).toContain('00:00 UTC');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('requires the disclosed DeepSeek provider, checks the budget and records Flash usage', async () => {
+  const deep = new TestApp();
+  await deep.start(undefined, secret, 'deepseek');
+  try {
+    const admin = await deep.session('admin');
+    expect((await deep.send(admin, 'GET', status)).body).toEqual({ enabled: true, aiProvider: 'deepseek' });
+    expect((await deep.send(admin, 'GET', '/api/chat/status')).body).toMatchObject({
+      enabled: true,
+      aiProvider: 'deepseek',
+    });
+    for (const provider of [undefined, 'anthropic', 'arbitrary']) {
+      expect((await deep.raw(admin, 'POST', check, {}, provider)).status).toBe(409);
+      expect(
+        (
+          await deep.raw(
+            admin,
+            'POST',
+            '/api/threads/00000000-0000-4000-8000-000000000001/run',
+            { text: 'question' },
+            provider,
+          )
+        ).status,
+      ).toBe(409);
+    }
+    expect(deep.records()).toEqual([]);
+    expect(deep.texts()).toEqual([]);
+    deep.answer = (text) => (text.includes('AS stamp') ? { rows: [{ reason: 'month' }] } : { rowCount: 1 });
+    expect((await deep.raw(admin, 'POST', check, {}, 'deepseek')).status).toBe(429);
+    expect(deep.texts().some((sql) => sql.startsWith('INSERT INTO model_limits'))).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+
+    deep.reset();
+    deep.answer = app.answer;
+    const flash = { ...usage, attempts: [{ ...usage.attempts[0], model: 'deepseek-flash', cacheReadTokens: 10 }] };
+    send.mockResolvedValueOnce(Response.json({ answer: 'What changed?', usage: flash }));
+    const result = await deep.raw(admin, 'POST', check, {}, 'deepseek');
+    expect(result.body).toEqual({ answer: 'What changed?' });
+    expect(send.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-cubebi-ai-provider': 'deepseek' });
+    expect(deep.seen.find((q) => q.text.startsWith('INSERT INTO model_calls'))?.values?.[4]).toBe('0.029491200');
+    expect(deep.seen.find((q) => q.text.startsWith('UPDATE model_calls'))?.values?.slice(1, 10)).toEqual([
+      'completed',
+      18,
+      'deepseek-flash',
+      'end_turn',
+      30,
+      5,
+      10,
+      0,
+      '0.000015060',
+    ]);
+  } finally {
+    await deep.stop();
+  }
 });

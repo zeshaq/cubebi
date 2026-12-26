@@ -44,13 +44,15 @@ Take a backup first, with [Backup and restore](/runbooks/backup-restore), before
 | `CUBEBI_OIDC_ROLES_CLAIM` | `cubebi-platform` | Optional, commented out. Rotate only when another identity provider is in use. Takes effect at the next sign-in and session check after a platform restart. |
 | `CUBEBI_OIDC_ROLE_NAMES` | `cubebi-platform` | Optional, commented out. Rotate only when another identity provider is in use. Takes effect at the next sign-in and session check after a platform restart. |
 | `CUBEBI_COOKIE_PREFIX` | `cubebi-platform` | Optional, commented out. Names the session cookies. Changing it means cookies under the old prefix are no longer recognised as sessions, so people sign in again. Restart the platform. |
-| `AI_ENABLED` | Platform and agent, AI overlay only | Optional, commented out. Rotate only when the AI feature is in use. Takes effect at the next restart. |
-| `CUBEBI_AI_ROW_CAP` | Platform and agent, AI overlay only | Optional, commented out. A setting, not a secret. Rotate only when the AI feature is in use. Takes effect at the next restart. |
-| `CUBEBI_AI_CHAT_RETENTION_DAYS` | `cubebi-platform`, AI overlay only | Optional, commented out. A retention setting, not a secret. Rotate only when the AI feature is in use. Takes effect at the next restart. |
-| `CUBEBI_AI_LIMIT_USER_DAY_USD` | Platform and agent, AI overlay only | Optional, commented out. A spend limit, not a secret. Rotate only when the AI feature is in use. Takes effect at the next restart. |
-| `CUBEBI_AI_LIMIT_MONTH_USD` | Platform and agent, AI overlay only | Optional, commented out. A spend limit, not a secret. Rotate only when the AI feature is in use. Takes effect at the next restart. |
-| `AI_AGENT_SECRET` | Platform and agent | Optional, commented out. Rotate only when the AI feature is in use. Change it for both services together, then restart both. |
-| `ANTHROPIC_API_KEY` | Agent only | Optional, commented out. Rotate only when the AI feature is in use. The provider key stays in `.env` and is not written into the image. Restart the agent to pick it up. |
+| `AI_ENABLED` | Platform, agent and optional scheduled AI worker | Recreate these services together to enable or disable AI. |
+| `CUBEBI_AI_ROW_CAP` | Platform, agent and optional scheduled AI worker | Keep the [row limit](/guide/ai-and-your-data#row-limits) consistent across services. |
+| `CUBEBI_AI_CHAT_RETENTION_DAYS` | Platform | Recreate the platform to apply the retention period. |
+| `CUBEBI_AI_LIMIT_USER_DAY_USD` | Platform and optional scheduled AI worker | Recreate both to apply the per-user limit. |
+| `CUBEBI_AI_LIMIT_MONTH_USD` | Platform and optional scheduled AI worker | Recreate both to apply the monthly limit. |
+| `CUBEBI_AI_PROVIDER` | Platform, agent, egress and optional scheduled AI worker | [Provider selection](/guide/ai-check#development-setup). Recreate the participating services together when changing providers. |
+| `AI_AGENT_SECRET` | Platform, agent and optional scheduled AI worker | Change the shared secret for these services together, then recreate them. |
+| `ANTHROPIC_API_KEY` | Agent only | Rotate when using Anthropic. Update the private `.env` and recreate the agent. |
+| `DEEPSEEK_API_KEY` | Agent only | Rotate when using DeepSeek. Update the private `.env` and recreate the agent. |
 
 ## Database passwords
 
@@ -86,4 +88,4 @@ The four database passwords are `POSTGRES_PASSWORD`, `CUBE_READER_PASSWORD`, `AP
 
 The commented `CUBEBI_OIDC_*` keys and `CUBEBI_COOKIE_PREFIX` are used only when sign-in goes through another identity provider. With none set, the platform signs people in through CubeBI's own Keycloak. Rotate them only when that feature is in use. The five provider addresses go together or not at all, and `CUBEBI_OIDC_CLIENT_SECRET` must match the provider. `scripts/init-env.sh` generates none of these keys.
 
-The commented AI keys are used only when the AI feature is in use: `AI_ENABLED`, `CUBEBI_AI_ROW_CAP`, `CUBEBI_AI_CHAT_RETENTION_DAYS`, `CUBEBI_AI_LIMIT_USER_DAY_USD`, `CUBEBI_AI_LIMIT_MONTH_USD`, `AI_AGENT_SECRET` and `ANTHROPIC_API_KEY`. Rotate them only when that feature is in use. `AI_AGENT_SECRET` must change for the platform and the agent together. `ANTHROPIC_API_KEY` is the provider key: it stays in `.env` and is not written into the image, so rotating it means changing `.env` and restarting the agent, never rebuilding an image with the key inside it.
+For AI, keep only the selected provider’s key in `.env`. Obtain a replacement from that provider, update the file and recreate the agent with the same Compose overlays. Never put the key in an image. Once you have verified the replacement, revoke the old key at the provider.

@@ -75,3 +75,33 @@ test('idle connections close and release their slots', async t => {
     await once(client, 'close');
   }
 });
+
+test('relay startup refuses unknown providers', () => {
+  for (const provider of ['', 'DeepSeek', 'toString', '__proto__', 'api.deepseek.com']) {
+    assert.throws(() => createRelay({ provider }), /Invalid CUBEBI_AI_PROVIDER/);
+  }
+});
+
+for (const [provider, host, other] of [
+  ['deepseek', 'api.deepseek.com', 'api.anthropic.com'],
+  ['anthropic', 'api.anthropic.com', 'api.deepseek.com'],
+]) {
+  test(provider + ' relay only dials the selected provider over 443', async t => {
+    const { request, targets } = await setup(t, { provider });
+    for (const input of [
+      tunnel(other + ':443', other), tunnel(host + ':443', other),
+      tunnel(other + ':443', host), tunnel(host + ':80', host),
+    ]) {
+      const client = await request(input);
+      let response = '';
+      for await (const chunk of client) response += chunk;
+      assert.match(response, /^HTTP\/1.1 403 /);
+    }
+    assert.deepEqual(targets, []);
+    const client = await request(tunnel(host + ':443', host + ':443'));
+    const [reply] = await once(client, 'data');
+    assert.match(reply.toString(), /^HTTP\/1.1 200 /);
+    assert.deepEqual(targets, [{ host, port: 443 }]);
+    client.destroy();
+  });
+}

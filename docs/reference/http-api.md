@@ -229,7 +229,7 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 
 The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/reports/:id/delivery`. All methods require the caller's own session and view access to the report. The server derives the person and issuer from the session. The caller cannot set a recipient. The write methods require the usual CSRF protection.
 
-- `GET` returns `emailEnabled`, `aiEnabled` and `delivery`. The latter is null if there is no personal schedule. Otherwise it contains `form`, `email`, `prompt`, `state`, `nextRunAt`, `lastStatus` and `answer`. The answer is null unless a recent result still matches the report version and access context.
+- `GET` returns `emailEnabled`, `aiEnabled` and `delivery`. When scheduled AI is enabled, `aiProvider` and `rowLimit` describe the current settings. The `delivery` field is null if there is no personal schedule. Otherwise it contains `form`, `email`, `prompt`, `state`, `nextRunAt`, `lastStatus` and `answer`. For an AI schedule, `delivery.aiProvider` identifies the provider approved when saving. The answer is null unless a recent result still matches the report version and access context.
 - `PUT` creates or replaces a daily schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
 - `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. Poll the delivery resource for the outcome. A busy, paused, recently run or unavailable schedule returns 409.
 - `DELETE` removes the personal schedule and its answer. A missing schedule returns 404.
@@ -241,6 +241,8 @@ The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/repo
   "prompt": ""
 }
 ```
+
+For a `PUT` with an AI prompt or a `POST` to run an AI schedule, include the [provider header](#ai-provider-header). If the saved provider differs from the current one, review and save the schedule again before running it.
 
 Successful mutations return `{"ok":true}`. An invalid delivery form returns 400. An unavailable channel or the limit of 20 schedules per person returns 409.
 
@@ -543,16 +545,20 @@ The server rejects a new person grant without a recorded sign-in, a group with a
 
 An exact people lookup uses the newest recorded sign-in for that username. It can return `[]` if no match exists or that subject subsequently signed in under another name. The service cannot search the identity provider’s directory. Group grants use group names and cannot establish that a group exists. See [ADR 0041](/decisions/0041-content-permissions) for the inheritance rule and known limits. Existing UI creation explicitly sends `everyone: "full"`; API creation at Home is private by default. The share panel and private creation UI follow in package 5.
 
+## AI provider header
+
+Before an AI check, chat run or AI delivery request, show the user the current `aiProvider`. Send that value in `X-CubeBI-AI-Provider` on the write request. The header confirms the destination and cannot change it. A missing header means `anthropic`. If the server has switched providers, a mismatch returns 409. Refresh the settings and ask the user to review the new destination before retrying.
+
 ## AI check
 
 Both routes require an administrator outside view-as mode. See the [AI check guide](/guide/ai-check) for data sharing and cost.
 
-- `GET /api/admin/ai` returns `{"enabled":false}` or `{"enabled":true}`. This reports platform configuration. It does not contact the agent.
-- `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks and failures to finalize accounting return 503. Check provider usage before retrying. An agent or provider failure returns 502.
+- `GET /api/admin/ai` returns `{"enabled":false}` or, for example, `{"enabled":true,"aiProvider":"deepseek"}`. The provider is `anthropic` or `deepseek`. This reports platform configuration. It does not contact the agent.
+- `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. Include the [provider header](#ai-provider-header). It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks and failures to finalize accounting return 503. Check provider usage before retrying. An agent or provider failure returns 502.
 
 ## Chat threads
 
-Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled`, `rowLimit` and `retentionDays` even when AI is disabled. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
+Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled`, `rowLimit` and `retentionDays` even when AI is disabled. When enabled, it also returns `aiProvider`. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
 
 The run response uses newline-delimited JSON with a sequence number `n`, call number `call` and event type `t`. The first frame has ID `__cutoff__`. Append `delta.text`, reset partial text on `discard`, and pair `tool` and `result` by ID. Replace accumulated text with the final `message.content` for the same ID. Ignore heartbeat events (`beat`). The `__state__` summary excludes message history. The final `__usage__` frame includes reported token totals. This `end` event carries outcome `done`, `error` or `limit` and an optional code. Disconnect to cancel. The single platform process queues up to eight requests per thread including the active one. Each request has four minutes including queue time and at most four model calls.
 
@@ -565,7 +571,7 @@ The run response uses newline-delimited JSON with a sequence number `n`, call nu
 | `PUT /api/threads/:id` | Send the same shape to rename an owned thread. |
 | `GET /api/threads/:id?after=0` | Returns `thread`, up to 50 `messages` in ascending ID order and `next`. Use the returned string cursor without converting to a number. |
 | `POST /api/threads/:id/messages` | Send only `{"text":"Show sales by city"}`. Creates a user message (201) of up to 16,384 characters. Assistant messages and tool events are server-only writes. |
-| `POST /api/threads/:id/run` | Send `{"text":"Show sales by city"}` with optional `skill` name and `dashboard` snapshot. Stores the question and streams the response. |
+| `POST /api/threads/:id/run` | Send `{"text":"Show sales by city"}` with optional `skill` name and `dashboard` snapshot. Include the [provider header](#ai-provider-header). Stores the question and streams the response. |
 | `DELETE /api/threads` | Send `{"confirm":true}` to clear your chats (204). Accounting records remain. |
 | `DELETE /api/threads/:id` | Deletes the thread and its messages (204). |
 
