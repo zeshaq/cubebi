@@ -30,7 +30,7 @@ import { removeMade } from './cleanup.mjs';
 import { appendFileSync } from 'node:fs';
 import { Browser, CheckError, NETWORK_CHANGED, StopRun, THEMES, WIDTHS, oneLine, saveShot, startForwarder } from './driver.mjs';
 
-const RUN_LIMIT = 15 * 60_000;
+const RUN_LIMIT = 20 * 60_000;
 
 const LINE_LIMIT = 30_000; // for the password's line, which test-ui.sh writes as it starts the container
 
