@@ -59,8 +59,63 @@ Replace STAMP with the exact value from that backup.
 - `./scripts/restore.sh --confirm keycloak STAMP` restores identity state and checks the running stack.
 
 The scripts run the marked blocks below. Follow the matching validation, put-back and cleanup steps before
-resuming writes. Keep the set-aside data until validation succeeds. Rebuild Cube Store. Scheduled retention
-and the clean-host drill remain task 6.2.2.
+resuming writes. Keep the set-aside data until validation succeeds. Rebuild Cube Store.
+
+## Daily backups and retention
+
+The optional systemd user timer runs at **02:00 UTC**. A missed run starts when the user manager next runs.
+It keeps the newest **14 successful scheduled sets** locally. The count includes the current set. Manual
+sets, incomplete backups and off-host copies are outside this policy. Keep a separate, encrypted off-host
+copy with independent retention. A local timer cannot protect against losing the machine.
+
+Use the account that owns the checkout, its private settings and Docker access. The service expects
+`%h/cubebi`. For any other path, set `WorkingDirectory` to the absolute checkout path in a service override.
+The user manager must remain available while logged out. Check the host's user service configuration first.
+On a host running the optional worker, arrange a maintenance window to stop it before each backup and
+resume it afterward. The timer never stops services itself and fails while the worker runs.
+
+Install only on the approved host, from the trusted deployed revision. These commands opt into live backups.
+The first command group installs the units without enabling them.
+
+```sh
+mkdir -p ~/.config/systemd/user
+install -m 0644 scripts/systemd/cubebi-backup.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user cat cubebi-backup.service
+```
+
+Use `systemctl --user edit cubebi-backup.service` for overrides. For example, to change the directory
+and retain 21 sets, enter the following.
+
+```ini
+[Service]
+WorkingDirectory=/srv/cubebi
+Environment=KEEP=21
+```
+
+Check the directory and retention count before starting. A smaller count takes effect on the next successful run.
+
+```sh
+systemctl --user start cubebi-backup.service
+journalctl --user -u cubebi-backup.service -n 20
+systemctl --user enable --now cubebi-backup.timer
+systemctl --user list-timers cubebi-backup.timer
+```
+
+Monitor the service result and age of the latest completed set. Alert on failures or missing runs. Use
+`systemctl --user disable --now cubebi-backup.timer` before recovery or to stop scheduling. Let any
+active backup finish. Reinstall the unit files and reload systemd after upgrading them.
+
+For a rehearsal copy, use its slot and run `./scripts/backup.sh --scheduled 14` directly. The count must
+be between 2 and 365. The script holds the restore lock while checking the new set and re-reading every
+scheduled set. Allow enough time and space for one additional full backup and the integrity checks.
+Only a successful check creates the private `scheduled-STAMP` marker that registers the set for pruning.
+If an older set is damaged, a marker is invalid or the clock moves backwards, the job fails before pruning.
+Keep the files, check the clock and investigate the failure. Quarantine a broken set with its marker outside
+`backups/` after securing an independent copy. A new unmarked set stays manual. If deletion is interrupted,
+the remaining marker flags the partial set on the next run. Removing files does not securely erase their contents.
+
+For clean-host recovery use the [offline drill](/runbooks/offline-bundle#recover-on-a-clean-host).
 
 ## What holds state
 

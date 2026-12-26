@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CUBEBI_SLOT=N bash scripts/backup.sh [--live]
+# CUBEBI_SLOT=N bash scripts/backup.sh [--live] [--scheduled KEEP]
 # Run in an exported rehearsal tree, or explicitly opt into main (slot 0).
 # Keep the four artifacts and SHA256SUMS-STAMP together under backups/.
 set -euo pipefail
@@ -11,10 +11,16 @@ cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source scripts/backup-common.sh
 
 live=no
-if [[ $# == 1 && $1 == --live ]]; then
+keep=
+if [[ ${1-} == --live ]]; then
   live=yes
+  shift
+fi
+if [[ $# == 2 && $1 == --scheduled && $2 =~ ^[1-9][0-9]{0,2}$ ]] && (( $2 >= 2 && $2 <= 365 )); then
+  keep=$2
+  backup_regular scripts/backup-retention.py
 elif (( $# )); then
-  backup_die "usage: bash scripts/backup.sh [--live]"
+  backup_die "usage: bash scripts/backup.sh [--live] [--scheduled KEEP] (2 to 365 sets)"
 fi
 backup_bind "$live"
 backup_stack
@@ -46,4 +52,8 @@ fi
 backup_private "$archive"
 sha256sum -- "${files[@]}" > "$manifest"
 backup_private "$manifest"
+if [[ -n $keep ]]; then
+  # The helper shares fd 9 and the existing exclusive lock through registration and pruning.
+  python3 -I scripts/backup-retention.py "$stamp" "$keep"
+fi
 printf '%s\nSource archive: %s\nManifest: %s\nStamp: %s\n' "$result" "$archive" "$manifest" "$stamp"

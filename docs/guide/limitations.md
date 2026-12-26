@@ -46,7 +46,7 @@ the gap. It does not close it. The limits below are recorded in
 
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
-| The backup procedure is manual. | Keep a protected copy off the host. | [Backup and restore](/runbooks/backup-restore) | 6.2.1, 6.2.2 |
+| Local retention cannot protect against host loss. | Keep an encrypted, independently retained off-host copy. | [Backup and restore](/runbooks/backup-restore) | Operations |
 | Listing a dump proves its table of contents, not its data | Drill a restore onto a clean copy before trusting a backup | [Backup and restore](/runbooks/backup-restore) | [6.2.2](/roadmap/phase-6-hardening-packaging) |
 | A restore loses later sign-out cut-offs, puts the audit log back to the backup's time, and the set-aside schema keeps old session rows until it is dropped | Repeat "sign out everywhere" for anyone who signed out after the backup | [Backup and restore](/runbooks/backup-restore) | No roadmap task |
 | Migrations and realm scripts are one-way. | Take a backup before each upgrade and follow the rollback instructions. | [Upgrade and load tests](/runbooks/version-upgrade) | Accepted, by design |
@@ -166,8 +166,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
-| No threat model, authorisation review of every endpoint, dependency and image scanning, container hardening, HTTPS and rate limits, secrets-rotation runbook, or independent security review yet. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.1 to 6.1.7 |
-| No scripted, scheduled backups with retention or a restore drill onto a clean host yet. | Follow the manual backup and restore runbook. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.2.1, 6.2.2 |
+| Public-host acceptance and final independent security review remain open. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.5 and 6.1.7 |
 | Release bundles are not signed and no software bill of materials is published yet. Cube's own image signatures are not verified at build time. | Verify checksums from the release, and treat signing as absent. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
 | No structured request-id logging, metrics endpoint or sizing guide yet. | Use the query history and performance pages. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.4.1, 6.4.2, 6.5.2 |
 | The guides are not yet complete for every setting, and third-party notices are not yet checked. | Use the configuration reference as the setting list. | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.6.1, 6.6.4 |

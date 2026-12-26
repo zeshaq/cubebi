@@ -134,6 +134,10 @@ jobs:
         working-directory: .
         run: node --test tests/operations/container-limits.test.mjs
 
+      - name: Check offline installation and recovery with synthetic backup sets
+        working-directory: .
+        run: node --test tests/tools/offline-bundle.test.mjs
+
       - name: Type-check (npm run typecheck)
         run: npm run typecheck
 

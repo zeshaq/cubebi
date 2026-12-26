@@ -68,15 +68,20 @@ function makeBundle(t, { mutate } = {}) {
   write(path.join(bundle, 'REVISION'), 'a'.repeat(40) + '\n');
   write(path.join(bundle, 'IMAGES'), 'cubebi-build-abc-platform:local cubebi-platform:local\n');
   write(path.join(bundle, 'docker-compose.docs.yml'), 'services: {}\n');
-  const entries = ['REVISION','IMAGES','docker-compose.docs.yml','install.sh', 'VERSION', 'images.tar', 'docker-compose.yml', '.env.example',
+  fs.copyFileSync(path.join(repo, 'scripts/backup-common.sh'), path.join(bundle, 'scripts/backup-common.sh'));
+  write(path.join(bundle, 'scripts/restore.sh'), `#!/usr/bin/env bash
+printf 'restore %s\\n' "$*" >> "$FAKE_LOG"
+[[ "$3" != "\${FAIL_RESTORE:-}" ]]
+`, 0o755);
+  const entries = ['scripts/backup-common.sh', 'scripts/restore.sh', 'REVISION', 'IMAGES','docker-compose.docs.yml','install.sh', 'VERSION', 'images.tar', 'docker-compose.yml', '.env.example',
     'scripts/init-env.sh', 'scripts/seed-users.sh', 'scripts/seed-demo.sh', 'scripts/verify.sh'];
   write(path.join(bundle, 'SHA256SUMS'),
     entries.sort().map((e) => `${sha256(path.join(bundle, e))}  ./${e}\n`).join(''));
   if (mutate) mutate(bundle);
-  const run = (extra = {}) => {
+  const run = (extra = {}, args = []) => {
     const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: path.join(root, 'home'),
       TMPDIR: path.join(root, 'tmp'), FAKE_LOG: log, LC_ALL: 'C', ...extra };
-    const r = spawnSync(path.join(bundle, 'install.sh'), [], { cwd: bundle, env, encoding: 'utf8' });
+    const r = spawnSync(path.join(bundle, 'install.sh'), args, { cwd: bundle, env, encoding: 'utf8' });
     return { ...r, calls: fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
   };
   return { root, bundle, log, run };
@@ -154,4 +159,84 @@ test('a failed verification fails the install', (t) => {
   const r = run({ FAKE_VERIFY_FAIL: '1' });
   assert.notEqual(r.status, 0);
   assert.ok(at(r.calls, /^seed\b/) < at(r.calls, /^verify\b/));
+});
+
+// Create the set from a separate installed fixture. The receiving tree must
+// match it without trusting code or paths in the set.
+function recovery(t) {
+  const source = makeBundle(t);
+  assert.equal(source.run().status, 0);
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: source.bundle });
+    assert.equal(result.status, 0);
+    return result.stdout;
+  };
+  const stamp = '20261226T010203Z-' + git('rev-parse', '--short', 'HEAD').toString().trim();
+  const target = makeBundle(t);
+  const directory = path.join(target.root, 'backups');
+  fs.mkdirSync(directory, { mode: 0o700 });
+  const entries = [
+    ['bi_app-' + stamp + '.dump', 'app fixture'],
+    ['keycloak-' + stamp + '.dump', 'realm fixture'],
+    ['env-' + stamp, 'FAKE=original\n'],
+    ['source-' + stamp + '.tar.gz', git('archive', '--format=tar.gz', 'HEAD')],
+  ];
+  const pack = () => {
+    const lines = entries.map(([name, data]) => {
+      const file = path.join(directory, name);
+      write(file, data, 0o600);
+      return sha256(file) + '  backups/' + name + '\n';
+    });
+    write(path.join(directory, 'SHA256SUMS-' + stamp), lines.join(''), 0o600);
+  };
+  pack();
+  return { ...target, entries, pack, directory, stamp, restore: env => target.run(env, ['--recover', stamp]) };
+}
+
+test('fresh recovery restores both databases and verifies without generating settings or seeding', t => {
+  const { restore, stamp, bundle } = recovery(t);
+  const r = restore();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls.filter(c => !c.startsWith('docker ')), [
+    'restore --live --confirm bi_app ' + stamp, 'restore --live --confirm keycloak ' + stamp, 'verify',
+  ]);
+  assert.equal(fs.readFileSync(path.join(bundle, '.env'), 'utf8'), 'FAKE=original\n');
+  assert.equal(fs.statSync(path.join(bundle, '.env')).mode & 0o777, 0o600);
+});
+
+for (const [name, damage] of [
+  ['changed dump', f => fs.appendFileSync(path.join(f.directory, f.entries[0][0]), 'changed')],
+  ['public environment', f => fs.chmodSync(path.join(f.directory, f.entries[2][0]), 0o644)],
+  ['unrelated source with a matching digest', f => { f.entries[3][1] = 'other'; f.pack(); }],
+  ['linked manifest', f => {
+    const file = path.join(f.directory, 'SHA256SUMS-' + f.stamp);
+    fs.renameSync(file, file + '.orig');
+    fs.symlinkSync(file + '.orig', file);
+  }],
+]) {
+  test('rejects ' + name + ' before image load or settings installation', t => {
+    const f = recovery(t);
+    damage(f);
+    const r = f.restore();
+    assert.notEqual(r.status, 0);
+    assert.equal(at(r.calls, /^docker image load/), -1);
+    assert.equal(fs.existsSync(path.join(f.bundle, '.env')), false);
+  });
+}
+
+test('failure restoring application data prevents identity restore and final verification', t => {
+  const r = recovery(t).restore({ FAIL_RESTORE: 'bi_app' });
+  assert.notEqual(r.status, 0);
+  assert.ok(at(r.calls, /^restore --live --confirm bi_app /) >= 0);
+  assert.equal(at(r.calls, /^restore --live --confirm keycloak /), -1);
+  noSeedOrVerify(r.calls);
+});
+
+test('refuses ambient target overrides before contacting Docker', t => {
+  for (const extra of [{ DOCKER_CONTEXT: 'other' }, { COMPOSE_FILE: 'other' }, { GIT_DIR: 'other' }, { CUBEBI_SLOT: '1' }]) {
+    const { run } = makeBundle(t);
+    const result = run(extra);
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(result.calls, []);
+  }
 });

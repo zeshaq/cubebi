@@ -1,0 +1,11 @@
+[Unit]
+Description=Create and rotate private CubeBI backup sets
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/cubebi
+Environment=CUBEBI_SLOT=0
+Environment=KEEP=14
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/bash scripts/backup.sh --live --scheduled ${KEEP}

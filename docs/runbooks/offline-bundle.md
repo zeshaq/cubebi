@@ -24,6 +24,38 @@ sha256sum --strict --quiet --check SHA256SUMS
 
 The installer loads the images, creates local settings and starts Compose without builds or pulls. It seeds Sales overview and runs verification. Keep this directory and protect its generated `.env`. Open http://127.0.0.1:18450 and follow the [first administrator instructions](/guide/getting-started). The local guide is on port 18455.
 
+## Recover on a clean host
+
+This procedure is for a backup made by an installation of the same offline bundle with snapshot support.
+Keep the original bundle alongside a protected, separately authenticated backup. A Git checkout or an
+older release without a source snapshot needs the [database runbook](/runbooks/backup-restore) on its
+matching checkout. Rehearsal sets ending in `-nogit` cannot be installed this way.
+
+1. Disconnect a fresh guest from the network and prepare the prerequisites above, plus gzip, tar and flock.
+   Keep clients, workers, schedulers and external integrations disconnected throughout validation. Use a
+   fresh copy of the trusted bundle. Check its manifest digest against the trusted release record.
+2. Create a sibling directory named `backups` beside the bundle. Set its mode to 700. Transfer the two
+   dumps, environment file, source archive and SHA256SUMS-STAMP for one stamp with mode 600. Use regular
+   files owned by the installer. Check provenance before proceeding. Anyone who can replace a manifest
+   and its files can supply different data. The environment file contains private keys.
+3. From the bundle directory, replace STAMP below with the complete original stamp.
+
+```sh
+./install.sh --recover STAMP
+```
+
+The installer recreates a local Git snapshot of the verified release before handling secrets. Its commit
+ID differs from the build revision in `REVISION`. The installer checks all four files and compares the
+archived source with the local snapshot without extracting it. It copies the matching settings, loads
+the images, starts a fresh stack, restores application and Keycloak data in order and runs
+`scripts/verify.sh`. It skips demo seeding and credential generation. Cube Store starts empty.
+
+Check a known dashboard, its access grants and a known realm identity against records kept with the backup.
+Review the sign-out cut-offs, audit coverage, schedules and any credentials rotated since that backup.
+Follow the [set-aside cleanup and put-back procedures](/runbooks/backup-restore) before reconnecting
+clients. On any failure keep the redacted diagnostics and the original set. Retry with a clean guest.
+A partial stack must remain isolated. Never enable the backup timer on a drill guest.
+
 ## Failed installation
 
 Take a clean VM snapshot before starting. After image loading begins, failures may leave tags, settings, containers or volumes. Inspect `docker compose -f docker-compose.yml -f docker-compose.docs.yml ps -a` and service logs privately. Do not remove refusal checks or regenerate credentials for an existing database. To repeat a fresh install, correct the cause and use another empty host or revert the disposable VM to its clean snapshot. For an existing system use the [upgrade procedure](version-upgrade).
@@ -31,3 +63,20 @@ Take a clean VM snapshot before starting. After image loading begins, failures m
 ## Offline test record
 
 On 24 December 2026, a clean Ubuntu 24.04.5 amd64 guest ran the standalone bundle from `8b6fba3` with Docker 29.3.1, Compose 5.1.1 and zero cached images. QEMU provided 10 virtual CPUs, 20 GiB of memory, a 55 GiB disk and no network adapter. Docker networking inside the guest was available. Prerequisites and the bundle arrived on read-only disks. AI stayed off. The install loaded nine images, seeded the demo and passed 205 checks. Repeat this test with the exact release bundle before distribution.
+
+### Clean-host recovery drill, 26 December 2026
+
+Two separate Ubuntu 24.04.5 amd64 guests booted with no network adapter, fresh 55 GiB disk overlays,
+10 virtual CPUs, 20 GiB RAM, Docker 29.3.1, Compose 5.1.1 and zero cached images. Both used the
+standalone bundle built from `2c78793`. No running database or container volume was transferred.
+
+On the source guest, verification passed after installation. The drill added a random application
+database value and recorded comparison hashes for that value, the Keycloak realm ID and the settings
+file. It made one manual backup and started the systemd service three times with a two-set limit.
+The newest two scheduled sets and the manual set remained. The service ran on demand with a temporary
+working-directory override. The drill did not wait for the calendar trigger.
+
+The second guest received the backup sets on a separate private disk. Recovery selected the newest
+scheduled stamp. All 207 verification checks passed after each database restore and again at the end.
+All three comparison hashes matched. This verifies the standalone path with synthetic data. Repeat
+the drill for each deployment's actual content, external dependencies and release configuration.
