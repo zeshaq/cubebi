@@ -94,9 +94,11 @@ if isolated:
         networks[name] = {'internal': name != 'front-port', 'ipam': {
             'config': [{'subnet': f'10.246.215.{128 + 16 * i}/28'}]}}
     services['proxy']['networks']['front-link']['ipv4_address'] = '10.246.215.130'
+    entry['networks']['front-link']['ipv4_address'] = '10.246.215.131'
     entry['extra_hosts'] = ['proxy=10.246.215.130']
     entry['ports'] = [{'target': 8443, 'host_ip': '127.0.0.1'}]
     services['worker']['networks']['smtp-link']['ipv4_address'] = '10.246.215.162'
+    services['smtp-egress']['networks']['smtp-link']['ipv4_address'] = '10.246.215.163'
     services['smtp-egress']['environment']['CUBEBI_SMTP_PEER'] = '10.246.215.162'
     tls = pathlib.Path(root) / 'smtp'
     services['tls-fixture'] = {

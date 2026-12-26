@@ -198,6 +198,11 @@ for (const smtp of [false, true]) for (const ai of [false, true]) {
       return Object.keys(stack).filter(name => network in stack[name].networks).sort();
     }
     assert.deepEqual(members('front-link'), ['https-entry', 'proxy']);
+    // An early dynamic allocation can steal the other service's fixed IP.
+    for (const link of smtp ? ['front-link', 'smtp-link'] : ['front-link']) {
+      const addresses = members(link).map(name => stack[name].networks[link].ipv4_address);
+      assert.ok(addresses.every(Boolean) && new Set(addresses).size === 2);
+    }
     assert.deepEqual(stack['https-entry'].environment ?? {}, {});
     assert.equal(stack.proxy.networks['cubebi-net'].ipv4_address, '10.246.10.250');
     assert.equal(stack['https-entry'].extra_hosts[0], 'proxy=' + stack.proxy.networks['front-link'].ipv4_address);

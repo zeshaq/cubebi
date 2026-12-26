@@ -24,7 +24,10 @@ services:
       proxy: *proxy
     ports:
       - "127.0.0.1:18450:8443"
-    networks: [front-link, front-port]
+    networks:
+      front-link:
+        ipv4_address: 10.246.30.51
+      front-port: {}
     init: true
     restart: unless-stopped
     read_only: true

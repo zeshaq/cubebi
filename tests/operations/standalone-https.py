@@ -20,6 +20,21 @@ def check(ok, message):
         sys.exit(message)
 
 
+if entry == 'https-entry':
+    # Project labels and network metadata only. Never inspect container environments.
+    def inspect(*args):
+        return subprocess.check_output(['docker', *args], text=True).strip()
+
+    for name in ('db', 'platform', 'keycloak', 'worker', 'proxy', 'https-entry', 'smtp-egress'):
+        attached = inspect('inspect', '-f', '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}',
+                           project + '-' + name).split()
+        check(attached, 'No networks on ' + name)
+        outside = [net for net in attached if inspect('network', 'inspect', '-f', '{{.Internal}}', net) != 'true']
+        # The SMTP uplink in this rehearsal only reaches the internal TLS fixture.
+        check(outside == ([project + '_front-port'] if name == entry else []), 'Unexpected route on ' + name)
+    print('Only the loopback entry has an external bridge on the test copy', flush=True)
+
+
 def request(url, form=None, csrf=None):
     url = urljoin(origin, url)
     check(urlsplit(url).scheme == 'https' and urlsplit(url).netloc == urlsplit(origin).netloc,

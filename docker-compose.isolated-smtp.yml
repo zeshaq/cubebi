@@ -20,7 +20,10 @@ services:
       CUBEBI_SMTP_HOST: ${CUBEBI_SMTP_HOST:?set the approved SMTP hostname}
       CUBEBI_SMTP_PORT: ${CUBEBI_SMTP_PORT:-587}
       CUBEBI_SMTP_PEER: *worker
-    networks: [smtp-link, smtp-uplink]
+    networks:
+      smtp-link:
+        ipv4_address: 10.246.30.83
+      smtp-uplink: {}
     init: true
     restart: unless-stopped
     read_only: true
