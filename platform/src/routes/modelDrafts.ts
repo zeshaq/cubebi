@@ -9,6 +9,8 @@ import { validateModelDraft } from '../modelDraft.js';
 import { PATHS } from '../permissions.js';
 import { sessionOf } from '../session.js';
 
+// Preserve the existing response bound. One extra match tells the editor when the list is partial.
+const impactLimit = 101;
 const base = existsSync(new URL('../../model-views/', import.meta.url))
   ? '../../model-views/'
   : '../../../cube/model/views/';
@@ -51,8 +53,8 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
      SELECT 'report' AS kind,id FROM affected_reports
      UNION SELECT 'dashboard',dashboard_id FROM dashboard_items WHERE report_id IN (SELECT id FROM affected_reports)
      UNION SELECT 'alert',id FROM report_alerts WHERE report_id IN (SELECT id FROM affected_reports)
-     ORDER BY 1,2 LIMIT 101`,
-              [draft.removed],
+     ORDER BY 1,2 LIMIT $2`,
+              [draft.removed, impactLimit + 1],
             )
           ).rows
         : [];
@@ -63,7 +65,12 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
           draft.yaml,
           session.userSub,
         ]);
-      return { ...draft, revision, affected };
+      return {
+        ...draft,
+        revision,
+        affected: affected.slice(0, impactLimit),
+        affectedTruncated: affected.length > impactLimit,
+      };
     });
     res.json(result);
   });

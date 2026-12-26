@@ -254,6 +254,8 @@ Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` 
 - `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged.
 - `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
 
+On both validation and save, `affected` contains up to 101 distinct references ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
+
 An invalid draft returns 400. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.
 
 ## Dashboards
