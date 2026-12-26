@@ -11381,3 +11381,5 @@ The first copy failed because Docker assigned the worker's address to the SMTP f
 The isolated worker can deliver report links, but its dedicated SMTP path excludes Keycloak. Added a [separate directory mail path](/runbooks/standalone#isolate-a-fresh-https-copy) for realm verification messages. Both paths keep the original provider name for TLS and use separate private links. The offline bundle includes the new overlay.
 
 The Compose checks cover eight configurations. The [runtime check](/guide/network-isolation#what-the-checks-look-at) compares the requested services, internal networks, peer membership and HTTPS port. Target deployment evidence remains separate from these tests.
+
+An isolated VM with Docker Compose 2.40.3 rejected the disabled health check on the SMTP service during `up --wait`. Both mail forwarders now check their own listening socket on loopback. The peer check closes these local connections before the forwarder contacts a provider. The worker and directory wait for the corresponding listener.

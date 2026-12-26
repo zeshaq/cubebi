@@ -10,7 +10,7 @@ services:
       directory-mail:
         ipv4_address: &directory 10.246.30.114
     depends_on:
-      directory-egress: { condition: service_started }
+      directory-egress: { condition: service_healthy }
   directory-egress:
     image: cubebi-platform:local
     pull_policy: never
@@ -34,8 +34,13 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+    # Loopback is outside the peer allowlist. Opening the local listener
+    # checks readiness without starting a connection to the mail provider.
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "-e", "require('node:net').connect(Number(process.env.CUBEBI_SMTP_PORT),'127.0.0.1').on('connect',()=>process.exit(0))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 networks:
   directory-mail:
     internal: true

@@ -217,6 +217,16 @@ for (const directory of [false, true]) for (const smtp of [false, true]) for (co
     assert.deepEqual(Object.keys(stack.worker.networks).sort(), [
       ...(ai ? ['agent-local'] : []), 'cubebi-net', ...(smtp ? ['smtp-link'] : []),
     ]);
+    for (const [client, service, port] of [
+      ['worker', 'smtp-egress', '2525'], ['keycloak', 'directory-egress', 'Number(process.env.CUBEBI_SMTP_PORT)'],
+    ]) {
+      if (!stack[service]) continue;
+      assert.equal(stack[client].depends_on[service].condition, 'service_healthy');
+      const probe = stack[service].healthcheck.test;
+      assert.deepEqual(probe.slice(0, 3), ['CMD', 'node', '-e']);
+      assert.ok(probe[3].includes(`connect(${port},'127.0.0.1')`));
+      assert.notEqual(stack[service].environment.CUBEBI_SMTP_PEER, '127.0.0.1');
+    }
     assert.deepEqual(members('directory-mail'), directory ? ['directory-egress', 'keycloak'] : []);
     assert.deepEqual(members('directory-uplink'), directory ? ['directory-egress'] : []);
     if (directory) {
