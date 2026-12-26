@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Keep the upstream research snapshot private. CubeBI's own writing and the
@@ -19,8 +19,8 @@ export function checkClient(dir, tracked) {
     .filter((file) => file.isFile()).map((file) => join(file.parentPath, file.name));
   const errors = tracked.filter(upstreamAsset);
   for (const file of files) {
-    if (upstreamAsset(file) || (/\.(?:js|css|html|svg|md|json|txt)$/i.test(file) &&
-        !file.endsWith('/third-party-licenses.txt') && upstreamText(readFileSync(file, 'utf8')))) {
+    if (upstreamAsset(relative(dir, file)) || (/\.(?:js|css|html|svg|md|json|txt)$/i.test(file) &&
+        file !== join(dir, 'third-party-licenses.txt') && upstreamText(readFileSync(file, 'utf8')))) {
       errors.push(file);
     }
   }

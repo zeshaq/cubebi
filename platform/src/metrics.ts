@@ -5,7 +5,7 @@ const metricName = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
 export function startMetrics(service: 'platform' | 'worker', read: () => Record<string, number>, port = 9090): Server {
   const prefix = `cubebi_${service}_`;
-  return createServer((req, res) => {
+  const metrics = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'GET' || req.url !== '/metrics') {
       res.writeHead(404).end();
@@ -36,7 +36,10 @@ export function startMetrics(service: 'platform' | 'worker', read: () => Record<
     }
 
     res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' }).end(body);
-  }).listen(port, '127.0.0.1');
+  });
+  // Losing optional monitoring must not stop request or delivery processing.
+  metrics.on('error', () => console.warn(`Metrics listener unavailable for ${service}`));
+  return metrics.listen(port, '127.0.0.1');
 }
 
 export function httpMetrics(server: Server): () => Record<string, number> {

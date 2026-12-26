@@ -27,7 +27,7 @@ export function listenForMetrics(agent: Server, port = 9090) {
     res.once('close', onClose);
   });
 
-  return createServer((req, res) => {
+  const metrics = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (req.url !== '/metrics') {
       res.writeHead(404).end();
@@ -50,5 +50,8 @@ export function listenForMetrics(agent: Server, port = 9090) {
       `cubebi_agent_process_uptime_seconds ${process.uptime()}`,
       '',
     ].join('\n'));
-  }).listen(port, '127.0.0.1');
+  });
+  // Losing optional monitoring must not stop request or delivery processing.
+  metrics.on('error', () => console.warn('Metrics listener unavailable for agent'));
+  return metrics.listen(port, '127.0.0.1');
 }

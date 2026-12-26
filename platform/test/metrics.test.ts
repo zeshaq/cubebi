@@ -27,6 +27,21 @@ afterEach(async () => {
 });
 
 describe('startMetrics', () => {
+  it('keeps the application running when the metrics port is occupied', async () => {
+    const app = createServer((_req, res) => res.end('ready')).listen(0, '127.0.0.1');
+    const url = await address(app);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const metrics = startMetrics('worker', () => ({}), Number(new URL(url).port));
+      await once(metrics, 'error');
+      expect(warn).toHaveBeenCalledWith('Metrics listener unavailable for worker');
+      expect(metrics.listening).toBe(false);
+      expect(await (await fetch(url)).text()).toBe('ready');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(['platform', 'worker'] as const)('serves fresh %s metrics on IPv4 loopback', async (service) => {
     let jobs = 2;
     const url = await address(startMetrics(service, () => ({ jobs_total: jobs }), 0));

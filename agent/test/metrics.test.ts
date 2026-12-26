@@ -103,3 +103,19 @@ test('exports aggregate agent metrics on a separate loopback listener', async ()
     await Promise.all([close(agent), close(metrics)]);
   }
 });
+
+test('an occupied metrics port leaves the agent available', async (t) => {
+  const agent = createServer((_req, res) => res.end('ready'));
+  try {
+    await once(agent.listen(0, '127.0.0.1'), 'listening');
+    const url = origin(agent);
+    const warn = t.mock.method(console, 'warn', () => {});
+    const metrics = listenForMetrics(agent, Number(new URL(url).port));
+    await once(metrics, 'error');
+    assert.deepEqual(warn.mock.calls[0]?.arguments, ['Metrics listener unavailable for agent']);
+    assert.equal(metrics.listening, false);
+    assert.equal(await (await fetch(url)).text(), 'ready');
+  } finally {
+    await close(agent);
+  }
+});

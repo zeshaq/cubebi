@@ -68,18 +68,19 @@ import { checkClient, upstreamAsset, upstreamText } from '../../scripts/check-cl
 
 test('shipping checks separate credited dependencies and original CubeBI material from upstream branding', (t) => {
   const { root, write } = fixture(t);
-  const dir = join(root, 'web');
+  const dir = join(root, 'cube-docs', 'web');
+  mkdirSync(dir, { recursive: true });
   const tracked = ['docs/cloud-vs-core/findings/01-charts.md', 'web/public/cubebi-logo.svg'];
-  write('web/third-party-licenses.txt', '@cubejs-client/core Copyright Cube Dev, Inc.');
-  write('web/index.html', '<title>CubeBI</title>');
+  write('cube-docs/web/third-party-licenses.txt', '@cubejs-client/core Copyright Cube Dev, Inc.');
+  write('cube-docs/web/index.html', '<title>CubeBI</title>');
   assert.deepEqual(checkClient(dir, tracked), []);
   assert.equal(upstreamAsset('web/favicon-cube.ico'), true);
   assert.equal(upstreamAsset('images/cube-logo-dark.svg'), true);
   assert.equal(upstreamText('Powered by CubeBI'), false);
   assert.equal(upstreamText('Powered by Cube.js'), true);
   assert.equal(upstreamText('Cube Cloud'), true);
-  write('web/index.html', 'https://cube.dev/docs/product');
-  write('web/third-party-licenses.txt', '');
+  write('cube-docs/web/index.html', 'https://cube.dev/docs/product');
+  write('cube-docs/web/third-party-licenses.txt', '');
   const source = 'docs/cloud-vs-core/source/content.mdx';
   assert.deepEqual(checkClient(dir, [...tracked, source]), [source, join(dir, 'index.html'), 'incomplete browser notices']);
 });

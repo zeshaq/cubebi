@@ -27,7 +27,7 @@ The ID grants no access. These events omit recipient, query, prompt and user det
 
 ## Read the counters
 
-Each enabled process serves Prometheus text at `GET http://127.0.0.1:9090/metrics` inside its own container. No metrics port is published or proxied. An example for a local operator follows. Substitute `worker` with its overlay or `agent` with the enabled AI overlay as applicable.
+Each enabled process serves Prometheus text at `GET http://127.0.0.1:9090/metrics` inside its own container. No metrics port is published or proxied. If the port is occupied, the service logs a listener warning and keeps processing work. Resolve the conflict in that container and restart the service to restore metrics. An example for a local operator follows. Substitute `worker` with its overlay or `agent` with the enabled AI overlay as applicable.
 
 ```sh
 docker compose exec -T -e NODE_USE_ENV_PROXY=0 platform node -e '
