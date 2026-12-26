@@ -1,0 +1,3 @@
+servers {
+	protocols h1
+}

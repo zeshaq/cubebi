@@ -631,7 +631,7 @@ jobs:
         with:
           persist-credentials: false  # leave no token in .git/config for the steps below
 
-      # What the three scripts need (bash, docker, openssl, python3, ps); no Compose, no git history.
+      # Throwaway containers only. The standalone HTTPS check renders a private Compose copy.
       - name: Tool versions
         run: |
           docker version --format 'Docker Engine {{.Server.Version}}'
@@ -655,6 +655,7 @@ jobs:
       - name: Check the isolated HTTPS front
         run: |
           ./scripts/test-proxy-https.sh
+          ./scripts/test-standalone-https.sh
 
       # The slot table, the slot binding and every slot-aware script's refusals (plan 1.1 package 8) in a throwaway
       # repository with throwaway worktrees for slots 1 and 2, with a stub docker; tests/api/lib.mjs's allow-list in the

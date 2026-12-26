@@ -35,7 +35,24 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The Mailpit overlay enables mail for the platform and the worker. It sends to `mailpit:1025` inside Compose without SMTP credentials. Open **Reports → Schedule** for the saved report, select **Email report link**, choose a time and zone, then choose **Save schedule → Run now**. Wait for a worker tick and choose **Refresh**. In Mailpit at <http://127.0.0.1:18570>, check the recipient and open the link in a signed-out browser. CubeBI should require sign-in. The message contains no report rows, attachments or AI answer. Choose **Remove schedule** to end the daily test.
 
-**External email remains a release dependency.** Real mail needs an HTTPS report link that matches the app and sign-in origin. The existing HTTPS mode requires an external identity provider, and scheduled delivery requires local Keycloak. The supplied profiles cannot satisfy both requirements together. Keep real SMTP off on this stack. Changing just the worker URL or enabling development mode on a relay cannot establish a supported deployment. See the [relay settings](/reference/configuration#standalone-delivery-settings) for configuration details.
+**Keep external mail off during rehearsal.** The standalone HTTPS profile below connects sign-in and delivery to the same origin. Production certificate, browser and relay acceptance are still pending. See the [relay settings](/reference/configuration#standalone-delivery-settings).
+
+## Rehearse HTTPS with local Keycloak
+
+Run `./scripts/test-standalone-https.sh` from a source checkout with Docker Compose, OpenSSL and Python 3. It creates its own internal network, temporary certificates, PostgreSQL database and owner. It publishes no ports, creates no schedules and sends no mail. It exercises the required password change, callback, directory lookup by the app and worker, and sign-out. It omits Cube and does not drive a browser.
+
+For a separate fresh test host, prepare a new private `.env` with `./scripts/init-env.sh` before starting any services. Do not apply this overlay to an existing installation. A new origin changes the issuer used for sessions and scheduled work. Neither the base installer nor the restore procedure migrates an issuer.
+
+1. Set `CUBEBI_PUBLIC_URL` to one dedicated HTTPS origin such as `https://reports.example.test:18450`. Resolve the name to loopback on the test host. Leave `CUBEBI_ALLOWED_HOSTS` empty or use the one hostname without a port. Leave external provider settings unset.
+2. Set `CUBEBI_TLS_DIR` to an absolute directory outside the checkout. Place the public chain and key in `front/cert.pem` and `front/key.pem`. The proxy runs as UID 65534. Place a separate chain and key for the DNS name `keycloak` in `keycloak/cert.pem` and `keycloak/key.pem` for UID 1000. Supply the internal issuing CA as `ca.pem` at the directory root, readable by both UIDs. Protect each key so only its service and the administrator can read it. Keep the CA signing key elsewhere. Mount no other files in those directories.
+3. Validate the same overlays together before starting the test copy.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.standalone-https.yml config --quiet
+```
+
+On a clean, isolated host only, replace `config --quiet` with `up -d --build --wait`. The only published listener is HTTPS on loopback port 18450. Use a browser that trusts the front certificate. Sign in as the first administrator, check **People**, and sign out. The Keycloak admin console is not published. Realm setup still uses private HTTP inside the Compose network. Keep that network isolated. This profile has no public ingress, real mail acceptance or supported procedure for changing the issuer of existing accounts.
 
 ## Enable scheduled AI on a development copy
 
@@ -63,4 +80,4 @@ In **Reports → Schedule**, enter a short instruction such as “Summarize the 
 
 ## Stop deliveries
 
-Remove unneeded schedules before switching off a channel. To suspend all delivery work on this installation, run `docker compose -f docker-compose.yml -f docker-compose.worker.yml stop worker`. Recreate the platform with the base configuration to hide the enabled channels. Stop optional services such as Mailpit and the AI agent using their respective Compose files. Stopping the worker preserves schedules. Review the [catch-up rules](/guide/jobs#operate-the-worker) before restarting.
+Remove unneeded schedules before switching off a channel. To suspend all delivery work on this installation, run `docker compose -f docker-compose.yml -f docker-compose.worker.yml stop worker`. On the base HTTP stack, recreate the platform with the base configuration to hide the enabled channels. On a standalone HTTPS copy, keep the TLS overlays and issuer unchanged, and disable mail and scheduled AI before recreating services. Stop optional services such as Mailpit and the AI agent using their respective Compose files. Stopping the worker preserves schedules. Review the [catch-up rules](/guide/jobs#operate-the-worker) before restarting.

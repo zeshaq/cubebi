@@ -1,7 +1,7 @@
 {
   "references": {
     "platform/src/permissions.ts:268": "...read(PATHS.adminPeople, 'admin')",
-    "platform/src/directory.ts:174": "if (this.config.provider.external)",
+    "platform/src/directory.ts:179": "if (this.config.provider.external)",
     "platform/src/contentAccess.ts:102": "export function decide(",
     "platform/src/contentAccess.ts:63": "export function contentIdentity(",
     "platform/src/contentAccess.ts:484": "export const CONTENT_CLASSES",
@@ -60,7 +60,7 @@
     "platform/src/oidc.ts:274": "throw new IdTokenRefused('azp')",
     "platform/src/routes/auth.ts:387": "POST /api/auth/logout (step 9)",
     "platform/src/routes/auth.ts:423": "POST /api/auth/logout-everywhere",
-    "platform/src/config.ts:582": "export function loadProvider(",
+    "platform/src/config.ts:626": "export function loadProvider(",
     "platform/src/oidc.ts:94": "export function loadUndici()",
     "platform/src/oidc.ts:119": "export function caFetch(",
     "platform/src/oidc.ts:137": "export function buildConfiguration(",

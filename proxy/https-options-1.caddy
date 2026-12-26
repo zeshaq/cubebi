@@ -1,0 +1,5 @@
+import https-options-0.caddy
+# Access logging is off. Proxy failures can also include the sign-in URI and query.
+log default {
+	exclude http.log.error http.handlers.reverse_proxy
+}

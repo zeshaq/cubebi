@@ -1,0 +1,103 @@
+"""Browser flow on the synthetic copy made by scripts/test-standalone-https.sh."""
+import html
+import json
+import re
+import secrets
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlencode, urljoin, urlsplit
+
+project, root = sys.argv[1:]
+origin = 'https://reports.example.test:18450'
+if not re.fullmatch(r'cubebi-https-[0-9a-f]{16}', project):
+    sys.exit('Expected an isolated test project')
+
+
+def check(ok, message):
+    if not ok:
+        sys.exit(message)
+
+
+def request(url, form=None, csrf=None):
+    url = urljoin(origin, url)
+    check(urlsplit(url).scheme == 'https' and urlsplit(url).netloc == urlsplit(origin).netloc,
+          'Sign-in left its origin')
+    # No form values, session cookies or callback parameters in process arguments or diagnostics.
+    options = ['url = ' + json.dumps(url)]
+    if form is not None:
+        options += ['data = ' + json.dumps(urlencode(form)), 'header = "Origin: ' + origin + '"']
+    if csrf:
+        options.append('header = ' + json.dumps('X-CSRF-Token: ' + csrf))
+    result = subprocess.run([
+        'docker', 'exec', '-i', project + '-proxy', 'curl', '-s', '--max-time', '10',
+        '--connect-to', '::127.0.0.1:8443', '--cacert', '/run/tls/cert.pem',
+        '-b', '/data/test.jar', '-c', '/data/test.jar', '-D', '-', '-K', '-',
+    ], input='\n'.join(options) + '\n', text=True, capture_output=True)
+    check(result.returncode == 0, 'HTTPS request failed')
+    headers, _, body = result.stdout.partition('\n\n')
+    status = int(headers.split()[1])
+    check('strict-transport-security: max-age=31536000' in headers.lower(), 'Missing HSTS')
+    return status, headers, body
+
+
+for path in ('/auth/admin/', '/auth/realms/master/', '/auth/realms/cubebi/protocol/openid-connect/token'):
+    check(request(path)[0] == 404, 'Unexpected public Keycloak route')
+check(request('/api/admin/people')[0] == 401, 'Anonymous directory access')
+password = next(line.split('=', 1)[1] for line in (Path(root) / '.env').read_text().splitlines()
+                if line.startswith('CUBEBI_FIRST_ADMIN_PASSWORD='))
+new = secrets.token_hex(20) + 'Pass1!'
+page = request('/api/auth/login')
+for expected, form in [('kc-form-login', {'username': 'owner', 'password': password, 'credentialId': ''}),
+                       ('kc-passwd-update-form', {'password-new': new, 'password-confirm': new}),
+                       ('kc-update-profile-form', {'username': 'owner', 'email': 'owner@example.invalid', 'firstName': 'CubeBI', 'lastName': 'Owner'}),
+                       (None, None)]:
+    for _ in range(8):
+        status, headers, body = page
+        if status not in (302, 303) or '__Host-cubebi_session=' in headers:
+            break
+        location = re.search(r'(?im)^location: (.+)$', headers)
+        check(location, 'Missing redirect')
+        page = request(location[1])
+    if expected:
+        tag = next((s for s in re.findall(r'<form\b[^>]*>', body) if f'id="{expected}"' in s), '')
+        action = re.search(r'action="([^"]+)"', tag)
+        check(status == 200 and action, f'Expected {expected} form (status {status})')
+        page = request(html.unescape(action[1]), form)
+check(status == 302 and '__Host-cubebi_session=' in headers, 'Expected HTTPS session at callback')
+status, _, body = request('/api/me')
+check(status == 200, 'Missing session')
+me = json.loads(body)
+check(me['role'] == 'admin' and me['username'] == 'owner', 'Wrong identity')
+status, _, body = request('/api/admin/people/' + me['sub'])
+check(status == 200 and 'consoleUrl' not in json.loads(body), 'Local directory read failed')
+print('HTTPS login, required password change, callback and private directory passed', flush=True)
+
+# Use the worker image and its actual settings without adding or dispatching any schedules.
+probe = """
+import { rootCertificates } from 'node:tls';
+import { loadProvider } from './dist/config.js';
+import { directoryFetch } from './dist/directoryTransport.js';
+import { resolveOwner } from './dist/jobs/owner.js';
+const { CUBEBI_PUBLIC_URL: publicUrl, KEYCLOAK_PUBLIC_URL: keycloakPublicUrl, KEYCLOAK_URL: keycloakUrl } = process.env;
+const { provider } = loadProvider(process.env, {publicUrl, keycloakPublicUrl, keycloakUrl}, '');
+const config = {keycloakUrl, directoryClientSecret: process.env.KEYCLOAK_DIRECTORY_CLIENT_SECRET};
+const unrelated = directoryFetch({...provider, caCertificates: rootCertificates[0]});
+let refused = false;
+try {
+  await resolveOwner(config, process.argv[2], AbortSignal.timeout(10000), unrelated);
+} catch (error) {
+  refused = error.message === 'Owner unavailable';
+}
+if (!refused) process.exit(1);
+const owner = await resolveOwner(config, process.argv[2], AbortSignal.timeout(10000), directoryFetch(provider));
+if (owner.userSub !== process.argv[2] || provider.issuer !== publicUrl + '/auth/realms/cubebi') process.exit(1);
+"""
+result = subprocess.run(['docker', 'exec', '-i', project + '-worker', 'node', '--input-type=module', '-', me['sub']],
+                        input=probe, text=True, capture_output=True)
+check(result.returncode == 0, 'Worker directory lookup failed')
+check(request('/api/auth/logout', {})[0] == 403, 'Missing CSRF should fail')
+check(request('/api/me')[0] == 200, 'Refused logout changed session')
+check(request('/api/auth/logout', {}, me['csrfToken'])[0] == 200, 'Sign-out failed')
+check(request('/api/me')[0] == 401, 'Session survived sign-out')
+print('Worker identity, CSRF refusal and sign-out passed')

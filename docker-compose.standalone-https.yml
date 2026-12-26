@@ -1,0 +1,58 @@
+# Apply last, after the worker and deliveries overlays. Use a fresh installation only.
+# Keep each private key out of every other service and out of the source tree.
+x-front: &front
+  CUBEBI_PUBLIC_URL: ${CUBEBI_PUBLIC_URL:?set the HTTPS origin}
+  CUBEBI_PROXY_TLS: "1"
+  CUBEBI_LOCAL_KEYCLOAK_TLS: "1"
+x-directory: &directory
+  <<: *front
+  KEYCLOAK_PUBLIC_URL: ${CUBEBI_PUBLIC_URL:?set the HTTPS origin}/auth
+  KEYCLOAK_URL: https://keycloak:8443/auth
+  CUBEBI_OIDC_CA_FILE: /run/keycloak/ca.pem
+x-ca: &ca
+  type: bind
+  source: ${CUBEBI_TLS_DIR:?set an absolute path outside the checkout}/ca.pem
+  target: /run/keycloak/ca.pem
+  read_only: true
+  bind: { create_host_path: false }
+services:
+  db:
+    ports: !reset []
+  cube:
+    ports: !reset []
+  keycloak:
+    environment:
+      KC_HOSTNAME: ${CUBEBI_PUBLIC_URL:?set the HTTPS origin}/auth
+      KC_HTTPS_CERTIFICATE_FILE: /run/tls/cert.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /run/tls/key.pem
+      # Keep the existing private management probe and realm bootstrap path.
+      KC_HTTP_MANAGEMENT_SCHEME: http
+    volumes:
+      - type: bind
+        source: ${CUBEBI_TLS_DIR:?set the TLS directory}/keycloak
+        target: /run/tls
+        read_only: true
+        bind: { create_host_path: false }
+  realm:
+    environment:
+      CUBEBI_PUBLIC_URL: ${CUBEBI_PUBLIC_URL:?set the HTTPS origin}
+  platform:
+    environment: *directory
+    volumes: [*ca]
+  worker:
+    environment: *directory
+    volumes: [*ca]
+    depends_on:
+      realm: { condition: service_completed_successfully }
+      platform: { condition: service_healthy }
+  proxy:
+    environment: *front
+    ports: !override
+      - "127.0.0.1:18450:8443"
+    volumes:
+      - *ca
+      - type: bind
+        source: ${CUBEBI_TLS_DIR:?set the TLS directory}/front
+        target: /run/tls
+        read_only: true
+        bind: { create_host_path: false }

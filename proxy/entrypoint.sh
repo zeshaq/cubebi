@@ -15,7 +15,7 @@ port_ok() {
   case "$1" in "" | *[!0-9]* | 0*) return 1 ;; esac
   [ "${#1}" -le 5 ] && [ "$1" -le 65535 ]
 }
-# An external identity provider uses a separate listener and an exact DNS authority.
+# The HTTPS front uses a separate listener and an exact DNS authority.
 # No part of an unchecked URL is inserted into Caddy configuration or diagnostics.
 bad_tls() {
   echo "cubebi-proxy: $1 is invalid for the HTTPS front" >&2
@@ -51,9 +51,19 @@ start_tls() {
   for file in /run/tls/cert.pem /run/tls/key.pem; do
     [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || bad_tls "$file"
   done
+  if [ "${CUBEBI_LOCAL_KEYCLOAK_TLS-0}" = 1 ]; then
+    file=/run/keycloak/ca.pem
+    [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || bad_tls "$file"
+  fi
   export CUBEBI_PUBLIC_HOSTPORT="$authority"
   exec caddy run --config /etc/caddy/Caddyfile.https --adapter caddyfile
 }
+# Caddy expands the selector before parsing imports. Only these two literals are safe.
+case "${CUBEBI_LOCAL_KEYCLOAK_TLS-0}" in
+  0) ;;
+  1) [ "${CUBEBI_PROXY_TLS-0}" = 1 ] || bad_tls CUBEBI_LOCAL_KEYCLOAK_TLS ;;
+  *) bad_tls CUBEBI_LOCAL_KEYCLOAK_TLS ;;
+esac
 case "${CUBEBI_PROXY_TLS-0}" in
   0) ;;
   1) start_tls ;;
