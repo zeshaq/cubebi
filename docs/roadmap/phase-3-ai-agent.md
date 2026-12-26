@@ -19,7 +19,7 @@ The optional [AI check](/guide/ai-check) runs one admin diagnostic. The [model a
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ✅ |
-| 3.1.2 | Decide O8. The [provider relay](/decisions/0077-ai-provider) restricts model traffic. The optional [standalone HTTPS profile](/guide/network-isolation) keeps base services internal and separates loopback access from SMTP. Confirm the target network policy and approved relay on the release installation. The default development bridge still has outbound access. | M | 3.1.1 | ☐ |
+| 3.1.2 | Decide O8. The [provider relay](/decisions/0077-ai-provider) restricts model traffic. The optional [standalone HTTPS profile](/guide/network-isolation) keeps base services internal and separates loopback access, worker SMTP and local Keycloak SMTP. The runtime check verifies the requested bridge membership. Confirm the target network policy and approved relay on the release installation. The default development bridge still has outbound access. | M | 3.1.1 | ☐ |
 | 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ✅ |
 | 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ✅ |
 

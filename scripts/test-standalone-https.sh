@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 umask 077
 overlays=()
 if [[ $# == 1 && $1 == --isolated ]]; then
-  overlays=(-f docker-compose.isolated.yml -f docker-compose.isolated-smtp.yml)
+  overlays=(-f docker-compose.isolated.yml -f docker-compose.isolated-smtp.yml -f docker-compose.isolated-keycloak-smtp.yml)
 elif [[ $# != 0 ]]; then
   echo 'Usage: scripts/test-standalone-https.sh [--isolated]' >&2
   exit 2
@@ -100,11 +100,18 @@ if isolated:
     services['worker']['networks']['smtp-link']['ipv4_address'] = '10.246.215.162'
     services['smtp-egress']['networks']['smtp-link']['ipv4_address'] = '10.246.215.163'
     services['smtp-egress']['environment']['CUBEBI_SMTP_PEER'] = '10.246.215.162'
+    for i, name in enumerate(('directory-mail', 'directory-uplink')):
+        networks[name] = {'internal': True, 'ipam': {
+            'config': [{'subnet': f'10.246.215.{240 + 8 * i}/29'}]}}
+    services['keycloak']['networks']['directory-mail']['ipv4_address'] = '10.246.215.242'
+    services['directory-egress']['networks']['directory-mail']['ipv4_address'] = '10.246.215.243'
+    services['directory-egress']['environment']['CUBEBI_SMTP_PEER'] = '10.246.215.242'
+    services['keycloak']['extra_hosts'] = ['smtp.example.test=10.246.215.243']
     tls = pathlib.Path(root) / 'smtp'
     services['tls-fixture'] = {
         'image': entry['image'], 'read_only': True, 'cap_drop': ['ALL'],
         'security_opt': ['no-new-privileges:true'], 'healthcheck': {'disable': True},
-        'networks': {'smtp-uplink': {'aliases': ['smtp.example.test']}},
+        'networks': {n: {'aliases': ['smtp.example.test']} for n in ('smtp-uplink', 'directory-uplink')},
         'volumes': [f'{tls}:/tls:ro'],
         'command': ['node', '-e', '''
             const read = name => require('node:fs').readFileSync('/tls/' + name + '.pem');
@@ -141,5 +148,19 @@ if (( ${#overlays[@]} )); then
     socket.on("close", () => { if (!socket.authorized) process.exit(1); });
   ' < "$tmp/smtp/cert.pem"
   echo 'Worker verified the synthetic TLS endpoint through the SMTP forwarder'
+  # Use the directory's network and hosts file. The probe has no credentials.
+  docker run --rm -i --network "container:$project-keycloak" --pull never --read-only \
+    --cap-drop ALL --security-opt no-new-privileges "$project-platform:local" node -e '
+      const socket = require("node:tls").connect({
+        host:"smtp.example.test", port:465, servername:"smtp.example.test",
+        ca:require("node:fs").readFileSync(0), rejectUnauthorized:true
+      }, () => {
+        if (socket.remoteAddress !== "10.246.215.243") process.exit(1);
+        socket.end();
+      });
+      socket.setTimeout(5000, () => process.exit(1));
+      socket.on("close", () => { if (!socket.authorized) process.exit(1); });
+    ' < "$tmp/smtp/cert.pem"
+  echo 'Keycloak network verified the synthetic TLS endpoint through its own SMTP forwarder'
 fi
 python3 tests/operations/standalone-https.py "$project" "$tmp" "$@"

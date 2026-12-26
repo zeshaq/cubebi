@@ -167,12 +167,13 @@ test('observability stays internal, with bounded container logs and an optional 
   assert.equal(Number(config.cubestore.cpus),2);
 });
 
-for (const smtp of [false, true]) for (const ai of [false, true]) {
-  test(`standalone isolation with SMTP=${smtp} and scheduled AI=${ai}`, () => {
+for (const directory of [false, true]) for (const smtp of [false, true]) for (const ai of [false, true]) {
+  test(`standalone isolation with directory mail=${directory}, report SMTP=${smtp} and scheduled AI=${ai}`, () => {
     const overlays = ['worker', 'deliveries'];
     if (ai) overlays.push('ai', 'delivery-ai');
     overlays.push('standalone-https', 'isolated');
     if (smtp) overlays.push('isolated-smtp');
+    if (directory) overlays.push('isolated-keycloak-smtp');
     const { services: stack, networks } = configuration(overlays, {
       CUBEBI_TLS_DIR: '/synthetic',
       CUBEBI_PUBLIC_URL: 'https://reports.example.test:18450',
@@ -182,6 +183,7 @@ for (const smtp of [false, true]) for (const ai of [false, true]) {
     });
     const outside = { 'https-entry': 'front-port' };
     if (smtp) outside['smtp-egress'] = 'smtp-uplink';
+    if (directory) outside['directory-egress'] = 'directory-uplink';
     if (ai) outside.egress = 'uplink';
     for (const [name, service] of Object.entries(stack)) {
       const links = Object.keys(service.networks);
@@ -199,7 +201,10 @@ for (const smtp of [false, true]) for (const ai of [false, true]) {
     }
     assert.deepEqual(members('front-link'), ['https-entry', 'proxy']);
     // An early dynamic allocation can steal the other service's fixed IP.
-    for (const link of smtp ? ['front-link', 'smtp-link'] : ['front-link']) {
+    const links = ['front-link'];
+    if (smtp) links.push('smtp-link');
+    if (directory) links.push('directory-mail');
+    for (const link of links) {
       const addresses = members(link).map(name => stack[name].networks[link].ipv4_address);
       assert.ok(addresses.every(Boolean) && new Set(addresses).size === 2);
     }
@@ -212,6 +217,21 @@ for (const smtp of [false, true]) for (const ai of [false, true]) {
     assert.deepEqual(Object.keys(stack.worker.networks).sort(), [
       ...(ai ? ['agent-local'] : []), 'cubebi-net', ...(smtp ? ['smtp-link'] : []),
     ]);
+    assert.deepEqual(members('directory-mail'), directory ? ['directory-egress', 'keycloak'] : []);
+    assert.deepEqual(members('directory-uplink'), directory ? ['directory-egress'] : []);
+    if (directory) {
+      const relay = stack['directory-egress'];
+      assert.deepEqual(relay.command, ['node', 'dist/passthrough-main.js', 'directory-smtp']);
+      assert.deepEqual(relay.environment, {
+        CUBEBI_SMTP_HOST: 'smtp.example.test',
+        CUBEBI_SMTP_PORT: '587',
+        CUBEBI_SMTP_PEER: stack.keycloak.networks['directory-mail'].ipv4_address,
+      });
+      assert.deepEqual(stack.keycloak.extra_hosts, ['smtp.example.test=' + relay.networks['directory-mail'].ipv4_address]);
+      assert.deepEqual(relay.extra_hosts ?? [], []);
+    } else {
+      assert.deepEqual(stack.keycloak.extra_hosts ?? [], []);
+    }
     if (smtp) assert.deepEqual(stack['smtp-egress'].environment, {
       CUBEBI_SMTP_HOST: 'smtp.example.test',
       CUBEBI_SMTP_PORT: '587',

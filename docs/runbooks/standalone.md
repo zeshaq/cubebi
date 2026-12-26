@@ -83,7 +83,7 @@ On a clean, isolated host only, replace `config --quiet` with `up -d --build --w
 
 ## Isolate a fresh HTTPS copy
 
-Use this optional profile on a fresh test host with local Keycloak. Changing a running installation’s network can interrupt service. Keep the [HTTPS settings and private keys](#rehearse-https-with-local-keycloak) above. Check that the four /28 subnets starting at `10.246.30.48`, `.64`, `.80` and `.96` are free. The first two serve the HTTPS entry point and the last two serve optional SMTP.
+Use this optional profile on a fresh test host with local Keycloak. Changing a running installation’s network can interrupt service. Keep the [HTTPS settings and private keys](#rehearse-https-with-local-keycloak) above. Check that the /28 subnets starting at `10.246.30.48` and `.64` are free for HTTPS. Report mail uses `.80` and `.96`. Directory mail uses `.112` and `.128`.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.worker.yml \
@@ -93,7 +93,18 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The [isolated networks](/guide/network-isolation) leave only the HTTPS port on loopback. Mail is off even if the environment requests it. For separately approved SMTP, append `-f docker-compose.isolated-smtp.yml` before the command and use the [relay settings](/reference/configuration#standalone-delivery-settings). Use a fully qualified DNS name with TLS on 465 or mandatory STARTTLS on 587. The worker still requires `CUBEBI_MAIL_ENABLED=true`. Do not add Mailpit. For optional AI, insert the AI overlays before the standalone HTTPS overlay. Keep the same file list when starting and managing this copy. Never drop the isolation overlay to troubleshoot a delivery failure.
 
-For a separate automated rehearsal, run `./scripts/test-standalone-https.sh --isolated` in a source checkout. It uses an ephemeral loopback port, a temporary TLS endpoint on an internal Docker network and disposable PostgreSQL. The host requests a public page. The login and worker checks use temporary identities. The test sends no email, creates no schedule and makes no model call. It omits Cube and the agent. Validate the full installation, network policy and approved relay separately.
+If local Keycloak sends verification messages, also append `-f docker-compose.isolated-keycloak-smtp.yml`. Configure the realm separately with the **same approved hostname, port and TLS mode** as the forwarding service. The overlay leaves the realm settings unchanged. Only Keycloak maps the provider name to its private forwarder. The worker uses a different link. Neither forwarder receives credentials. Without the directory overlay, the isolated realm cannot reach an external mail server.
+
+Once all services are running, check the profile from the installation directory. The following example expects report mail, directory mail and scheduled AI. Omit the corresponding flag for each group you left out. The check expects the standard loopback port and the standalone services only.
+
+```sh
+CUBEBI_SLOT=0 ./scripts/verify-base-isolation.sh --standalone --smtp --directory-smtp --ai
+CUBEBI_SLOT=0 ./scripts/verify-egress.sh
+```
+
+Also verify the host firewall and DNS policy. Check TLS against the approved relay from both mail paths. A successful handshake does not establish inbox delivery. Send test messages only with the recipient’s approval.
+
+For a separate automated rehearsal, run `./scripts/test-standalone-https.sh --isolated` in a source checkout. It uses an ephemeral loopback port, a temporary TLS endpoint on the two internal SMTP test networks and disposable PostgreSQL. The host requests a public page. The login and worker checks use temporary identities. The test sends no email, creates no schedule and makes no model call. It omits Cube and the agent. Validate the full installation, network policy and approved relay separately.
 
 ## Enable scheduled AI on a development copy
 

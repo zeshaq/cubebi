@@ -89,7 +89,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 |---|---|---|
 | `CUBEBI_DELIVERIES` | Off in the base stack | The delivery overlay sets `true` on platform and worker. Include the worker overlay first. Delivery requires the local Keycloak directory, its directory client secret and standalone Cube. |
 | `CUBEBI_MAIL_ENABLED` | `false` | Set to `true` for the email option on both services. The recipient is the subscriber's current verified Keycloak address. |
-| `CUBEBI_SMTP_HOST` | Empty | Use the relay hostname or IP address without a URL scheme or port. The isolated SMTP profile requires a fully qualified DNS name and passes it to the worker and TCP forwarder. |
+| `CUBEBI_SMTP_HOST` | Empty | Use the relay hostname or IP address without a URL scheme or port. The isolated SMTP profile requires a fully qualified DNS name and passes it to the worker and TCP forwarder. For isolated Keycloak mail, configure that same hostname and port in the realm. See [directory mail](/runbooks/standalone#isolate-a-fresh-https-copy). |
 | `CUBEBI_SMTP_PORT` | `587` | Integer from 1 through 65535 without leading zeros. The worker uses implicit TLS on 465 and requires STARTTLS on other relay ports. The local Mailpit exception is described below. |
 | `CUBEBI_SMTP_PASSTHROUGH`, `CUBEBI_SMTP_PEER` | Unset | Fixed by the [isolated SMTP overlay](/runbooks/standalone#isolate-a-fresh-https-copy). The worker connects through `smtp-egress:2525` and verifies the original hostname. Only upstream 465 and 587 are supported. The forwarder accepts only the worker’s private IPv4 address. |
 | `CUBEBI_SMTP_FROM` | Empty | A single sender mailbox with a dotted domain, without a display name. |

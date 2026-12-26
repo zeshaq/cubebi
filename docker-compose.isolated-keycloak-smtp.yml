@@ -1,0 +1,48 @@
+# Optional after isolated.yml. Use only when the local realm is already
+# configured for the same approved SMTP hostname, port and TLS mode.
+services:
+  keycloak:
+    # Preserve the provider name for TLS, including STARTTLS. Only Keycloak
+    # sees this mapping. The forwarder resolves the real provider itself.
+    extra_hosts:
+      - "${CUBEBI_SMTP_HOST:?set the approved SMTP hostname}=10.246.30.115"
+    networks:
+      directory-mail:
+        ipv4_address: &directory 10.246.30.114
+    depends_on:
+      directory-egress: { condition: service_started }
+  directory-egress:
+    image: cubebi-platform:local
+    pull_policy: never
+    command: ["node", "dist/passthrough-main.js", "directory-smtp"]
+    environment:
+      CUBEBI_SMTP_HOST: ${CUBEBI_SMTP_HOST:?set the approved SMTP hostname}
+      CUBEBI_SMTP_PORT: ${CUBEBI_SMTP_PORT:-587}
+      CUBEBI_SMTP_PEER: *directory
+    networks:
+      directory-mail:
+        ipv4_address: 10.246.30.115
+      directory-uplink: {}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 1
+    pids_limit: 32
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      disable: true
+networks:
+  directory-mail:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.246.30.112/28
+  directory-uplink:
+    ipam:
+      config:
+        - subnet: 10.246.30.128/28

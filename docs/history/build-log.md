@@ -11375,3 +11375,9 @@ The first full browser run had 16 failures because the report checks omitted the
 The [optional isolation profile](/runbooks/standalone#isolate-a-fresh-https-copy) keeps the base services on internal Docker networks. Two keyless TCP forwarders reuse the platform image. One serves loopback HTTPS and the other restricts optional SMTP to the worker and a configured TLS endpoint. Both offline bundles include the overlays.
 
 The first copy failed because Docker assigned the worker's address to the SMTP forwarder. Review also identified the same risk when the proxy restarts. Both ends of each link now use distinct static addresses. The proxy's shell also refused a key with a named-user ACL even when the process could open it. The private copy grants read access to the mounting service through the temporary key’s group. Compose tests cover all four combinations of SMTP and scheduled AI. The disposable check uses a local TLS fixture with mail off. Verify the full release network, host policy and external relay separately under 3.1.2.
+
+## 2026-12-27 · Isolated directory mail
+
+The isolated worker can deliver report links, but its dedicated SMTP path excludes Keycloak. Added a [separate directory mail path](/runbooks/standalone#isolate-a-fresh-https-copy) for realm verification messages. Both paths keep the original provider name for TLS and use separate private links. The offline bundle includes the new overlay.
+
+The Compose checks cover eight configurations. The [runtime check](/guide/network-isolation#what-the-checks-look-at) compares the requested services, internal networks, peer membership and HTTPS port. Target deployment evidence remains separate from these tests.
