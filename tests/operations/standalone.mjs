@@ -87,8 +87,15 @@ try{
   await request('PUT',original,409,draft,'admin');
   const body={form:{every:'day',time:'09:15',timeZone:'Asia/Dhaka'},email:true,prompt:'What changed?'};
   const run=async()=>{
-    await request('POST',{},200,path+'/now');
+    const accepted=await request('POST',{},200,path+'/now');
+    assert.equal(accepted.requestId,requestedId);
+    const queued={requestId:requestedId,status:'queued'};
+    assert.deepEqual((await request('GET')).delivery.manual,queued);
     await request('POST',{},409,path+'/now');
+    await request('PUT',body,409);
+    await recover(pool,boss,handlers);
+    assert.deepEqual((await request('GET')).delivery.manual,queued);
+    await request('PUT',body,409);
     await tick(pool,boss,handlers);
     await tick(pool,boss,handlers);
     await dispatch(pool,boss,handlers);
@@ -103,6 +110,7 @@ try{
   const result=(await request('GET')).delivery;
   assert.equal(result.aiProvider,'deepseek');
   assert.equal(result.lastStatus,'ok');
+  assert.deepEqual(result.manual,{requestId:requestedId,status:'ok'});
   assert.equal(result.answer,'Private result');
   assert.equal(mail.length,1);
   assert.equal(mail[0].to,'subscriber@example.test');
@@ -146,6 +154,46 @@ try{
   assert.equal((await pool.query("SELECT state FROM schedules WHERE owner_sub=$1",[owner])).rows[0].state,'stopped');
   await pool.query('DELETE FROM reports WHERE id=$1',[id]);
   assert.equal((await pool.query('SELECT id FROM schedules WHERE owner_sub=$1',[owner])).rowCount,0);
+  // Exercise both sides of the worker handoff. A new report per case keeps
+  // the one-minute acceptance throttle intact without editing the audit log.
+  const emailOnly={...body,prompt:''};
+  for (const queued of [false,true]) for (const outcome of ['expire','cancel','overlap']) {
+    const report=(await pool.query(`INSERT INTO reports(name,query,owner_sub)
+      VALUES ('manual','{"measures":["sales.revenue"]}',$1) RETURNING id`,[owner])).rows[0].id;
+    const route='/reports/'+report+'/delivery';
+    await request('PUT',emailOnly,200,route);
+    const {requestId}=await request('POST',{},200,route+'/now');
+    const before=mail.length;
+    const get=async()=> (await request('GET',undefined,200,route)).delivery;
+    const identity=await pool.query(`SELECT d.id,s.id AS schedule FROM report_deliveries d
+      JOIN schedules s ON s.target_id=d.id AND s.kind='delivery' WHERE report_id=$1`,[report]);
+    const {id:target,schedule}=identity.rows[0];
+    if (queued) await tick(pool,boss,handlers);
+    if (outcome==='cancel') {
+      assert.equal((await request('DELETE',undefined,200,route)).cancelled,true);
+      assert.equal(await get(),null);
+    } else if (outcome==='expire') {
+      if (queued) await pool.query("UPDATE job_runs SET planned_for=now()-interval '6 hours 1 second' WHERE request_id=$1",[requestId]);
+      else await pool.query("UPDATE report_deliveries SET pending_accepted_at=now()-interval '6 hours 1 second' WHERE id=$1",[target]);
+    } else {
+      await pool.query(`UPDATE schedules SET next_run_at=date_trunc('minute',now()),
+        form=jsonb_set(form,'{time}',to_jsonb(to_char(now() AT TIME ZONE 'UTC','HH24:MI'))),
+        updated_at=now() WHERE id=$1`,[schedule]);
+    }
+    await recover(pool,boss,handlers);
+    await tick(pool,boss,handlers);
+    await dispatch(pool,boss,handlers);
+    const status=outcome==='expire'?'missed':outcome==='cancel'?'refused':'ok';
+    const history=await pool.query('SELECT status FROM job_runs WHERE request_id=$1',[requestId]);
+    assert.deepEqual(history.rows,[{status}]);
+    assert.equal(mail.length,before+Number(outcome==='overlap'));
+    if(outcome!=='cancel') assert.deepEqual((await get()).manual,{requestId,status});
+    if(outcome==='overlap') {
+      const skipped=await pool.query("SELECT reason FROM job_runs WHERE schedule_id=$1 AND trigger='schedule'",[schedule]);
+      assert.deepEqual(skipped.rows,[{reason:'still_running'}]);
+    }
+    await pool.query('DELETE FROM reports WHERE id=$1',[report]);
+  }
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();

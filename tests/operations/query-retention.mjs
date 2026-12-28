@@ -14,14 +14,22 @@ try {
   await upgrade(files.filter(f => f.version < '0032'));
   const report = await db.query("INSERT INTO reports(name,query,owner_sub) VALUES ('legacy','{}','owner') RETURNING id");
   const reportId = report.rows[0].id;
-  await db.query(`INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt)
-    VALUES ($1,'owner','issuer',false,'Summarize')`, [reportId]);
+  await db.query(`INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt,run_now)
+    VALUES ($1,'owner','issuer',false,'Summarize',true)`, [reportId]);
+  // An older pending request may have neither a request ID nor a surviving
+  // acceptance record. It must not become a fresh delivery on upgrade.
   await upgrade(files);
   await upgrade(files);
+  const pending = (await db.query(`SELECT pending_request_id AS id,
+    pending_accepted_at < now()-interval '6 hours' AS expired FROM report_deliveries WHERE report_id=$1`, [reportId])).rows[0];
+  assert.ok(pending.id && pending.expired);
+  await assert.rejects(db.query('UPDATE report_deliveries SET pending_accepted_at=NULL WHERE report_id=$1', [reportId]), {code: '23514'});
   const delivery = await db.query('SELECT prompt,ai_provider FROM report_deliveries WHERE report_id=$1', [reportId]);
   assert.deepEqual(delivery.rows, [{prompt: 'Summarize', ai_provider: 'anthropic'}]);
   await assert.rejects(db.query("UPDATE report_deliveries SET ai_provider='other' WHERE report_id=$1", [reportId]), {code: '23514'});
   await db.query('DELETE FROM reports WHERE id=$1', [reportId]);
+  const cancelled = await db.query('DELETE FROM job_runs WHERE request_id=$1 RETURNING status,reason', [pending.id]);
+  assert.deepEqual(cancelled.rows, [{status:'refused', reason:'target_gone'}]);
   const { rows: [legacy] } = await db.query('SELECT * FROM public.query_log');
   assert.equal(legacy.id, before.rows[0].id);
   assert.equal(legacy.duration_ms, 13);

@@ -143,11 +143,70 @@ describe('personal deliveries', () => {
       form,
       expect.any(Date),
     ]);
-    expect((await app.send(user, 'POST', path + '/now')).status).toBe(200);
+    const accepted = await app.send(user, 'POST', path + '/now');
+    expect(accepted.status).toBe(200);
+    expect(accepted.body).toHaveProperty('requestId', expect.any(String));
+    const pending = app.seen.find((q) => q.text.includes('SET run_now=true'));
+    expect(pending?.text).toContain('pending_accepted_at=clock_timestamp()');
+    expect(accepted.body).toEqual({ ok: true, requestId: pending?.values?.[1] });
     expect((await app.send(user, 'DELETE', path)).status).toBe(200);
     expect(app.records()).toEqual(
       ['delivery.save', 'delivery.now', 'delivery.delete'].map((action) => [action, 'ok', 'report', String(ID), '{}']),
     );
+  });
+
+  it('keeps the manual result visible alongside a later scheduled outcome', async () => {
+    const user = await app.session('explorer');
+    const delivery = {
+      form,
+      manual: { requestId: '9ecfc27c-95b1-4567-8595-d26f3302d518', status: 'ok' },
+      lastStatus: 'missed',
+      busy: false,
+      recent: true,
+      reason: '',
+    };
+    app.answer = (sql, values) => {
+      if (sql.includes('FROM report_deliveries d JOIN schedules s')) {
+        expect(sql).toContain("WHERE schedule_id=s.id AND trigger='now' ORDER BY id DESC");
+        expect(sql).toContain("action='delivery.now' AND actor_sub=d.owner_sub");
+        return { rows: [delivery] };
+      }
+      return app.world.answer(sql, values) ?? {};
+    };
+    expect((await app.send(user, 'GET', path)).body).toMatchObject({ delivery });
+  });
+
+  it('refuses replacement of an accepted request but allows explicit cancellation', async () => {
+    const user = await app.session('explorer');
+    app.answer = (sql, values) =>
+      sql.includes('FROM report_deliveries WHERE report_id')
+        ? { rows: [{ id: 17, email: true, prompt: '', run_now: true }] }
+        : (app.world.answer(sql, values) ?? {});
+    expect((await app.send(user, 'PUT', path, body)).status).toBe(409);
+    expect(app.texts().some((sql) => sql.includes('DELETE FROM report_deliveries'))).toBe(false);
+    expect((await app.send(user, 'DELETE', path)).body).toEqual({ ok: true, cancelled: true });
+    expect(app.records()).toEqual([['delivery.delete', 'ok', 'report', String(ID), '{}']]);
+  });
+
+  it.each(['queued', 'running', 'waiting', 'held'])('protects a %s run from replacement', async (status) => {
+    const user = await app.session('explorer');
+    let claimed = true;
+    app.answer = (sql, values) => {
+      if (sql.includes('FROM report_deliveries WHERE report_id'))
+        return { rows: [{ id: 17, email: true, prompt: '', run_now: false }] };
+      if (sql.includes('SELECT id FROM schedules')) return { rows: [{ id: 18 }] };
+      if (sql.includes('SELECT id,status FROM job_runs')) return { rows: [{ id: 19, status }] };
+      if (sql.includes('SELECT id FROM job_runs')) return { rowCount: claimed ? 0 : 1 };
+      return app.world.answer(sql, values) ?? {};
+    };
+    expect((await app.send(user, 'PUT', path, body)).status).toBe(409);
+    expect((await app.send(user, 'DELETE', path)).status).toBe(409);
+    expect(app.texts().some((sql) => sql.includes('DELETE FROM report_deliveries'))).toBe(false);
+    expect(app.records()).toEqual([]);
+    if (status === 'queued') {
+      claimed = false;
+      expect((await app.send(user, 'DELETE', path)).body).toEqual({ ok: true, cancelled: true });
+    }
   });
 
   it('rejects a stale approval and requires saving again when an AI delivery changes providers', async () => {
@@ -199,6 +258,9 @@ describe('personal deliveries', () => {
         ? { rows: Array.from({ length: 20 }, () => ({})) }
         : (app.world.answer(sql, values) ?? {});
     expect((await app.send(user, 'PUT', path, body)).status).toBe(409);
+    const quota = app.texts().find((sql) => sql.includes('SELECT 1 FROM report_deliveries WHERE owner_sub'));
+    expect(quota).toContain("s.state='stopped' AND s.reason='no_access'");
+    expect(quota).toContain('s.issuer=report_deliveries.issuer');
     expect(app.texts().some((sql) => sql.includes('INSERT INTO schedules'))).toBe(false);
     app.answer = (sql, values) => {
       if (sql.includes('FROM report_deliveries WHERE report_id'))
