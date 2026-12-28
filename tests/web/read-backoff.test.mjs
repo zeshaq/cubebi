@@ -15,8 +15,8 @@ test('only known read routes resume after the server delay, with bounded jitter'
     const res = await readWithBackoff(path, { method }, undefined, current, () => replies.shift(), ms => waits.push(ms));
     assert.equal(res.status, 200);
     assert.equal(waits.length, 2);
-    assert.ok(waits[0] >= 1000 && waits[0] < 4000);
-    assert.ok(waits[1] >= 3000 && waits[1] < 8000);
+    assert.ok(waits[0] >= 1000 && waits[0] < 6000);
+    assert.ok(waits[1] >= 3000 && waits[1] < 6000);
   }
 });
 

@@ -24,7 +24,9 @@ function pause(ms, signal) {
 export async function readWithBackoff(url, init, signal, stillCurrent, send, wait = pause) {
   let response = await send();
   if (response.status !== 429 || !eligible(url, init.method)) return response;
-  for (const spread of [3000, 5000]) {
+  // At 20 reads per second, a synchronized group can exhaust several
+  // seconds of refill. Spread the first wave widely to avoid a second rush.
+  for (const spread of [5000, 3000]) {
     const seconds = response.headers.get('Retry-After');
     if (!/^[1-3]$/.test(seconds) || !stillCurrent()) break;
     await wait(Number(seconds) * 1000 + Math.floor(Math.random() * spread), signal);
