@@ -4,6 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { printRoute } from '../../web/client/src/components/printRoute.js';
+import { sqlPrintReason } from '../../web/client/src/components/explore/sqlParams.js';
+
+test('SQL parameters block print even with defaults and never appear in the reason or route', () => {
+  for (const params of [undefined, false, []]) assert.equal(sqlPrintReason(params), '');
+  const required = { name: 'region', type: 'string' };
+  const reason = sqlPrintReason([required]);
+  assert.match(reason, /Print view is unavailable.*SQL.*parameters/);
+  assert.equal(sqlPrintReason([{ ...required, default: 'private value' }]), reason);
+  assert.equal(printRoute('#/print/reports/123?region=private%20value'), null);
+});
 
 test('a report print route keeps its id as a string and links back to the report', () => {
   assert.deepEqual(printRoute('#/print/reports/123'), { kind: 'reports', id: '123', back: '#/reports/123' });

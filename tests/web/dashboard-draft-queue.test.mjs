@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   requestFor, addWidth, addLanded, tilesOfReport, errorKey, sameThing,
-  withError, startRetry, clearDone, retryWanted,
+  withError, withoutError, startRetry, clearDone, retryWanted, noteEdit, queuedRequest,
 } from '../../web/client/src/components/dashboardChanges.js';
 import { layoutAfter } from '../../web/client/src/components/dashboard/layoutChanges.js';
 
@@ -216,6 +216,53 @@ test('insert, update and delete of a layout widget drain back to the layout that
   assert.equal(again.requests[1], null, 'the widget is already there after the first reply');
   assert.equal(again.requests[2], null, 'a chart is removed through the item API, not the layout');
   assert.equal(again.requests[3], null);
+});
+
+test('a 409 reread without the note keeps the exact Markdown through retries until discard or save', () => {
+  const markdown = '  # Local\n\n**unsaved**  \n';
+  const change = layoutChange('update', { widgetId: 'removed', patch: { markdown } });
+  const key = errorKey(change);
+  const latest = dashboard();
+  const original = { id: 'removed', type: 'text', markdown: 'Old', position: position(0, 6, 6, 3) };
+  const before = runQueue(latest, [layoutChange('insert', { widget: original })]).current;
+  assert.ok(queuedRequest(before, change).request);
+  let errors = withError({}, { change, message: 'Conflict', reread: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    errors = startRetry(errors, key);
+    const marked = errors[key];
+    assert.equal(startRetry(errors, key), null);
+    const result = queuedRequest(latest, marked.change);
+    assert.ok(result.conflict, 'a missing target must not reach the successful no-op branch');
+    assert.equal(result.request, undefined);
+    errors = withError(errors, { change: marked.change, message: result.conflict, reread: true });
+    assert.equal(retryWanted(errors, key, marked), false);
+    assert.equal(noteEdit(latest, errors[key].change).markdown, markdown);
+    assert.ok(Object.values(errors).some(error => !error.reloadOnly), 'navigation stays guarded');
+  }
+  assert.deepEqual(withoutError(errors, key), {});
+  const copyId = 'new-note';
+  const { request } = queuedRequest(latest, errors[key].change, copyId, true);
+  const saved = serverReply(latest, request);
+  assert.deepEqual(saved.layout.widgets.map(w => w.id), [...latest.layout.widgets.map(w => w.id), copyId]);
+  assert.equal(saved.layout.widgets.at(-1).markdown, markdown);
+  assert.equal(saved.layout.widgets.at(-1).type, 'text');
+  assert.deepEqual(queuedRequest(saved, change, copyId), { request: null }, 'lost response, copy already saved');
+  assert.deepEqual(clearDone(errors, change), {});
+  assert.ok(queuedRequest(before, change, copyId, true).conflict, 'original returned while creation waited');
+  assert.deepEqual(queuedRequest(runQueue(before, [change]).current, change), { request: null });
+});
+
+test('note recovery refuses a reused id or absent layout and preserves an empty edit', () => {
+  const change = layoutChange('update', { widgetId: 'region', patch: { markdown: '' } });
+  for (const current of [dashboard(), dashboard({ layout: null })]) {
+    const note = noteEdit(current, change);
+    assert.equal(note.markdown, '');
+    assert.equal(note.canCreate, false);
+    assert.ok(queuedRequest(current, change).conflict);
+    assert.ok(queuedRequest(current, change, 'copy', true).conflict);
+  }
+  const gone = layoutChange('update', { widgetId: 'gone', patch: { values: [] } });
+  assert.deepEqual(queuedRequest(dashboard(), gone), { request: null }, 'other layout no-ops stay settled');
 });
 
 test('deleting a filter widget in the queue strips its id from every exclude in the reply layout', () => {

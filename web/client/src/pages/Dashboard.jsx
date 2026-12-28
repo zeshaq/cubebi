@@ -43,7 +43,7 @@ import DrillPanel from '../components/interaction/DrillPanel.jsx';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
-  fieldLeft, focusAfterRemove, pendingKey, pendingValue, queryReady, requestFor, retryEnded, retryWanted, startRetry,
+  fieldLeft, focusAfterRemove, noteEdit, pendingKey, pendingValue, queryReady, queuedRequest, retryEnded, retryWanted, startRetry,
   viewChanged, withError, withoutError,
 } from '../components/dashboardChanges.js';
 import { DATE_RANGES, freshness } from '../format.js';
@@ -235,28 +235,33 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
   const allowed = mayRun(item.report, can);
   const type = sql ? 'table' : item.report.viz?.type || 'table';
   const tileId = widget?.id || 'tile-' + item.id;
-  const switched = useMemo(() => applySwitchers(item.report.query, tileId, allowed ? view.switchers : [], view.choices, view.cubes, view.visible),
-    [item.report.query, tileId, allowed, view.switchers, view.choices, view.cubes, view.visible]);
-  const options = useMemo(() => switchOptions(item.report.viz?.options, switched.renamed), [item.report.viz?.options, switched.renamed]);
+  const switched = useMemo(() => applySwitchers(item.report.query, tileId, allowed ? view.switchers : [], view.choices, view.cubes, view.visible, item.report.viz),
+    [item.report.query, item.report.viz, tileId, allowed, view.switchers, view.choices, view.cubes, view.visible]);
+  const viz = useMemo(() => switchOptions(item.report.viz, switched.renamed), [item.report.viz, switched.renamed]);
+  const options = viz?.options;
   const bindings = sql && allowed ? dashboardBindings(item.report.query, widget, view) : {};
   const mapping = allowed ? tileControls(bindings.remaining || view, tileId, switched.query, sql) : { controls: [], filters: [], warnings: [] };
   const rewritten = useFilteredSql({ sql: allowed && sql && !bindings.error ? item.report.query.sql : null, filters: mapping.filters });
   const makeQuery = (cross) => {
     if (sql) return rewritten.sql ? { sql: rewritten.sql, params: bindings.params } : null;
-    const q = !widget && !view.passed?.size ? item.report.query
+    const q = !widget && !view.passed?.size ? switched.query
       : filterQuery(switched.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed, view.timeZone);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
   };
   const query = withDashboardZone(makeQuery(view.cross), view.timeZone);
-  const base = highlight && !item.report.viz?.result && item.report.viz?.options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
+  const base = highlight && !viz?.result && options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
     ? withDashboardZone(makeQuery(null), view.timeZone) : null;
   const compare = base && JSON.stringify(base) !== JSON.stringify(query);
   const full = useCubeQuery(compare ? base : null, { slowAfter: SLOW_AFTER });
   const {
-    loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
-  } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json', viz: item.report.viz });
+    loading: pending, slow, stopped, error, reference, retry, stop, resultSet: answer, query: loaded, loadedAt,
+  } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json', viz });
+  // A previous answer can outlive a choice change, including a reset to saved fields.
+  const stale = Boolean(allowed && !sql && view.switchers.length && answer && JSON.stringify(loaded) !== JSON.stringify(query));
+  const resultSet = stale ? null : answer;
+  const loading = pending || (stale && !error && !stopped);
   // A newly mounted tile already loads its query. Never interrupt a slow query or restart a stopped one.
   const lastCycle = useRef(cycle);
   useEffect(() => {
@@ -633,7 +638,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   };
 
   /** Queue one change: sent after the changes before it, built from the dashboard as it is when its turn comes. */
-  const save = (change, { rereadFirst = false, retryOf = null, label = labelOf(change) } = {}) => {
+  const save = (change, { rereadFirst = false, retryOf = null, label = labelOf(change), createCopy = false } = {}) => {
     if (transitioning.current || !isEditing) return;
     const atGeneration = generation.current;
     const key = pendingKey(change);
@@ -649,7 +654,8 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
       const { [key]: gone, ...rest } = p;
       return rest;
     });
-    const fail = (error) => failed({ change, label, ...error });
+    const copyId = retryOf?.copyId ?? (createCopy ? crypto.randomUUID() : undefined);
+    const fail = (error) => failed({ change, label, copyId, ...error });
     // A retry goes ahead only while the error it was started from is still the one under its key (retryWanted): asked when
     // its turn comes and again after its read, right before its request is sent. Cancelled, it sends nothing, shows no
     // toast and leaves the errors as they are.
@@ -675,7 +681,12 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
         }
         if (retryOf) mark();
         const before = current.current;
-        const request = requestFor(before, change);
+        const { request, conflict } = queuedRequest(before, change, copyId, createCopy);
+        if (conflict) {
+          done();
+          fail({ reread: true, message: conflict });
+          return;
+        }
         if (!request) {
           // Already in effect (a "Try again" after the dashboard was read again, a tile already gone): nothing to send.
           done();
@@ -741,7 +752,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
     focusAfter.current = { button, places };
   };
   // "Try again": queued at most once per error (startRetry); the error stays, marked, until the retry's own outcome.
-  const retryError = (key) => {
+  const retryError = (key, createCopy = false) => {
     const next = startRetry(errorsNow.current, key);
     if (!next) return;
     holdFocus(key);
@@ -758,7 +769,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
         }
       });
     } else {
-      save(marked.change, { rereadFirst: !marked.reread, retryOf: marked, label: marked.label });
+      save(marked.change, { rereadFirst: !marked.reread, retryOf: marked, label: marked.label, createCopy });
     }
   };
   const dismissError = (keys) => {
@@ -952,6 +963,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   const errorBlock = ([key, error]) => {
     const outside = errorPlace(error, where) !== errorHome(error.change);
     const what = errorWhat(error, strings, outside);
+    const note = !error.reloadOnly && noteEdit(d, error.change, error.copyId);
     const extra = [error.landed && strings.addLanded, !error.reloadOnly && !error.reread && strings.rereadFailed].filter(Boolean);
     return (
       <div key={key} data-error={key} onFocus={() => holdFocus(key)}>
@@ -965,6 +977,15 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
         />
         {!error.reloadOnly && error.change.kind === 'meta' &&
           <p className="small">Your unsaved value <strong>{error.change.value || '(empty)'}</strong></p>}
+        {note && <div className="field">
+          <label>Unsaved Markdown
+            <textarea readOnly rows={4} value={note.markdown} />
+          </label>
+          {note.canCreate && isEditing && <div className="row">
+            <span>The original note was removed.</span>
+            <Button disabled={Boolean(error.retrying)} onClick={() => retryError(key, true)}>Save as new note</Button>
+          </div>}
+        </div>}
       </div>
     );
   };

@@ -1,3 +1,18 @@
+import { compileFormula } from '../result/formula.js';
+import { resultOptions } from '../result/options.js';
+
+// Check the saved expressions with the same grammar used to display them.
+// A replacement must leave every formula valid without rewriting its meaning.
+function supportsMeasures(calculated, measures) {
+  if (!Array.isArray(calculated)) return true;
+  try {
+    for (const field of calculated) compileFormula(field.formula, measures);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Preserve saved query filters and bind a replacement only when one grouping
 // or measure matches. The effective metadata must still allow both members.
 function renameOrder(order, from, to) {
@@ -20,7 +35,7 @@ export function switchFields(cubes) {
   return fields;
 }
 
-export function applySwitchers(query, widgetId, switchers, choices = new Map(), cubes = [], fields = switchers.length ? switchFields(cubes) : null) {
+export function applySwitchers(query, widgetId, switchers, choices = new Map(), cubes = [], fields = switchers.length ? switchFields(cubes) : null, viz) {
   const labels = [];
   const warnings = [];
   const renamed = new Map();
@@ -63,10 +78,15 @@ export function applySwitchers(query, widgetId, switchers, choices = new Map(), 
       warn('Overlapping field choices.'); continue;
     }
     claimed.add(from);
+    const members = query[to.role].map(m => m === from ? selected : m);
+    if (from !== selected && to.role === 'measures' && !supportsMeasures(resultOptions(viz).calculated, members)) {
+      warn('A calculated field needs the original measure. This tile keeps it.');
+      continue;
+    }
     labels.push('Showing ' + (to.shortTitle || to.title || selected));
     if (from === selected) continue;
     renamed.set(from, selected);
-    query = { ...query, [to.role]: query[to.role].map(m => m === from ? selected : m),
+    query = { ...query, [to.role]: members,
       ...(query.order && { order: renameOrder(query.order, from, selected) }) };
   }
   return { query, warnings, labels, renamed };

@@ -9,16 +9,15 @@
 //
 // Saving changes only what the person changed (pattern 8 of plan 2.0, step 2 of package 4): a saved report whose fields,
 // time settings, filters, sort and row limit are as loaded stores its query as loaded (queryToStore), whatever its shape
-// (no row limit, `segments`, `timezone`, …); only a change to them stores the query in the builder's shape, with the row
-// limit 500 when it had none. Whether something changed is decided after the same normalising on both sides
+// (no row limit, `segments`, `timezone`, …). Edits patch the changed fields and supply the default limit if missing.
+// Whether something changed is decided after the same normalising on both sides
 // (queryChanged), so opening a report and changing nothing never marks it.
 //
 // Two things a stored query can hold that the builder's shape cannot are kept in the builder's state so that the page can
 // show them truly and a change to them counts (fix round 1 of the package, after G2 pass 1): `noLimit`, set by normalize
 // when the stored query has no row limit (the field then shows none, and a typed 500 is a change), and a filter the page
 // cannot draw as a member row (`keptAsStored`: a group `or` / `and`, `{}`, the old `dimension` key, anything without a
-// `member`; fix round 2), shown as one line and removable. A change stores the builder's shape, which has a row limit
-// and none of those filters, as before.
+// `member`; fix round 2), shown as one line and removable.
 
 export const OPERATORS = {
   string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
@@ -70,12 +69,11 @@ export function normalize(q) {
 }
 
 /**
- * Whether a stored filter is one the page cannot draw as a member row and keeps as stored: anything that is not an
- * object with a `member` name (a group `or` / `and`, `{}`, the old `dimension` key, a value that is not an object). Fails
- * closed: whatever is not plainly one member's condition is kept, never shown as another member.
+ * Keep groups, legacy filters and conditions whose values the text editor cannot display as read-only rows.
  */
 export function keptAsStored(f) {
-  return !f || typeof f !== 'object' || typeof f.member !== 'string' || f.member === '';
+  return !f || typeof f !== 'object' || typeof f.member !== 'string' || f.member === ''
+    || !f.operator || (f.values != null && !Array.isArray(f.values));
 }
 
 /**
@@ -89,10 +87,14 @@ export function limitField(q, runsStored) {
   return { value: q.limit, empty: 'default' };
 }
 
-/** The query that is run and saved: the builder's bits stripped (as before, byte for byte). */
+/** New reports and SQL conversion use only the builder's supported fields. */
 export function toCubeQuery(q) {
+  return projectedQuery(q, false);
+}
+
+function projectedQuery(q, keepStoredFilters) {
   const out = { measures: q.measures, dimensions: q.dimensions, timeDimensions: q.timeDimensions, limit: Number(q.limit) || DEFAULT_LIMIT };
-  const filters = q.filters.filter((f) => f && f.member && f.operator && (NO_VALUE_OPS.has(f.operator) || f.values?.length));
+  const filters = q.filters.filter((f) => keptAsStored(f) ? keepStoredFilters : NO_VALUE_OPS.has(f.operator) || f.values?.length);
   if (filters.length) out.filters = filters;
   if (Object.keys(q.order).length) out.order = q.order;
   return out;
@@ -147,6 +149,16 @@ export function removeFilter(q, index) {
 /** The values typed into a filter's value field ("a, b" gives ["a", "b"]). */
 export function filterValues(text) {
   return String(text ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** A draft belongs to one unchanged row, even when another row is removed or the report is reset. */
+export function filterText(filter, draft) {
+  return draft?.filter === filter ? draft.text : (filter.values || []).join(', ');
+}
+
+export function commitFilter(q, index, draft) {
+  if (!draft || q.filters[index] !== draft.filter || draft.text === filterText(draft.filter)) return q;
+  return updateFilter(q, index, { values: filterValues(draft.text) });
 }
 
 /** The sort as [member, direction]; ['', 'desc'] when there is none. */
@@ -208,33 +220,19 @@ export function sameQuery(a, b) {
   return canonical(a) === canonical(b);
 }
 
-/** What a query holds beyond the builder's shape: whether it has no row limit, and the filters kept as stored. */
-function extras(q) {
-  return { noLimit: Boolean(q.noLimit), kept: q.filters.filter(keptAsStored) };
-}
-
 /**
  * Whether the builder's query differs from a stored one, both read through the same normalising: the builder's shape,
  * whether a row limit is set, and the filters kept as stored.
  */
 export function queryChanged(stored, q) {
-  const s = normalize(stored);
-  return !sameQuery(toCubeQuery(s), toCubeQuery(q)) || !sameQuery(extras(s), extras(q));
+  return queryToStore(stored, q) !== stored;
 }
 
 /**
- * The builder's state once `sent` is stored: what the stored query no longer holds is dropped from it too (the filters
- * kept as stored, and "no row limit" once a limit is stored), so that the report is not marked changed for it. Anything
- * else the person changed meanwhile stays.
+ * Clear "no row limit" once a limit is stored. Keep edits made while the request was in flight.
  */
 export function afterSave(q, sent) {
-  let out = q;
-  const sentFilters = list(sent?.filters);
-  if (!sentFilters.some(keptAsStored) && out.filters.some(keptAsStored)) {
-    out = { ...out, filters: out.filters.filter((f) => !keptAsStored(f)) };
-  }
-  if (out.noLimit && sent && sent.limit !== undefined && sent.limit !== null) out = { ...out, noLimit: false };
-  return out;
+  return q.noLimit && sent?.limit != null ? { ...q, noLimit: false } : q;
 }
 
 /**
@@ -247,13 +245,26 @@ export function resultShown({ ready, resultSet, loadedQuery, error, stopped, dro
 }
 
 /**
- * The query a save stores: for a saved report (`stored` is its query as loaded or last saved), that query as it is, unless
- * the person changed the fields, time settings, filters, sort or row limit; then, and for a new report (`stored` null),
- * the builder's query.
+ * Run and save the same query. Compare editable fields in builder form, but leave untouched fields in
+ * their original wire format (including absent lists, array order and unsupported filter shapes).
  */
 export function queryToStore(stored, q) {
-  if (stored && !queryChanged(stored, q)) return stored;
-  return toCubeQuery(q);
+  if (!stored) return toCubeQuery(q);
+  const original = normalize(stored);
+  const before = projectedQuery(original, true);
+  const next = projectedQuery(q, true);
+  if (Boolean(original.noLimit) === Boolean(q.noLimit) && sameQuery(before, next)) return stored;
+  const out = { ...stored, limit: next.limit };
+  // A confirmed view switch starts from emptyQuery(), without the previous view's segments or other options.
+  for (const key of Object.keys(stored)) {
+    if (!Object.hasOwn(q, key)) delete out[key];
+  }
+  for (const key of ['measures', 'dimensions', 'timeDimensions', 'filters', 'order']) {
+    if (sameQuery(before[key], next[key])) continue;
+    if (next[key] === undefined) delete out[key];
+    else out[key] = next[key];
+  }
+  return out;
 }
 
 /**

@@ -209,6 +209,13 @@ too, one row per request. Recent entries are at
 Explorer gets `403 {"error":"Not allowed for your role"}`
 ([Roles and permissions](/reference/configuration#roles-and-permissions)).
 
+## Edit a saved query in Explore
+
+In Explore, type or paste filter values separated by commas. Press Enter or move to another
+field to apply the full list. Changing only the row limit keeps the saved report’s time zone,
+offset, segments and filters. Explore identifies filters it cannot edit. You can remove one
+explicitly or leave it in the query.
+
 ## Explore with Semantic SQL
 
 Developers and Admins can choose **Semantic SQL** in Explore. Try this query against the sample data.

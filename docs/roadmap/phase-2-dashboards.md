@@ -8,6 +8,10 @@ earlier versions. Readers can switch fields and time grains. Explore supports ra
 The [dashboard hardening tasks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) track the
 production review findings separately from this completed feature milestone.
 
+The R07–R11 regression checks cover [parameterized print links](/guide/downloads), filter entry,
+row-limit edits, [note recovery and measure switches](/guide/dashboards). These fixes leave
+the feature milestone unchanged.
+
 **Depends on:** Phase 1 (reports, permissions). **Research:** [01 Charts and dashboards](/cloud-vs-core/findings/01-charts-dashboards),
 [02 Exploration](/cloud-vs-core/findings/02-explore-analyze).
 

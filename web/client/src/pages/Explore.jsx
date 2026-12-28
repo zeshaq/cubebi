@@ -13,7 +13,7 @@ import TableSettings from '../components/table/TableSettings.jsx';
 import Chart, { DataTable, VIZ_TYPES, describe } from '../components/Chart.jsx';
 import { deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
-  OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, keptAsStored, limitField,
+  OPERATORS, addFilter, afterSave, commitFilter, copyName, customRange, emptyQuery, filterText, holdsChoices, keptAsStored, limitField,
   matchesSearch, memberKind, newBody, noValue, normalize, queryToStore, removeFilter, resultShown, saveAction, saveBody,
   setLimit, setSortDirection, setSortMember, setTime, sortEntry, sortable, suggestName, toCubeQuery, toggleMember,
   unsavedChanges, updateFilter, withCurrent,
@@ -164,8 +164,7 @@ const strings = {
   limit: 'Row limit',
   noLimit: "None: Cube's default",
   defaultLimit: '500 (the default)',
-  keptFilter: 'A stored filter this page cannot show in parts, kept as stored. It applies while the report is as saved.',
-  keptFilterOff: 'A stored filter this page cannot show in parts. It is not applied to what is shown now; Reset to saved brings it back, and Save stores the report without it.',
+  keptFilter: 'This filter is included as stored. You can remove it, but cannot edit it here.',
   removeKept: (i) => `Remove filter ${i} (kept as stored)`,
   chartType: 'Chart type',
   // Switching the view
@@ -250,8 +249,9 @@ function useGeneratedSql(query, active) {
  * the field still takes typed values. The read is aborted when the filter's field changes or the page goes. Each row has
  * its own suggestion list.
  */
-function ValueInput({ view, filter, label, onChange }) {
+function ValueInput({ view, filter, label, draft, onDraft, onCommit }) {
   const listId = useId();
+  const composing = useRef(false);
   const [options, setOptions] = useState([]);
   const member = filter.member;
   const isDim = Boolean(member && view?.dimensions.some((d) => d.name === member && d.type === 'string'));
@@ -275,8 +275,20 @@ function ValueInput({ view, filter, label, onChange }) {
         list={listId}
         aria-label={label}
         placeholder={isDim ? strings.valuesPlaceholder : strings.valuePlaceholder}
-        value={(filter.values || []).join(', ')}
-        onChange={(e) => onChange(filterValues(e.target.value))}
+        value={filterText(filter, draft)}
+        onChange={(e) => onDraft({ filter, text: e.target.value })}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          composing.current = false;
+          onCommit({ filter, text: e.currentTarget.value });
+        }}
       />
       <datalist id={listId}>{options.map((o) => <option key={o} value={o} />)}</datalist>
     </>
@@ -324,6 +336,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || (chat?.q && viewOf(chat.q)) || null);
   const [q, setQ] = useState(handed?.q || chat?.q || emptyQuery());
+  const [filterDraft, setFilterDraft] = useState(null);
   const [result, setResult] = useState(() => resultOptions(handed?.saved?.viz));
   const [options, setOptions] = useState(handed?.saved?.viz?.options);
   const [type, setType] = useState(handed?.type || chat?.type || 'bar');
@@ -474,11 +487,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, !workspace && tab === 'query' && sqlAllowed && ready);
   const changes = saved ? unsavedChanges(saved, { name, q, type, options, result }) : null;
-  // Whether the query that runs is the stored one (nothing changed it): the Row limit field and the kept filters' line
-  // say what applies then.
+  // The Row limit placeholder reflects whether the stored query runs unchanged.
   const runsStored = Boolean(saved) && runQuery === saved.query;
   const limit = limitField(q, runsStored);
-  const dirty = Boolean(changes?.any);
+  const dirty = Boolean(changes?.any || (filterDraft && q.filters.includes(filterDraft.filter)
+    && filterDraft.text !== filterText(filterDraft.filter)));
   // For the app around the page: a new report with anything chosen, or a saved one that differs, is not loaded away.
   const unsaved = saved ? dirty : holdsChoices(q);
   useEffect(() => {
@@ -492,6 +505,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
 
   // ---- Fields ------------------------------------------------------------------------------------------------------
   const switchView = (v) => {
+    setFilterDraft(null);
     setViewName(v);
     setQ(emptyQuery());
     setResult({});
@@ -566,8 +580,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     try {
       const updated = await api.put(`/api/reports/${id}`, body);
       if (!alive.current) return;
-      // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark. What the
-      // stored query no longer holds (a filter group, "no row limit") leaves the builder's state too (afterSave).
+      // "Last saved" is what was sent. A field changed meanwhile keeps the mark.
       setSaved({ ...updated, ...body });
       setQ((p) => afterSave(p, body.query));
       if (root.current?.querySelector('[data-save-error]')?.contains(document.activeElement)) focusAfter(saveButton);
@@ -585,6 +598,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     focusAfter(saveButton);
   };
   const resetToSaved = () => {
+    setFilterDraft(null);
     setName(saved.name);
     setQ(normalize(saved.query));
     setOptions(saved.viz?.options);
@@ -1119,7 +1133,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                       if (keptAsStored(f)) {
                         return (
                           <div key={i} className="filter filter-group" role="group" aria-label={strings.filterLabel(n)} data-kept-filter>
-                            <p className="muted small">{runsStored ? strings.keptFilter : strings.keptFilterOff}</p>
+                            <p className="muted small">{strings.keptFilter}</p>
                             <Button variant="link" data-remove-filter aria-label={strings.removeKept(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
                           </div>
                         );
@@ -1133,7 +1147,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                             {ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                             {!ops.some(([v]) => v === f.operator) && <option value={f.operator}>{f.operator}</option>}
                           </select>
-                          <ValueInput view={view} filter={f} label={strings.filterValue(n)} onChange={(values) => update((p) => updateFilter(p, i, { values }))} />
+                          <ValueInput view={view} filter={f} label={strings.filterValue(n)}
+                            draft={filterDraft} onDraft={setFilterDraft} onCommit={(draft) => {
+                              setFilterDraft(null);
+                              update((p) => commitFilter(p, i, draft));
+                            }} />
                           <Button variant="link" data-remove-filter aria-label={strings.removeFilter(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
                         </div>
                       );

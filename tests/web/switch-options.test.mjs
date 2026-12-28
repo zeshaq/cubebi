@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { switchOptions } from '../../web/client/src/components/dashboard/switchOptions.js';
+import { applySwitchers } from '../../web/client/src/components/dashboard/switchQuery.js';
+import { rankingQuery } from '../../web/client/src/components/result/plan.js';
+import { resultOptions } from '../../web/client/src/components/result/options.js';
 
 const renamed = new Map([
   ['sales.revenue', 'sales.units'],
@@ -36,6 +39,40 @@ const fullOptions = () => ({
     pivot: ['sales.channel'],
     totals: { row: true, column: false, subtotals: 1 },
   },
+});
+
+test('Top N follows both bindings even without a chart options section', () => {
+  const topN = Object.freeze({ n: 4, by: 'sales.channel', measure: 'sales.revenue', other: true });
+  const viz = Object.freeze({ type: 'bar', result: Object.freeze({ topN, compare: 'year' }) });
+  const next = switchOptions(viz, renamed);
+  assert.deepEqual(next, { type: 'bar', result: { compare: 'year',
+    topN: { ...topN, by: 'sales.region', measure: 'sales.units' } } });
+  assert.equal(switchOptions(next, renamed), next);
+});
+
+test('successive choices and reset derive ranking, query and display from the saved report', () => {
+  const measures = ['sales.revenue', 'sales.units', 'sales.profit'];
+  const cubes = [{ measures: measures.map(name => ({ name })) }];
+  const widget = { id: 'metric', type: 'field-switcher', members: measures, default: 'sales.units' };
+  const query = { measures: ['sales.revenue'], dimensions: ['sales.channel'], order: { 'sales.revenue': 'desc' } };
+  const viz = { type: 'combo', options: fullOptions(), result: {
+    topN: { n: 5, by: 'sales.channel', measure: 'sales.revenue', other: false },
+  } };
+  const before = structuredClone({ query, viz });
+  for (const choice of ['sales.units', 'sales.profit', 'sales.units', null]) {
+    const expected = choice ?? 'sales.revenue';
+    const out = applySwitchers(query, 'tile-1', [widget], new Map([['metric', choice]]), cubes, undefined, viz);
+    const effective = switchOptions(viz, out.renamed);
+    const rank = rankingQuery(out.query, resultOptions(effective).topN);
+    assert.deepEqual(out.query.order, { [expected]: 'desc' });
+    assert.deepEqual(rank.measures, [expected]);
+    assert.deepEqual(rank.order, [[expected, 'desc'], ['sales.channel', 'asc']]);
+    assert.equal(rank.filters[0].member, expected);
+    assert.equal(effective.options.combo.lines[0], expected);
+    assert.equal(effective.options.series[0].id.at(-1), expected);
+    if (!choice) assert.equal(effective, viz);
+  }
+  assert.deepEqual({ query, viz }, before);
 });
 
 test('retargets table columns, pivot and rules, keeping other fields', () => {

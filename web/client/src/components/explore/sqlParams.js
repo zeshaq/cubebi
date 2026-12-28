@@ -48,6 +48,11 @@ function lookup(values, name) {
   return { present: false };
 }
 
+// Print routes carry only a report id and cannot reproduce parameter choices.
+export function sqlPrintReason(definitions) {
+  return definitions?.length ? 'Print view is unavailable for SQL reports with parameters.' : '';
+}
+
 export function bindParams(params, values) {
   try {
     if (!Array.isArray(params)) throw new Error('params must be an array');
