@@ -11399,3 +11399,9 @@ The [pilot update](/runbooks/standalone#isolated-private-pilot-27-december-2026)
 ## 2026-12-27 · Standalone model impact preview
 
 The [view editor](/guide/semantic-model#edit-a-view-draft) displayed the length of a limited result as the total number of matches. Validation and save now check one extra row and flag partial lists without returning more than 101 references. Disposable PostgreSQL checks covered 100, 101 and 102 matches, Viewer refusal and stale revisions. Chromium checked the warning and its removal on desktop and narrow screens. The preview still searches stored report queries and cannot certify a model change.
+
+## 2026-12-28 · Standalone image scanning in CI
+
+The filesystem scan missed packages supplied by runtime images. The [dependency workflow](/guide/dependency-policy) now builds or pulls the eleven images on a disposable runner. It counts shared images once and limits public output to high and critical counts per image. Trivy can read only local Docker images for this check.
+
+Tests use the standalone Compose files without a running daemon. They cover a missing relay, conflicting or unpinned upstreams, unexpected images, scanner errors and invalid reports. The independent review of the finished release remains open under [6.1.7](/roadmap/phase-6-hardening-packaging).
