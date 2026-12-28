@@ -1,4 +1,5 @@
 import { RETURN_KEY, toKeep } from './components/returnRoute.js';
+import { readWithBackoff } from './readBackoff.js';
 import cube from '@cubejs-client/core';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -173,13 +174,14 @@ export function retrySessionRequests() {
 
 async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false }) {
   const retry = () => fetchWithAuth(url, init, options, state);
-  let res;
-  try {
-    const governedRead = currentUser?.governed && url.startsWith('/cubejs-api/');
-    res = await fetch(url, governedRead ? { ...init, cache: 'no-store' } : init);
-  } catch (e) {
-    throw e;
-  }
+  const session = currentUser;
+  const token = csrfToken;
+  const governedRead = session?.governed && url.startsWith('/cubejs-api/');
+  const send = () => fetch(url, governedRead ? { ...init, cache: 'no-store' } : init);
+  const res = session && !session.governed
+    ? await readWithBackoff(url, init, init.signal ?? options.signal,
+      () => currentUser === session && token === csrfToken, send)
+    : await send();
   if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
   if (res.status === 403) {
     // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).

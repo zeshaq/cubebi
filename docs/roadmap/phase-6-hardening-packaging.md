@@ -68,6 +68,10 @@ can proceed as soon as the affected features are available.
 
 ### 6.7 Dashboard hardening
 
+Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
+[bounded retries](/guide/dashboards) after short traffic-limit refusals.
+Server budgets are unchanged. Sustained 16-user capacity remains unverified.
+
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
 Development regression tests cover all eight tasks. The release candidate still needs the checks below.
 
