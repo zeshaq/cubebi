@@ -80,8 +80,9 @@ const Content = memo(function Content({ widget, context }) {
   if (widget.type === 'chart') {
     const item = items.get(widget.id);
     if (!item) return null;
+    // Print flows vertically. Give compact charts room for labels that have no hover fallback.
     const height = widget.position && !context.narrow
-      ? Math.max(120, pixelsOf(widget.position, 0).height - (editing ? 122 : 106))
+      ? Math.max(context.paper ? 280 : 120, pixelsOf(widget.position, 0).height - (editing ? 122 : 106))
       : 280;
     return renderChart(widget, item, height);
   }
