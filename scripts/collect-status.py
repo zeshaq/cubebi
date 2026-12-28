@@ -1,6 +1,7 @@
 """Read a bounded set of service states. Never include Docker logs, config or response bodies."""
 import datetime
 import json
+import re
 import subprocess
 import sys
 
@@ -24,30 +25,91 @@ Promise.all(process.argv.slice(1).map(async url => {
 """
 ONCE = ("db-setup", "migrate", "realm")
 OPTIONAL = ("worker", "renderer", "docs")
+BASE = ("proxy", "platform", "db", "keycloak", "cube", "cube-refresh", "cubestore", *ONCE)
+EXTRA = ("mailpit", "https-entry", "smtp-egress", "directory-egress", "agent", "egress")
+OVERLAYS = {
+    "docs": ("docs",),
+    "mailpit": ("mailpit", "worker"),
+    "delivery-ai": ("worker", "agent", "egress"),
+    "worker": ("worker",),
+    "deliveries": ("worker",),
+    "renderer": ("renderer",),
+    "standalone-https": ("worker",),
+    "isolated": ("https-entry",),
+    "isolated-smtp": ("https-entry", "worker", "smtp-egress"),
+    "isolated-keycloak-smtp": ("https-entry", "directory-egress"),
+    "ai": ("agent", "egress"),
+}
+STATE = "{{.State.Status}} {{.State.ExitCode}} {{if .State.Health}}{{.State.Health.Status}}{{end}}"
+# Only the proxy's public origin and TLS switch are needed. Never dump the environment.
+FRONT = ('{{range .Config.Env}}{{if or (eq . "CUBEBI_PROXY_TLS=1") '
+         '(eq (index (split . "=") 0) "CUBEBI_PUBLIC_URL")}}{{println}}{{.}}{{end}}{{end}}')
+DNS_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+HTTPS_ORIGIN = re.compile(rf"https://({DNS_LABEL}(?:\.{DNS_LABEL})*)(?::([0-9]{{1,5}}))?/?")
 
 
 def command(*args):
     try:
         return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, text=True, check=True, timeout=8).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
 
 
-def collect(prefix, port):
-    names = ["proxy", "platform", "db", "keycloak", "cube", "cube-refresh", "cubestore", *ONCE, *OPTIONAL]
-    inventory = command("docker", "ps", "-a", "--format", "{{.Names}}")
+def inventory_for(prefix):
+    # Compose records the overlay list on sibling containers too, even when
+    # the service we need to report has been removed.
+    inventory = command("docker", "ps", "-a", "--filter", "name=^/" + prefix + "-",
+                        "--format", '{{.Names}}|{{.Label "com.docker.compose.project.config_files"}}')
     if inventory is None:
         raise SystemExit("Cannot list Docker containers. Check the local Docker daemon and access.")
-    available = set(inventory.splitlines())
+    names = {prefix + "-" + name + suffix: name
+             for name in (*BASE, *OPTIONAL, *EXTRA) for suffix in ("", "-1")}
+    containers, files = {}, set()
+    for line in inventory.splitlines():
+        container, _, paths = line.partition("|")
+        if container in names:
+            containers[names[container]] = container
+            files.update(p.rsplit("/", 1)[-1] for p in paths.split(","))
+    overlays = {key for key in OVERLAYS if f"docker-compose.{key}.yml" in files}
+    required = {name for key in overlays for name in OVERLAYS[key]}
+    if "agent" in containers or "egress" in containers:
+        required.update(OVERLAYS["ai"])
+    tls = "standalone-https" in overlays or "https-entry" in required or "https-entry" in containers
+    return containers, required, tls
+
+
+def front_probe(port, settings, tls):
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        return False
+    curl = ("curl", "-q", "--noproxy", "*", "-s", "-o", "/dev/null",
+            "-w", "%{http_code}", "--max-time", "4", "--max-redirs", "0")
+    origin = settings.get("CUBEBI_PUBLIC_URL", "")
+    if tls or settings.get("CUBEBI_PROXY_TLS") == "1" or origin.startswith("https:"):
+        match = HTTPS_ORIGIN.fullmatch(origin)
+        if not match or len(match[1]) > 253 or not 1 <= int(match[2] or "443") <= 65535:
+            return False
+        # Keep Host, SNI and curl's normal trust and hostname checks. Override
+        # only the TCP destination, including when the public port differs.
+        return command(*curl, "--proto", "=https", "--connect-to", "::127.0.0.1:" + port,
+                       origin.rstrip("/") + "/api/health") == "200"
+    return command(*curl, "http://127.0.0.1:" + port + "/api/health") == "200"
+
+
+def collect(prefix, port):
+    containers, required, tls = inventory_for(prefix)
+    names = [*BASE, *OPTIONAL, *(n for n in EXTRA if n in required or n in containers)]
     services = {}
+    front = None
     for name in names:
-        container = prefix + "-" + name + ("-1" if name == "docs" else "")
-        state, detail = ("off", "Optional") if name in OPTIONAL else ("failed", "Missing")
-        if container in available:
-            info = command("docker", "container", "inspect", "-f",
-                           "{{.State.Status}} {{.State.ExitCode}} {{if .State.Health}}{{.State.Health.Status}}{{end}}",
-                           container)
+        optional = name in OPTIONAL and name not in required
+        state, detail = ("off", "Optional") if optional else ("failed", "Missing")
+        if name in containers:
+            template = STATE + FRONT if name == "proxy" else STATE
+            info = command("docker", "container", "inspect", "-f", template, containers[name])
+            if info and name == "proxy" and info.startswith("running "):
+                info, *settings = info.splitlines()
+                front = dict(item.split("=", 1) for item in settings if "=" in item)
             if not info:
                 state, detail = "unknown", "Inspection unavailable"
             elif name in ONCE and info == "exited 0":
@@ -71,11 +133,14 @@ def collect(prefix, port):
             svc["state"] = "healthy"
 
     urls = [url for endpoints in PROBES.values() for url in endpoints]
-    raw = command("docker", "exec", prefix + "-platform", "node", "-e", PROBE_JS, *urls)
-    if raw:
-        results = json.loads(raw)
-        if len(results) != len(urls) or not all(isinstance(v, bool) for v in results):
-            raise SystemExit("Unexpected health probe output.")
+    raw = None
+    if "platform" in containers:
+        raw = command("docker", "exec", containers["platform"], "node", "-e", PROBE_JS, *urls)
+    try:
+        results = json.loads(raw or "null")
+    except ValueError:
+        results = None
+    if isinstance(results, list) and len(results) == len(urls) and all(isinstance(v, bool) for v in results):
         answers = iter(results)
         for name, endpoints in PROBES.items():
             for url in endpoints:
@@ -84,12 +149,14 @@ def collect(prefix, port):
         for name in PROBES:
             if services[name]["state"] == "healthy":
                 services[name].update(state="unknown", detail="Probe unavailable")
-    record("proxy", "/api/health", command("curl", "-q", "--noproxy", "*", "-s", "-o", "/dev/null",
-           "-w", "%{http_code}", "--max-time", "4", "http://127.0.0.1:" + port + "/api/health") == "200")
-    psql = ("docker", "exec", prefix + "-db", "psql", "-X", "-U", "cubebi_ops", "-d", "bi_app",
-            "-At", "-v", "ON_ERROR_STOP=1", "-c")
-    record("db", "SELECT 1", command(*psql, "SELECT 1") == "1")
-    queued = command(*psql, "SELECT count(*) FROM public.job_runs WHERE status = 'queued'")
+    if front is not None:
+        record("proxy", "/api/health", front_probe(port, front, tls))
+    queued = None
+    if "db" in containers:
+        psql = ("docker", "exec", containers["db"], "psql", "-X", "-U", "cubebi_ops", "-d", "bi_app",
+                "-At", "-v", "ON_ERROR_STOP=1", "-c")
+        record("db", "SELECT 1", command(*psql, "SELECT 1") == "1")
+        queued = command(*psql, "SELECT count(*) FROM public.job_runs WHERE status = 'queued'")
     return dict(generatedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                 services=list(services.values()), queueDepth=int(queued) if queued and queued.isdecimal() else None)
 

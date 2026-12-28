@@ -70,6 +70,8 @@ describe('validateModelDraft', () => {
     const result = validateModelDraft(original, `# ignored comment\n${original}`);
     expect(result.yaml).not.toContain('ignored comment');
     expect(parse(result.yaml)).toEqual(parse(original));
+    expect(parse(result.exportYaml)).toEqual(parse(original));
+    expect(result.exportYaml).not.toContain('ignored comment');
     expect(result.removed).toEqual([]);
     expect(result.added).toEqual([]);
     expect(validateModelDraft(original, result.yaml)).toEqual(result);
@@ -83,9 +85,19 @@ describe('validateModelDraft', () => {
       .replace('alias: product', 'alias: product_name');
     const result = validateModelDraft(sales, draft);
     expect(parse(result.yaml)).toEqual(parse(draft));
+    expect(parse(result.exportYaml)).toEqual(parse(draft));
+    expect(result.exportYaml).toContain('includes: [ordered_at, {name: revenue, alias: net_sales2}, cost,');
+    expect(result.exportYaml).toContain('includes: [cost, gross_margin]');
     expect(result.removed).toEqual(['sales.revenue', 'sales.units', 'sales.product']);
     expect(result.added).toEqual(['sales.net_sales2', 'sales.product_name']);
     expect(validateModelDraft(sales, result.yaml)).toEqual(result);
+  });
+
+  it.each([19, 20, 200, 201])('checks the repository description boundary at %i characters', (length) => {
+    const draft = sales.replace(/description: .*/, 'description: ' + 'a'.repeat(length));
+    const validate = () => validateModelDraft(sales, draft);
+    if (length < 20 || length > 200) expect(validate).toThrow(/20 to 200/);
+    else expect(parse(validate().exportYaml)).toEqual(parse(draft));
   });
 
   it('allows clearing an alias and restoring includes against the original', () => {

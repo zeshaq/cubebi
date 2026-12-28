@@ -16,9 +16,11 @@ const strings = {
   range: 'Time range',
   refresh: 'Refresh',
   failed: 'Query performance could not be loaded',
-  noTrend: 'No query activity in this period.',
-  noSlowest: 'No measured queries in this period.',
+  noTrend: 'No query activity in the available period.',
+  noSlowest: 'No measured queries in the available period.',
   asOf: (at) => `As of ${at} UTC`,
+  coverage: (effective, requested, start) =>
+    `Showing the last ${effective} of ${requested} hours. Data before ${start} UTC is unavailable due to query log retention.`,
   trend: 'Query volume and errors',
   slowest: 'Slowest queries',
   columns: ['Time (UTC)', 'ID', 'API type', 'Duration', 'Status', 'Pre-aggregated'],
@@ -79,7 +81,7 @@ export default function Performance() {
   }, [hours, attempt]);
 
   const retry = () => setAttempt((n) => n + 1);
-  const series = Array.isArray(data?.series) ? data.series : [];
+  const series = Array.isArray(data?.series) ? data.series.filter((bucket) => bucket.available !== false) : [];
   const slowest = Array.isArray(data?.slowest) ? data.slowest.slice(0, 10) : [];
   const total = numeric(data?.total);
   const errors = numeric(data?.errors);
@@ -107,6 +109,9 @@ export default function Performance() {
       {data && !loading && (
         <div aria-busy={loading || undefined}>
           {data.asOf && <p className="muted small" role="status">{strings.asOf(at(data.asOf))}</p>}
+          {data.effectiveHours < data.hours && (
+            <p role="status">{strings.coverage(data.effectiveHours, data.hours, at(data.availableFrom))}</p>
+          )}
           <dl className="performance-metrics">
             <Metric label="Total queries" value={count(total)} detail={`${count(successes)} successful`} />
             <Metric label="Errors" value={count(errors)} detail={errorShare ? `${errorShare} of queries` : undefined} />

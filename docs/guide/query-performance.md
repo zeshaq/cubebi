@@ -2,6 +2,9 @@
 
 Open **Monitor → Performance** as a Developer or Admin. Start with the last 24 hours. Switch to one hour to investigate a recent spike or seven days to look for a recurring pattern. Refresh the page for a new snapshot.
 
+When retention is shorter than the selected period, the page gives the available hours and start time.
+Expired buckets have `available: false` and null counts in the API. A zero in a retained bucket means no activity was recorded.
+
 ## Read the numbers
 
 | Measure | What it tells you |

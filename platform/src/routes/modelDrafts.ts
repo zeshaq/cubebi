@@ -48,11 +48,20 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
         ? (
             await db.query<{ kind: string; id: number }>(
               `
-     WITH affected_reports AS (SELECT id FROM reports WHERE EXISTS
-       (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,to_json(member)::text)>0))
+     WITH affected_reports AS (
+       SELECT id,uid FROM reports WHERE query_kind='json' AND EXISTS
+         (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,to_json(member)::text)>0)
+     )
      SELECT 'report' AS kind,id FROM affected_reports
      UNION SELECT 'dashboard',dashboard_id FROM dashboard_items WHERE report_id IN (SELECT id FROM affected_reports)
+     UNION SELECT 'dashboard',d.id FROM dashboards d WHERE
+       EXISTS (SELECT 1 FROM jsonb_path_query(d.draft, '$.widgets.**.report') AS ref
+               JOIN affected_reports r ON ref = to_jsonb(r.uid))
+       OR EXISTS (SELECT 1 FROM unnest($1::text[]) AS member
+                  WHERE strpos(d.document::text,to_json(member)::text)>0
+                     OR strpos(d.draft::text,to_json(member)::text)>0)
      UNION SELECT 'alert',id FROM report_alerts WHERE report_id IN (SELECT id FROM affected_reports)
+     UNION SELECT 'sql-review',id FROM reports WHERE query_kind='sql'
      ORDER BY 1,2 LIMIT $2`,
               [draft.removed, impactLimit + 1],
             )
@@ -66,8 +75,18 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
           session.userSub,
         ]);
       return {
-        ...draft,
+        yaml: draft.yaml,
+        added: draft.added,
+        removed: draft.removed,
+        // Only release the formatted copy after revalidating the exact saved bytes.
+        exportYaml:
+          req.method === 'POST' && current?.source === body.yaml && draft.yaml === body.yaml
+            ? draft.exportYaml
+            : undefined,
         revision,
+        // SQL can contain aliases or unqualified measures. Never claim it is safe
+        // based on a string search, even when the bounded list omits its IDs.
+        sqlReviewRequired: draft.removed.length > 0,
         affected: affected.slice(0, impactLimit),
         affectedTruncated: affected.length > impactLimit,
       };

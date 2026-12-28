@@ -55,10 +55,10 @@ or tokens in this address. Everyone who downloads the client can read it.
 
 On a [standalone installation](/runbooks/standalone), sign in as an Admin and leave **View as**. Open **Data model → Edit view YAML**. Select `sales` or `orders_overview` and compare the shared draft with the original view bundled in the platform image.
 
-- Change the title or description, remove or restore original includes in their original order, or change an allowed member alias. Keep join paths, prefixes, policy members, masking and access policies intact.
-- Choose **Validate** to see the added and removed names. Renaming a member removes its old name. The impact list searches saved queries for removed names and shows matching report, dashboard and alert IDs. The preview shows up to 101 matches. **101+** means additional matches exist. Review all uses of the removed names before deployment. A text match can be incidental. Check other consumers, including SQL, controls and external exports, separately.
+- Change the title or description (20 to 200 characters), remove or restore original includes in their original order, or change an allowed member alias. Keep join paths, prefixes, policy members, masking and access policies intact.
+- Choose **Validate** to see the added and removed names. Renaming a member removes its old name. The preview checks saved JSON queries, linked alerts, published dashboards, dashboard drafts and controls. Each Semantic SQL report is marked `sql-review` because its dependencies are unknown. The preview shows up to 101 matches. **101+** means additional matches exist. Review all uses of the removed names before deployment. A text match can be incidental. Check other consumers, including SQL, controls and external exports, separately.
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
-- Choose **Download saved YAML** to revalidate and export the saved revision. The normalized YAML can lose comments and formatting. Review the changes against `cube/model/views/`, preserve useful comments, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
+- Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
 ## Who sees what
 

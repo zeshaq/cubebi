@@ -58,16 +58,23 @@ describe('GET /api/query-performance', () => {
     expect(app.texts()).toEqual([]);
   });
 
-  it.each(['?status=error', '?hours=1&status=error', '?hours=1&limit=10', '?limit=10', '?foo=bar', '?hours=1&foo=bar'])(
-    'refuses unsupported filter %s before querying',
-    async (suffix) => {
-      const reply = await app.raw(await app.session('developer'), 'GET', '/api/query-performance' + suffix);
-      expect(reply.status).toBe(400);
-      expect(reply.headers['cache-control']).toBe('no-store');
-      expect(typeof (reply.body as { error?: unknown }).error).toBe('string');
-      expect(app.texts()).toEqual([]);
-    },
-  );
+  it.each([
+    '?status=error',
+    '?hours=1&status=error',
+    '?hours=1&limit=10',
+    '?limit=10',
+    '?foo=bar',
+    '?hours=1&foo=bar',
+    '?hours=168&retentionDays=30',
+    '?hours=168&effectiveHours=168',
+    '?hours=168&availableFrom=2020-01-01',
+  ])('refuses unsupported filter %s before querying', async (suffix) => {
+    const reply = await app.raw(await app.session('developer'), 'GET', '/api/query-performance' + suffix);
+    expect(reply.status).toBe(400);
+    expect(reply.headers['cache-control']).toBe('no-store');
+    expect(typeof (reply.body as { error?: unknown }).error).toBe('string');
+    expect(app.texts()).toEqual([]);
+  });
 
   it('HEAD answers a developer with no body and never caches', async () => {
     const reply = await app.raw(await app.session('developer'), 'HEAD', '/api/query-performance?hours=1');
