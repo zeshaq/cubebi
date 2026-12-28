@@ -36,12 +36,9 @@ generated keys `.env` lacks (never overwriting a value). Optional keys are not g
 `CUBEBI_TIME_ZONES` (default `UTC`, must include `UTC`, at most 16 names) and `CUBEBI_LINK_HOSTS` (empty by default)
 come from the environment, not `.env.example`.
 
-For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
-error**. That happens after the first start and again whenever the Cube Store volume (`cubebi-cubestore`) is
-recreated. The refresh worker builds the pre-aggregation one month at a time, and until it has built the last month
-Cube answers from the months built so far. This takes well under a minute on the sample data, longer on a busy
-host. `./scripts/verify.sh` waits for the build to finish and then checks that the pre-aggregated revenue total
-equals the total computed directly from the database. See [partial totals on sample data](/guide/limitations#queries-and-cube).
+The standalone revenue rollup builds as one table after installation or a Cube Store reset.
+Queries can wait while it builds. Run `./scripts/verify.sh` before accepting the installation.
+The first successful revenue result must match PostgreSQL to the cent.
 
 Open <http://127.0.0.1:18450>, exactly this address: it is the app's one address (decisions D-1.3-a and D-1.3-i of
 the [sign-in plan](https://github.com/zeshaq/cubebi/blob/main/docs/plans/1.3-sign-in.md)). Keycloak's sign-in pages

@@ -11405,3 +11405,7 @@ The [view editor](/guide/semantic-model#edit-a-view-draft) displayed the length 
 The filesystem scan missed packages supplied by runtime images. The [dependency workflow](/guide/dependency-policy) now builds or pulls the eleven images on a disposable runner. It counts shared images once and limits public output to high and critical counts per image. Trivy can read only local Docker images for this check.
 
 Tests use the standalone Compose files without a running daemon. They cover a missing relay, conflicting or unpinned upstreams, unexpected images, scanner errors and invalid reports. The independent review of the finished release remains open under [6.1.7](/roadmap/phase-6-hardening-packaging).
+
+## 2026-12-28 · Complete standalone totals on startup (R01)
+
+The monthly revenue rollup could answer from the first few months while the rest were still building. The standalone model now publishes one table for all months, retaining country and masking rules. The verifier checks the first successful total against PostgreSQL. In the first cold test Cube returned a specific unavailable-partitions error for 47 seconds after the gateway recovered. [PR #155](https://github.com/zeshaq/cubebi/pull/155) retries that response and temporary gateway failures on standalone reads inside the same session, with up to 90 seconds of waiting. A full refresh now rebuilds the entire rollup.

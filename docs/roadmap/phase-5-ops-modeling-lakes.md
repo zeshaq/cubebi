@@ -31,7 +31,7 @@ The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves vali
 | 5.2.2 | Console: pre-aggregations, partitions, last build, size, preview; build and cancel **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.1 | ☐ |
 | 5.2.3 | Build history and failures from the refresh worker's events **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | S | 5.1.1 | ☐ |
 | 5.2.4 | "Why wasn't a pre-aggregation used?" helper for a query **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.2 | ☐ |
-| 5.2.5 | Readiness after a fresh start: the app does not report ready, and tells the user why, until every pre-aggregation partition has been built. Today queries return partial totals with no error for a short time while the first build runs **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.1 | ☐ |
+| 5.2.5 | Readiness after a fresh start: the app does not report ready, and tells the user why, until every pre-aggregation partition has been built. Monthly partitions previously allowed partial totals. Standalone uses one full rollup and checks the first successful total (R01). **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.1 | ☐ |
 
 ### 5.3 Health
 

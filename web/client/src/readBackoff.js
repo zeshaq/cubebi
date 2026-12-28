@@ -4,6 +4,15 @@ function eligible(url, method) {
   return (method === 'GET' || method === 'POST') && /^\/cubejs-api\/v1\/(?:load|cubesql)(?:\?|$)/.test(url);
 }
 
+// Cube reports an empty store as a query error until the first complete
+// rollup is published. Leave other 400 responses readable by the caller.
+async function coldCube(response) {
+  if (response.status === 502) return true;
+  if (response.status !== 400) return false;
+  const body = await response.clone().json().catch(() => null);
+  return typeof body?.error === 'string' && body.error.includes('No pre-aggregation partitions were built yet');
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
@@ -23,7 +32,19 @@ function pause(ms, signal) {
 // refill period, leaving longer or unspecified waits to the normal error UI.
 export async function readWithBackoff(url, init, signal, stillCurrent, send, wait = pause) {
   let response = await send();
-  if (response.status !== 429 || !eligible(url, init.method)) return response;
+  if (!eligible(url, init.method)) return response;
+  // A cold Cube process can be unreachable while its replacement starts.
+  // Retry only Cube reads, never actions such as an alert check or delivery.
+  if (url.startsWith('/cubejs-api/')) {
+    for (const delay of [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000]) {
+      if (!stillCurrent() || !(await coldCube(response))) break;
+      await wait(delay, signal);
+      signal?.throwIfAborted();
+      if (!stillCurrent()) break;
+      response = await send();
+    }
+  }
+  if (response.status !== 429) return response;
   // At 20 reads per second, a synchronized group can exhaust several
   // seconds of refill. Spread the first wave widely to avoid a second rush.
   for (const spread of [5000, 3000]) {

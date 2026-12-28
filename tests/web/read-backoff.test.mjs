@@ -59,3 +59,41 @@ test('session changes or cancellation while waiting prevent a second request', a
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(calls, 2);
 });
+
+test('cold Cube reads resume automatically, with bounded waits and session checks', async () => {
+  const unavailable = () => new Response(null, { status: 502 });
+  for (const end of [200, 401, 403, 502]) {
+    let calls = 0;
+    const delays = [];
+    const res = await readWithBackoff(url, get, undefined, current,
+      () => ++calls < 3 ? unavailable() : new Response(null, { status: end }), ms => delays.push(ms));
+    assert.equal(res.status, end);
+    assert.deepEqual(delays, end === 502 ? [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000] : [1000, 2000]);
+  }
+  const result = unavailable();
+  let active = true;
+  let calls = 0;
+  const send = () => { calls++; return result; };
+  assert.equal(await readWithBackoff(url, get, undefined, () => active, send, () => { active = false; }), result);
+  assert.equal(calls, 1);
+  for (const path of ['/api/reports/1/alerts/2/check', '/api/reports/1/delivery/now', '/api/dashboards']) {
+    assert.equal(await readWithBackoff(path, { method: 'POST' }, undefined, current, send, assert.fail), result);
+  }
+});
+
+test('an unpublished rollup can follow a gateway restart, other query errors are left intact', async () => {
+  const cold = () => Response.json({ error: 'Error: No pre-aggregation partitions were built yet for the pre-aggregation serving this query' }, { status: 400 });
+  const replies = [new Response(null, { status: 502 }), ...Array.from({ length: 6 }, cold), new Response('complete')];
+  const waits = [];
+  const r = await readWithBackoff(url, get, undefined, current, () => replies.shift(), ms => waits.push(ms));
+  assert.equal(await r.text(), 'complete');
+  assert.equal(waits.reduce((a, b) => a + b), 60000);
+  for (const body of ['bad input', '{"error":"unknown member"}', '{"error":null}']) {
+    const error = new Response(body, { status: 400 });
+    const res = await readWithBackoff(url, get, undefined, current, () => error, assert.fail);
+    assert.equal(await res.text(), body);
+  }
+  const refused = await readWithBackoff(url, get, undefined, current, cold, () => {});
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /No pre-aggregation partitions/);
+});

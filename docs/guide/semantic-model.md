@@ -80,7 +80,7 @@ The role (Viewer, Explorer, Developer, Admin) plays no part here. The full table
 ## Pre-aggregation
 
 `line_items.revenue_by_day` is a daily rollup of revenue, units, line count and cost. It is split by category,
-brand, channel, status, country and segment, partitioned by month, and refreshed hourly. In Explore, queries that
+brand, channel, status, country and segment, refreshed hourly as a single table. A new build includes all months together. In Explore, queries that
 hit it show a badge with its name.
 
 **A rollup needs `country`.** A person's row filter adds `country` to every query they send, and a rollup can answer only
