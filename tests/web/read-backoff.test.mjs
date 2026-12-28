@@ -21,6 +21,29 @@ test('only known read routes resume after the server delay, with bounded jitter'
   }
 });
 
+test('the model read before the first tile recovers from traffic limits and a Cube restart', async () => {
+  const meta = '/cubejs-api/v1/meta';
+  for (const status of [200, 401, 403]) {
+    const end = new Response(null, { status });
+    const replies = [limit(), new Response(null, { status: 502 }), end];
+    const waits = [];
+    const result = await readWithBackoff(meta, get, undefined, current, () => replies.shift(), ms => waits.push(ms));
+    assert.equal(result, end);
+    assert.equal(waits.length, 2);
+    assert.equal(waits[1], 1000);
+  }
+});
+
+test('model recovery excludes query errors, alternate routes and non-GET requests', async () => {
+  const meta = '/cubejs-api/v1/meta';
+  for (const [path, method, response] of [
+    [meta, 'GET', cold()], [meta, 'POST', limit()], [meta + '?extended=true', 'GET', limit()],
+    [meta + 'data', 'GET', limit()],
+  ]) {
+    assert.equal(await readWithBackoff(path, { method }, undefined, current, () => response, assert.fail), response);
+  }
+});
+
 test('persistent limits stop at two retries and later permission refusals surface immediately', async () => {
   for (const status of [429, 401, 403, 503]) {
     let calls = 0;

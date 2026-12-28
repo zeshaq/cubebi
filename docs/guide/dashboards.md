@@ -43,11 +43,13 @@ viewer while keeping the draft. The draft bar shows the state — for example
   load. An in-progress refresh must finish before the next interval starts.
   When many people share a connection, a traffic
   limit can delay loading. The standalone browser client retries dashboard
-  reads and tile queries up to twice when the server asks it to wait 1–3
-  seconds. It staggers the retries. If Cube is restarting or its summary
-  table is still building, tile queries can also wait up to 90 seconds
-  for Cube. A traffic limit during startup does not restart either wait
-  sequence. If the limit persists, wait before trying again. Saves are
+  reads, model field requests and tile queries up to twice when the server
+  asks it to wait 1–3 seconds. It staggers the retries. If Cube is restarting,
+  the browser can spend up to 90 seconds waiting to retry the model
+  request. Each tile query has its own 90 seconds of retry delays for
+  both restarts and summary table builds. A traffic limit
+  during startup does not restart either wait sequence.
+  If the limit persists, wait before trying again. Saves are
   never retried by this mechanism.
 - **Link name** gives the dashboard a short name for
   [drill-through links](/guide/drill#open-a-linked-dashboard). Changing it
