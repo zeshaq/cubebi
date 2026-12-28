@@ -199,12 +199,15 @@ You can cancel only your own session’s requests.
 
 ## Query log
 
-Every query (REST, SQL over the REST API, and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
-API, duration, whether a pre-aggregation served it, the generated SQL and any error. Failed requests are recorded
-too, one row per request. Recent entries are at
-`GET /api/query-log?limit=100&status=error`, for a Developer or an Admin (the permission `query-log.read`); a Viewer or an
-Explorer gets `403 {"error":"Not allowed for your role"}`
-([Roles and permissions](/reference/configuration#roles-and-permissions)).
+[Query history](query-history) records successful and failed requests on a best-effort basis. It shows status, API,
+duration and pre-aggregation use when those measurements are available. The stored query summary contains selected
+member names and counts of filters and time dimensions. SQL and error text are replaced with `[redacted]`.
+The log omits filter values to keep data entered by users out of the saved summary. Developers and Admins can request generated SQL separately in Explore under their current
+permissions. Opening a history entry cannot recover the original SQL.
+
+Developers and Admins with `query-log.read` can request recent failures at
+`GET /api/query-log?limit=100&status=error`. Viewers and Explorers receive `403`.
+See [Roles and permissions](/reference/configuration#roles-and-permissions).
 
 ## Edit a saved query in Explore
 

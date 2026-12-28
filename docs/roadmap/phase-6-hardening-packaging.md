@@ -70,10 +70,10 @@ can proceed as soon as the affected features are available.
 
 Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
 [bounded retries](/guide/dashboards) after short traffic-limit refusals.
-Server budgets are unchanged. Sustained 16-user capacity remains unverified.
+Server budgets are unchanged. See the [measured workload](/runbooks/standalone-acceptance#workload) before changing the eight-user planning assumption.
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
-Development regression tests cover all eight tasks. The release candidate still needs the checks below.
+Development regression tests cover all eight tasks. The [standalone acceptance](/runbooks/standalone-acceptance) record distinguishes the four blocker checks on the isolated copy from deployment acceptance.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
@@ -142,3 +142,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-27: For 6.1.5, the [standalone HTTPS rehearsal](/runbooks/standalone#rehearse-https-with-local-keycloak) now checks Chromium, Firefox and Linux WebKit with temporary trust stores. Sign-in recovery names the current site. The disposable copy passed first-party cookie, identity, CSRF refusal and account-menu sign-out checks. Native Safari, the separate partitioned cookie case and final target acceptance remain open.
 - 2026-12-28: Completed 6.1.3 with a separate CI job for the nine built images and both digest-pinned upstream images. Missing images and scanner errors fail the job. Trivy findings remain report-only. Independent review and resolution of high-severity findings remain open under 6.1.7.
 - 2026-12-28 · For 6.7.4, fit printed charts between the two 12 mm margins on landscape A4. Give compact dashboard charts enough height for the eight category labels in the regression case. Check the rightmost value in both dashboard and single-tile exports.
+- 2026-12-29 · Recorded the [standalone acceptance](/runbooks/standalone-acceptance) decision on [`7f921e5`](https://github.com/zeshaq/cubebi/commit/7f921e541cf049fd490ccebf4fc071376b52e5f0). The deployment profile, independent review, trusted signing and publication decisions remain open.

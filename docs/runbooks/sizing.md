@@ -9,6 +9,8 @@ eight hours at sixteen sessions before considering a larger target. Include rapi
 synchronised opens as a separate stress case. Report browser p95 alongside
 queue, database and rendering observations. Do not count an absent timing as zero.
 
+See the [single-host workload measurements](standalone-acceptance#workload) for the isolated candidate. Repeat them on the intended host before changing the planning assumption.
+
 ## Provisional starting hosts
 
 These are estimates for the first rehearsal with a small dataset similar to the seeded copy. They are neither minimum requirements nor capacity ratings. SSD space is free space before installing the stack. Increase it when the storage budget below exceeds the estimate.

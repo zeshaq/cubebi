@@ -55,6 +55,10 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Changed
 
+- Build the standalone revenue summary in one table to avoid partial totals while individual months refresh. Check complete coverage on a disposable copy before enabling alerts.
+- Keep manual delivery outcomes tied to the accepted request. Preserve filter values, saved report settings and unsaved dashboard notes. Keep compact charts and their labels inside the printable area. Parameterized SQL reports explain why print and rendered downloads are unavailable.
+- Validate offline view downloads, include draft dependencies in impact checks and show gaps in retained history. The [standalone acceptance record](docs/runbooks/standalone-acceptance.md) lists the tested scope and remaining release checks.
+
 - Saved charts became reports: `charts` renamed to `reports`, `dashboard_items.chart_id` to `report_id` (1.6.1).
 - Cube configuration and model are built into the `cubebi-cube` image at deploy time, not mounted from the working tree (1.2.5).
 - The `platform/` service replaced the web server; `cubebi-proxy` now serves the UI, API and Keycloak sign-in on one origin (1.1.4, 1.1.5).
@@ -64,6 +68,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 - The shared Cube SQL login and published SQL API port 18454 (reserved, unused); `cubesql` remains available per user through the REST API (1.4.10). Personal access tokens were retired (1.4.3, 1.4.4).
 
 ### Upgrading
+
+- Migration 0033 carries the acceptance time across delivery handoff. Reconcile pending deliveries and pause writes before an upgrade. Returning across the migration requires matching database backups, images and configuration.
 
 - Back up the application database, Keycloak, configuration and warehouse before upgrading. Review new environment settings and reserve port 18456 for the Keycloak admin console.
 - Migrations 0002–0013 add sessions, audit history, report and dashboard changes, folders and permissions. Check grants on existing content after migration 0009. Migration 0013 records the initial publication of existing dashboards.
