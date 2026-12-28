@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { tabbed } from './fixture.mjs';
+import { tabbed, printCategories } from './fixture.mjs';
 
 // Run once alongside the offline journey. Only the download transfer is simulated.
 export async function dashboardOutput(page, api) {
@@ -62,6 +62,20 @@ export async function dashboardOutput(page, api) {
   assert.deepEqual(await page.texts('.paper .tile-title'), ['Revenue by category']);
   assert.equal(await page.eval(() => document.querySelector('.paper .canvas-group h3').textContent), 'Category');
   assert.ok(!page.requests.slice(start).some(r => r.path === '/api/chat/status'));
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  try {
+    await page.settled();
+    const { right, labels } = await page.eval(() => {
+      const chart = document.querySelector('.paper .chart-drawing svg');
+      return { right: chart.getBoundingClientRect().right,
+        labels: [...chart.querySelectorAll('text')].map(t => t.textContent) };
+    });
+    // Chrome paginates after ECharts draws. Leave both 12 mm margins on landscape A4.
+    assert.ok(right <= (297 - 24) * 96 / 25.4 + 1, 'chart exceeds the printable width');
+    for (const name of printCategories) assert.ok(labels.includes(name), 'missing printed category ' + name);
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', { media: 'screen' });
+  }
   await page.click('a', 'Back to dashboard');
   await page.settled();
   assert.deepEqual(await page.texts('.tile-title'), ['Revenue by category']);

@@ -53,13 +53,14 @@ const sales = cubes.find(c => c.name === 'sales');
 sales.dimensions.find(d => d.name === 'sales.category').links = [{ name: 'detail', dashboard: 'category-detail' }];
 sales.dimensions.push({ ...field(link, 'string'), synthetic: true });
 
-export function result(q) {
+export function result(q, categories = values.category) {
   if (q.dimensions?.[0] === link) {
     const category = q.filters.find(f => f.member === 'sales.category').values[0];
     return { queryType: 'regularQuery', results: [{ query: q, annotation: { dimensions: { [link]: field(link, 'string') } },
       data: [{ [link]: '/dashboard/category-detail?sales.category=' + encodeURIComponent(category) }] }], pivotQuery: q };
   }
-  const valuesFor = d => /\.(ordered_at|created_at)$/.test(d) ? ['2025-01-01T00:00:00.000'] : values[d.split('.')[1]];
+  const valuesFor = d => d === 'sales.category' ? categories :
+    /\.(ordered_at|created_at)$/.test(d) ? ['2025-01-01T00:00:00.000'] : values[d.split('.')[1]];
   const dimensions = q.dimensions || [];
   const measures = q.measures || [];
   const periods = (q.timeDimensions || []).map(t => ({
@@ -104,6 +105,8 @@ export const regional = {
 function tab(id, title, item) {
   return { id, title, widgets: [{ id: 'tile-' + item, type: 'chart', position: { x: 0, y: 0, w: 12, h: 5 } }] };
 }
+// A compact tile on paper must still identify all eight bars without hover.
+export const printCategories = [...values.category, 'Home', 'Toys', 'Garden', 'Books', 'Apparel'];
 export const tabbed = {
   id: 3, name: 'Tabbed sales', access: 'view', published_version: 1,
   items: [items[1], items[2]], item_count: 2,

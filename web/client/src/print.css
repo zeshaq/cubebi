@@ -100,7 +100,8 @@
 @media print {
   body:has(.paper) { margin: 0; background: white; }
   .paper {
-    display: block; width: auto; max-width: none; margin: 0; padding: 0;
+    /* Charts measure this box before pagination. Keep them inside the two 12 mm A4 margins. */
+    display: block; width: auto; max-width: 273mm; margin: 0; padding: 0;
     box-shadow: none; border: 0; border-radius: 0;
   }
   .paper-toolbar, .paper .tile-row, .paper .canvas-tabs, .paper .canvas-feedback,

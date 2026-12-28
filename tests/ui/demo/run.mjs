@@ -12,7 +12,7 @@ import { visual } from './visual.mjs';
 import { checkContrast } from './contrast.mjs';
 import { Browser } from '../driver.mjs';
 import { retailJourney } from './retail.mjs';
-import { cubes, dashboard, regional, result } from './fixture.mjs';
+import { cubes, dashboard, printCategories, regional, result, tabbed } from './fixture.mjs';
 
 let alerts = [];
 const aiChecks = [];
@@ -153,7 +153,7 @@ const server = createServer((req, res) => {
     if (!body) {
       const query = JSON.parse(url.searchParams.get('query'));
       loads.push(query);
-      body = result(query);
+      body = result(query, api.get('/api/dashboards/3') === tabbed ? printCategories : undefined);
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(body));

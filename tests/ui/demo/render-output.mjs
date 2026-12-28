@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { tabbed, result, cubes } from './fixture.mjs';
+import { tabbed, result, cubes, printCategories } from './fixture.mjs';
 
 const me = {
   username: 'demo', displayName: 'Demo', role: 'explorer', sub: 'demo', groups: [],
@@ -28,7 +28,7 @@ const bridge = createServer(async (req, res) => {
   assert.equal(url.pathname, '/cubejs-api/v1/load');
   const query = JSON.parse(url.searchParams.get('query'));
   loads.push(query.dimensions);
-  answer(result(query));
+  answer(result(query, printCategories));
 });
 
 bridge.listen('/run/cubebi-tickets/read.sock');
