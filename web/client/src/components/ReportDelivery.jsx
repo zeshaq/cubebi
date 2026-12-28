@@ -236,7 +236,15 @@ function DeliveryDialog({ report, onClose }) {
               </Button>
               <Button disabled={!!busy} onClick={() =>
                 run('Refreshing…', { preserve: changed, track: acceptedId })}>Refresh</Button>
-              <Button variant="link-danger" disabled={!!busy} onClick={() => {
+              <Button variant="link-danger" disabled={editingLocked} onClick={() => {
+                // Stop polling before opening confirmation. Dispatch may still
+                // win the claim, in which case DELETE will refuse cancellation.
+                if (request.current) {
+                  request.current.abort();
+                  request.current = null;
+                  setBusy('');
+                  setWaiting(null);
+                }
                 if (!acceptedId) setNotice('');
                 setError('');
                 setRemoving(true);

@@ -1,11 +1,16 @@
 -- Keep the original acceptance time through handoff to job_runs.planned_for.
--- If a pending request's audit record aged out, miss it instead of sending stale mail.
+-- The old audit record has no issuer. If it expired or several issuers
+-- share an owner and report, miss the request instead of sending stale mail.
 ALTER TABLE public.report_deliveries ADD COLUMN pending_accepted_at timestamptz;
 UPDATE public.report_deliveries d
 SET pending_request_id=coalesce(pending_request_id,gen_random_uuid()),
     pending_accepted_at=coalesce((
       SELECT max(at) FROM public.audit_log
       WHERE action='delivery.now' AND outcome='ok' AND actor_sub=d.owner_sub AND object_id=d.report_id::text
+      AND NOT EXISTS (
+      SELECT 1 FROM public.report_deliveries other WHERE other.owner_sub=d.owner_sub
+        AND other.report_id=d.report_id AND other.issuer<>d.issuer
+    )
     ), now()-interval '6 hours 1 second')
 WHERE run_now;
 ALTER TABLE public.report_deliveries ADD CONSTRAINT delivery_pending_check CHECK (
@@ -20,10 +25,16 @@ CREATE UNIQUE INDEX job_runs_parent_schedule_id_planned_for_idx
     AND NOT (kind='delivery' AND trigger='now');
 -- The old worker used tick time. Recover the preceding acceptance for work
 -- still in the queue, without moving any run forward or changing completed times.
+-- created_at is the tick transaction start and can predate the accepted
+-- request. The old API blocked later manual requests while the run was queued.
 UPDATE public.job_runs r
 SET planned_for=least(r.planned_for,coalesce((
   SELECT max(a.at) FROM public.audit_log a WHERE a.action='delivery.now' AND a.outcome='ok'
-    AND a.actor_sub=d.owner_sub AND a.object_id=d.report_id::text AND a.at<=r.created_at
+    AND a.actor_sub=d.owner_sub AND a.object_id=d.report_id::text
+    AND NOT EXISTS (
+      SELECT 1 FROM public.report_deliveries other WHERE other.owner_sub=d.owner_sub
+        AND other.report_id=d.report_id AND other.issuer<>d.issuer
+    )
 ), now()-interval '6 hours 1 second'))
 FROM public.report_deliveries d JOIN public.schedules s ON s.kind='delivery'
   AND s.target_id=d.id AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer

@@ -64,6 +64,13 @@ const server = createServer((req, res) => {
       if (req.method === 'POST') {
         if (schedule.prompt) assert.equal(req.headers['x-cubebi-ai-provider'], 'deepseek');
         schedule.lastStatus = 'queued';
+        schedule.manual = { requestId: 'manual-1', status: 'queued' };
+        return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({ok:true,requestId:'manual-1'}));
+      }
+      if (req.method === 'DELETE') {
+        assert.equal(schedule.manual.status, 'queued');
+        schedule = null;
+        return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({ok:true,cancelled:true}));
       }
       res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, delivery:schedule}));
     });
@@ -345,8 +352,12 @@ async function journey() {
     assert.equal(schedule.form.every, 'day');
     assert.equal(schedule.email, true);
     await page.click('dialog[open] button', 'Run now');
-    await page.waitFor(() => document.body.innerText.includes('Run queued.'), 'queued report');
+    await page.waitFor(() => document.body.innerText.includes('Manual run · The run is queued'), 'queued report');
     assert.equal(schedule.lastStatus, 'queued');
+    schedule.manual.status = 'ok';
+    schedule.lastStatus = 'missed';
+    await page.waitFor(() => document.body.innerText.includes('Manual run · The run finished successfully.') &&
+      document.body.innerText.includes('A separate scheduled run was missed.'), 'manual success and skipped schedule');
     schedule.prompt = 'Explain the trend';
     schedule.aiProvider = 'anthropic';
     await page.click('dialog[open] button', 'Refresh');
@@ -357,7 +368,12 @@ async function journey() {
     await page.waitFor(() => !document.querySelector('.report-delivery [role="alert"]') && document.body.innerText.includes('Run now'), 'new provider saved');
     assert.equal(schedule.aiProvider, 'deepseek');
     await page.click('dialog[open] button', 'Run now');
-    await page.waitFor(() => document.body.innerText.includes('Run queued.'), 'queued summary');
+    await page.waitFor(() => document.body.innerText.includes('Manual run · The run is queued'), 'queued summary');
+    await page.click('dialog[open] button', 'Remove schedule');
+    await page.waitFor(() => document.body.innerText.includes('cancel any queued run?'), 'cancel confirmation during polling');
+    await page.click('dialog[open] button', 'Remove schedule');
+    await page.waitFor(() => document.body.innerText.includes('The queued run was cancelled.'), 'cancelled summary');
+    assert.equal(schedule, null);
     me.permissions.pop();
     me.permissions.splice(-2);
     me.role = 'viewer';
