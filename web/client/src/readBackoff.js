@@ -4,6 +4,15 @@ function eligible(url, method) {
   return (method === 'GET' || method === 'POST') && /^\/cubejs-api\/v1\/(?:load|cubesql)(?:\?|$)/.test(url);
 }
 
+// Cube reports an empty store as a query error until the first complete
+// rollup is published. Leave other 400 responses readable by the caller.
+async function coldCube(response) {
+  if (response.status === 502) return true;
+  if (response.status !== 400) return false;
+  const body = await response.clone().json().catch(() => null);
+  return typeof body?.error === 'string' && body.error.includes('No pre-aggregation partitions were built yet');
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
@@ -27,8 +36,8 @@ export async function readWithBackoff(url, init, signal, stillCurrent, send, wai
   // A cold Cube process can be unreachable while its replacement starts.
   // Retry only Cube reads, never actions such as an alert check or delivery.
   if (url.startsWith('/cubejs-api/')) {
-    for (const delay of [1000, 2000, 4000, 8000, 15000]) {
-      if (response.status !== 502 || !stillCurrent()) break;
+    for (const delay of [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000]) {
+      if (!stillCurrent() || !(await coldCube(response))) break;
       await wait(delay, signal);
       signal?.throwIfAborted();
       if (!stillCurrent()) break;
