@@ -4,5 +4,9 @@
   {"id": "explorer-everywhere", "role": "explorer", "groups": ["all-countries"], "country": null},
   {"id": "finance-everywhere", "role": "explorer", "groups": ["all-countries", "finance"], "country": null},
   {"id": "explorer-nowhere", "role": "explorer", "groups": [], "country": null},
-  {"id": "developer-germany", "role": "developer", "groups": [], "country": "Germany"}
+  {"id": "developer-germany", "role": "developer", "groups": [], "country": "Germany"},
+  {"id": "developer-finance-germany", "role": "developer", "groups": ["finance"], "country": "Germany"},
+  {"id": "developer-everywhere", "role": "developer", "groups": ["all-countries"], "country": null},
+  {"id": "developer-finance-everywhere", "role": "developer", "groups": ["all-countries", "finance"], "country": null},
+  {"id": "developer-nowhere", "role": "developer", "groups": [], "country": null}
 ]

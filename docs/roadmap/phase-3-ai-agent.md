@@ -74,7 +74,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
 | 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
 
-The 52 questions passed the reference checks on an isolated sample stack with 67 distinct query loads. The exact grader and scorer work offline. The model runner, cost preview, judge and baseline remain open.
+The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The proposed class criteria in `tests/evals/README.md` require three repetitions of every question (R18). An approved provider run, cost reconciliation and O5 decision remain open. Offline fixtures cannot establish model quality.
 
 ### 3.7 Cost and limits
 
