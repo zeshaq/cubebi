@@ -13,6 +13,8 @@ anything on screen can be downloaded as an image or PDF.
 
 The [local release](/runbooks/standalone) supports daily saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
 
+The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed daily run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
+
 ## Epics and tasks
 
 ### 4.1 Worker

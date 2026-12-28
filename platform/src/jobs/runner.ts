@@ -9,6 +9,7 @@ import { JobTimeout, retryDelay, runWithTimeout } from './policy.js';
 
 const queue = 'cubebi';
 const sixHours = 6 * 60 * 60 * 1000;
+const manualCutoff = "statement_timestamp()-interval '6 hours'";
 export type Kind = 'report.run' | 'alert' | 'delivery';
 type Run = {
   id: number;
@@ -60,10 +61,53 @@ async function enqueue(db: pg.PoolClient, boss: PgBoss, id: number, delay = 0) {
   if (!sent) throw Error('Could not queue run');
 }
 
+// Manual planned_for is the acceptance time, including time spent waiting for
+// the worker or for another job owned by the same person.
+async function expireManual(db: pg.PoolClient, id: number | null = null) {
+  const result = await db.query(
+    `UPDATE public.job_runs SET status='missed',reason='downtime',missed_count=1,ended_at=statement_timestamp()
+     WHERE kind='delivery' AND trigger='now' AND status='queued' AND ($1::int IS NULL OR id=$1)
+       AND planned_for<${manualCutoff}`,
+    [id],
+  );
+  return result.rowCount;
+}
+
+async function prepareDeliveries(db: pg.PoolClient) {
+  await expireManual(db);
+  // Only clear requests for which this transaction actually recorded a run.
+  // A conflicting unfinished parent leaves the request available to a later tick.
+  const { rows } = await db.query<{ id: number; status: string }>(`
+    WITH pending AS (
+      SELECT d.id,s.id AS schedule_id,s.owner_sub,d.pending_request_id,d.pending_accepted_at,
+        CASE WHEN d.pending_accepted_at<${manualCutoff} THEN 'missed'
+             WHEN s.state<>'active' THEN 'refused' ELSE 'queued' END AS status
+      FROM report_deliveries d
+      JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.issuer=d.issuer AND s.owner_sub=d.owner_sub
+      WHERE d.run_now AND (d.pending_accepted_at<${manualCutoff} OR s.state<>'active'
+        OR NOT EXISTS (SELECT 1 FROM job_runs WHERE schedule_id=s.id AND parent_id IS NULL
+          AND status IN ('queued','running','waiting','held')))
+      ORDER BY d.pending_accepted_at,d.id LIMIT 50 FOR UPDATE OF d,s SKIP LOCKED
+    ), recorded AS (
+      INSERT INTO job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger,status,request_id,reason,missed_count,ended_at)
+      SELECT schedule_id,owner_sub,'delivery',id,pending_accepted_at,'now',status,pending_request_id,
+        CASE status WHEN 'missed' THEN 'downtime' WHEN 'refused' THEN 'interrupted' END,
+        CASE WHEN status='missed' THEN 1 ELSE 0 END,
+        CASE WHEN status<>'queued' THEN statement_timestamp() END
+      FROM pending ON CONFLICT DO NOTHING RETURNING id,target_id,request_id,status
+    )
+    UPDATE report_deliveries d SET run_now=false,pending_request_id=NULL,pending_accepted_at=NULL
+    FROM recorded r WHERE d.id=r.target_id AND d.pending_request_id=r.request_id
+    RETURNING r.id,r.status`);
+  return rows;
+}
+
 export async function recover(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
   await boss.createQueue(queue);
   await boss.deleteAllJobs(queue);
   await inTransaction(pool, async (db) => {
+    // Recovery enqueues all surviving rows below, including newly promoted ones.
+    if (handlers.has('delivery')) await prepareDeliveries(db);
     const { rows } = await db.query<Run & { recent: boolean; status: string; delay: number }>(
       `
       SELECT id,kind,status,attempt,planned_for>=now()-interval '6 hours' AS recent,
@@ -99,30 +143,17 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       await db.query(
         "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL WHERE answered_at<=now()-interval '1 day'",
       );
-      const pending = await db.query<{
-        id: number;
-        schedule_id: number;
-        owner_sub: string;
-        pending_request_id: string | null;
-      }>(`
-        SELECT d.id,s.id AS schedule_id,s.owner_sub,d.pending_request_id FROM report_deliveries d
-        JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.issuer=d.issuer AND s.owner_sub=d.owner_sub
-        WHERE d.run_now AND s.state='active' ORDER BY d.id LIMIT 50 FOR UPDATE OF d,s SKIP LOCKED`);
-      for (const request of pending.rows) {
-        const queued = await db.query<{ id: number }>(
-          `
-          INSERT INTO job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger,status,request_id)
-          VALUES($1,$2,'delivery',$3,now(),'now','queued',$4) ON CONFLICT DO NOTHING RETURNING id`,
-          [request.schedule_id, request.owner_sub, request.id, request.pending_request_id],
-        );
-        if (queued.rows[0]) await enqueue(db, boss, queued.rows[0].id);
-        await db.query('UPDATE report_deliveries SET run_now=false,pending_request_id=NULL WHERE id=$1', [request.id]);
+      for (const run of await prepareDeliveries(db)) {
+        if (run.status === 'queued') await enqueue(db, boss, run.id);
       }
     }
     const { rows } = await db.query<ScheduleRow>(
       `
       SELECT id,kind,owner_sub,target_id,form,next_run_at,now() AS clock
-      FROM public.schedules WHERE state='active' AND next_run_at<=now() AND kind=ANY($1)
+      FROM public.schedules s WHERE state='active' AND next_run_at<=now() AND kind=ANY($1)
+        AND NOT (s.kind='delivery' AND EXISTS (
+          SELECT 1 FROM report_deliveries d WHERE d.id=s.target_id AND d.owner_sub=s.owner_sub
+            AND d.issuer=s.issuer AND d.run_now))
       ORDER BY next_run_at,id LIMIT 50 FOR UPDATE SKIP LOCKED`,
       [[...handlers.keys()]],
     );
@@ -179,7 +210,7 @@ async function finishFailure(db: pg.PoolClient, id: number, reason: string) {
   await db.query(
     `UPDATE public.schedules SET failures=failures+1,updated_at=now(),
       state=CASE WHEN failures>=4 THEN 'stopped' ELSE state END,
-      reason=CASE WHEN failures>=4 THEN 'failures' ELSE reason END
+      reason=CASE WHEN failures>=4 AND NOT (kind='delivery' AND reason='no_access') THEN 'failures' ELSE reason END
     WHERE id=$1`,
     [run.schedule_id],
   );
@@ -209,6 +240,7 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
       return;
     }
     await db.query('SELECT pg_advisory_xact_lock(418,hashtext($1))', [run.person_sub]);
+    if (run.kind === 'delivery' && (await expireManual(db, id))) return;
     const busy = await db.query("SELECT 1 FROM public.job_runs WHERE person_sub=$1 AND status='running'", [
       run.person_sub,
     ]);

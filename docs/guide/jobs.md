@@ -6,8 +6,11 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 1. Sign in as yourself, end **View as**, then choose **Reports → Schedule** beside a saved Cube query you can view. Semantic SQL reports are excluded.
 2. Pick a daily time and zone. Select **Email report link**, enter an **AI prompt** of up to 1,000 characters or choose both. Viewers can use email only. The available channels depend on your installation.
-3. Choose **Save schedule**. Each person can have one schedule per report and up to 20 schedules overall. Saving again replaces the schedule and clears the previous answer.
-4. Choose **Run now** for an extra run or wait for the next daily time. Choose **Refresh** to see the outcome. Choose **Remove schedule** to stop future runs.
+3. Choose **Save schedule**. Each person can have one schedule per report and up to 20 schedules overall. A schedule the worker has stopped for lost access no longer uses a slot. Saving again replaces an idle schedule and clears the previous answer.
+4. Choose **Run now** for an extra run or wait for the next daily time. The dialog follows that request and shows its outcome separately from a missed daily run. Choose **Refresh** if the check times out or after the one-minute wait between requests.
+5. Choose **Remove schedule** to stop future runs and cancel any queued run. If a run has started, wait for it to finish before removing the schedule. An accepted run blocks replacement until it finishes or you cancel it.
+
+A manual run expires if it has waited **more than six hours** since acceptance, including time before the worker started or while the run was queued. At exactly six hours it can still start. A daily run keeps its own due time and can be skipped if it overlaps the extra run. A paused or stopped schedule shows its reason. It has no upcoming run until reactivated.
 
 The schedule belongs to the person who saved it. The worker checks the current account and report permissions at run time. Email goes only to that person's verified address and contains a sign-in link to the live report. The report shows current data when opened. A delivery attempt can have sent a message even if the worker subsequently loses its connection, so check the mailbox before requesting another run. Delivery jobs have no automatic retry.
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
+import { deliveryState, manualState, pollDelay } from './deliveryState.js';
+import { jobStatus } from './jobReasons.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import Field from '../ui/Field.jsx';
@@ -42,8 +44,10 @@ function DeliveryDialog({ report, onClose }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [acceptedId, setAcceptedId] = useState(null);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
 
-  const run = useCallback(async (label, action, success) => {
+  const run = useCallback(async (label, { action, success, manual = false, preserve = false, track = null } = {}) => {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -56,28 +60,57 @@ function DeliveryDialog({ report, onClose }) {
     };
     setBusy(label);
     setError('');
-    if (action) setNotice('');
+    if (!track) setNotice('');
+    let deadline;
     try {
       if (action) {
-        await action(options);
+        const response = await action(options);
         if (signal.aborted) return;
-        setNotice(success);
-        setRemoving(false);
-        setData(null);
-        setBusy('Refreshing…');
+        if (manual) {
+          track = response.requestId;
+          setAcceptedId(track);
+          setNeedsRefresh(true);
+          setNotice('Run queued.');
+          setBusy('Checking run…');
+          // Also bound a slow GET or a wait for the sign-in service.
+          deadline = setTimeout(() => controller.abort(), 30_000);
+        } else {
+          setAcceptedId(null);
+          setNotice(response?.cancelled ? 'Schedule removed. The queued run was cancelled.' : success);
+          setRemoving(false);
+          setData(null);
+          setBusy('Refreshing…');
+        }
       }
-      const result = await api.get(path, { ...options, cancelOnAbort: true });
-      if (signal.aborted) return;
-      const saved = result.delivery;
-      setTime(saved?.form.time ?? '09:00');
-      setZone(saved?.form.timeZone ?? currentMe()?.timeZones?.[0] ?? 'UTC');
-      setEmail(result.emailEnabled && (saved?.email ?? true));
-      setPrompt(result.aiEnabled ? saved?.prompt ?? '' : '');
-      setData(result);
+      for (let attempt = 0; attempt < 15; attempt++) {
+        if (attempt) await pollDelay(signal, 2000);
+        if (signal.aborted) return;
+        const result = await api.get(path, { ...options, cancelOnAbort: true });
+        if (signal.aborted) return;
+        const saved = result.delivery;
+        if (!manual && !preserve) {
+          setTime(saved?.form.time ?? '09:00');
+          setZone(saved?.form.timeZone ?? currentMe()?.timeZones?.[0] ?? 'UTC');
+          setEmail(result.emailEnabled && (saved?.email ?? true));
+          setPrompt(result.aiEnabled ? saved?.prompt ?? '' : '');
+        }
+        setData(result);
+        if (!track) {
+          setNeedsRefresh(false);
+          return;
+        }
+        const { status, pending } = manualState(saved, track);
+        setNeedsRefresh(manual && pending && !!saved);
+        setNotice(status ? `Manual run · ${jobStatus(status)}` : 'Manual run status unavailable.');
+        if (!pending || !saved || !manual) return;
+      }
+      setNotice(previous => previous + ' Refresh to check again.');
     } catch (e) {
       if (!signal.aborted) setError(e.message || 'Could not access the schedule.');
     } finally {
-      if (!signal.aborted) {
+      clearTimeout(deadline);
+      if (request.current === controller) {
+        if (signal.aborted) setNotice(previous => previous + ' Refresh to check again.');
         request.current = null;
         setWaiting(null);
         setBusy('');
@@ -94,13 +127,15 @@ function DeliveryDialog({ report, onClose }) {
   }, [run]);
 
   const saved = data?.delivery;
+  const schedule = deliveryState(saved);
+  const editingLocked = !!busy && busy !== 'Checking run…';
   const zones = new Set(currentMe()?.timeZones ?? []);
   if (zone) zones.add(zone);
-  const valid = time && zone && (email || prompt.trim()) && prompt.length <= 1000;
+  const valid = time && zone && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000;
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
-  const canRun = saved && !providerChanged && (!saved.email || data.emailEnabled) &&
+  const canRun = schedule.canRun && !needsRefresh && !providerChanged && (!saved.email || data.emailEnabled) &&
     (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim());
   const changed = saved && (time !== saved.form.time || zone !== saved.form.timeZone ||
     email !== saved.email || prompt !== saved.prompt);
@@ -108,10 +143,16 @@ function DeliveryDialog({ report, onClose }) {
   function confirm() {
     if (busy) return;
     if (!data) return run('Loading…');
-    if (removing) return run('Removing…', options => api.del(path, options), 'Schedule removed.');
+    if (removing) return run('Removing…', {
+      action: options => api.del(path, options), success: 'Schedule removed.',
+    });
     if (!valid) return;
-    const body = { form: { every: 'day', time, timeZone: zone }, email, prompt: prompt.trim() };
-    run('Saving…', options => api.put(path, body, { ...options, aiProvider: body.prompt ? aiProvider : undefined }), 'Daily schedule activated.');
+    const body = { form: { every: 'day', time, timeZone: zone }, email: data.emailEnabled && email,
+      prompt: data.aiEnabled ? prompt.trim() : '' };
+    run('Saving…', {
+      action: options => api.put(path, body, { ...options, aiProvider: body.prompt ? aiProvider : undefined }),
+      success: 'Daily schedule activated.',
+    });
   }
 
   return (
@@ -119,7 +160,7 @@ function DeliveryDialog({ report, onClose }) {
       confirmLabel={removing ? 'Remove schedule' : !data && !busy ? 'Try again' : 'Save schedule'}
       cancelLabel={removing && !busy ? 'Back' : 'Close'} danger={removing}
       busy={Boolean(busy || (data && !removing && !valid))} busyLabel={busy}
-      cancelable={!busy || !data || busy === 'Refreshing…' || Boolean(waiting)} onConfirm={confirm}
+      cancelable={!editingLocked || !data || busy === 'Refreshing…' || Boolean(waiting)} onConfirm={confirm}
       onCancel={() => {
         if (removing && !busy) {
           setRemoving(false);
@@ -129,7 +170,7 @@ function DeliveryDialog({ report, onClose }) {
       <div className="report-delivery">
         <div id={description}>
           <strong>{report.name}</strong>
-          <div>{removing ? 'Remove this schedule and stop future daily runs?' :
+          <div>{removing ? 'Remove this schedule and cancel any queued run? A run that has started must finish first.' :
             'Schedules are private and run with your current access.'}</div>
         </div>
         {notice && <div role="status">{notice}</div>}
@@ -140,18 +181,18 @@ function DeliveryDialog({ report, onClose }) {
         {data && !removing && <>
           <div className="report-delivery-time">
             <Field label="Daily at">
-              <input type="time" required value={time} disabled={!!busy}
+              <input type="time" required value={time} disabled={editingLocked}
                 onChange={e => setTime(e.target.value)} />
             </Field>
             <Field label="Time zone">
-              <select value={zone} disabled={!!busy} onChange={e => setZone(e.target.value)}>
+              <select value={zone} disabled={editingLocked} onChange={e => setZone(e.target.value)}>
                 {[...zones].map(z => <option key={z} value={z}>{z}</option>)}
               </select>
             </Field>
           </div>
           <div>
             <Field inline label="Email report link">
-              <input type="checkbox" checked={email} disabled={!!busy || !data.emailEnabled}
+              <input type="checkbox" checked={email} disabled={editingLocked || !data.emailEnabled}
                 onChange={e => setEmail(e.target.checked)} />
             </Field>
             <div className="muted small">Email sends only a secure report link to your verified address.
@@ -159,7 +200,7 @@ function DeliveryDialog({ report, onClose }) {
           </div>
           <div>
             <Field label="AI prompt (optional)">
-              <textarea aria-describedby={disclosure} rows={3} maxLength={1000} value={prompt} disabled={!!busy || !data.aiEnabled}
+              <textarea aria-describedby={disclosure} rows={3} maxLength={1000} value={prompt} disabled={editingLocked || !data.aiEnabled}
                 onChange={e => setPrompt(e.target.value)} />
             </Field>
             <div id={disclosure} className="muted small">
@@ -177,27 +218,39 @@ function DeliveryDialog({ report, onClose }) {
           {saved && <>
             <div>
               <strong>Schedule</strong> · {saved.state}
-              {saved.nextRunAt && <div>Next run · <time dateTime={saved.nextRunAt}>
-                {new Date(saved.nextRunAt).toLocaleString(undefined, { timeZoneName: 'short' })}
+              {schedule.reason && <div role="status">{schedule.reason}</div>}
+              {schedule.nextRunAt && <div>Next run · <time dateTime={schedule.nextRunAt}>
+                {new Date(schedule.nextRunAt).toLocaleString(undefined, { timeZoneName: 'short' })}
               </time></div>}
-              <div>Last run · {saved.lastStatus ?? 'No runs yet'}</div>
+              {schedule.missedSchedule
+                ? <div role="status">A separate scheduled run was missed.</div>
+                : <div>Last run · {saved.lastStatus ?? 'No runs yet'}</div>}
+              {!acceptedId && saved.manual && <div>Last manual run · {jobStatus(saved.manual.status)}</div>}
             </div>
             <div className="report-delivery-actions">
-              <Button disabled={!!busy || !canRun || !!changed} onClick={() =>
-                run('Queuing…', options => api.post(`${path}/now`, {}, { ...options, aiProvider: saved.prompt ? aiProvider : undefined }), 'Run queued. Refresh to check its status.')}>
+              <Button disabled={!!busy || !canRun || !!changed} onClick={() => run('Queuing…', {
+                manual: true,
+                action: options => api.post(`${path}/now`, {}, { ...options, aiProvider: saved.prompt ? aiProvider : undefined }),
+              })}>
                 Run now
               </Button>
-              <Button disabled={!!busy || !!changed} onClick={() => {
-                setNotice('');
-                run('Refreshing…');
-              }}>Refresh</Button>
-              <Button variant="link-danger" disabled={!!busy} onClick={() => {
-                setNotice('');
+              <Button disabled={!!busy} onClick={() =>
+                run('Refreshing…', { preserve: changed, track: acceptedId })}>Refresh</Button>
+              <Button variant="link-danger" disabled={editingLocked} onClick={() => {
+                // Stop polling before opening confirmation. Dispatch may still
+                // win the claim, in which case DELETE will refuse cancellation.
+                if (request.current) {
+                  request.current.abort();
+                  request.current = null;
+                  setBusy('');
+                  setWaiting(null);
+                }
+                if (!acceptedId) setNotice('');
                 setError('');
                 setRemoving(true);
               }}>Remove schedule</Button>
             </div>
-            {changed && <div className="small">Save changes before running or refreshing.
+            {changed && <div className="small">Save changes before running.
               Saving drops any unavailable options.</div>}
             {saved.answer && <div>
               <strong>Private summary</strong>
