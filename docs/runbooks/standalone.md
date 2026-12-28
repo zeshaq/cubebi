@@ -4,6 +4,10 @@ The base stack includes PostgreSQL, Cube, Keycloak and the app. You can build an
 
 ## Test candidate and release acceptance
 
+**Production hold.** See the [current standalone acceptance record](standalone-acceptance) for the tested commit, remaining decisions and rollback limits. Keep the existing pilot unchanged.
+
+### Earlier transfer rehearsal
+
 The private test candidate for [`664b109`](https://github.com/zeshaq/cubebi/commit/664b109c3df1ac1a9181b40933316b0daa6e31bf) is for **isolated testing only**. The checks below apply to that revision. Keep a separate record for the final build.
 
 | Area | Local evidence | Still needed before release |

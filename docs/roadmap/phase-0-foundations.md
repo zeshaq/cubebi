@@ -107,8 +107,8 @@ including the mistakes, is in the [build log](/history/build-log).
 | No login; the app trusts anyone who can reach it | 1.3 |
 | The SQL API has one shared user | 1.4.10 (the SQL protocol closed; 1.4.3 retired) |
 | Query-log entries from the SQL API never show pre-aggregation use (Cube omits the field) | 5.1.1 |
-| The query log grows without limit and stores generated SQL unredacted | 5.1.5 |
-| Standalone now builds the revenue rollup as one table and rejects partial totals during verification. Retest from an empty store on the candidate. | 5.2.5 |
+| The original log kept raw SQL. Current [query history](/guide/query-history) has retention limits and redacts SQL and error text. | 5.1.5 |
+| Standalone now builds the revenue rollup as one table and rejects partial totals during verification. See the [empty-store and failed-build results](/runbooks/standalone-acceptance#data-accuracy-and-delivery). | 5.2.5 |
 | Server and client are plain JavaScript | 1.1.4 |
 | Outbound traffic is observed, not enforced: `cubebi-net` is an ordinary bridge network | 3.1.2 |
 | Closed in 1.8.2. The access checks exercise `contextToGroups` with finance, all-countries and malformed groups. | 1.4.2, 1.8.2 |

@@ -11409,3 +11409,12 @@ Tests use the standalone Compose files without a running daemon. They cover a mi
 ## 2026-12-28 · Complete standalone totals on startup (R01)
 
 The monthly revenue rollup could answer from the first few months while the rest were still building. The standalone model now publishes one table for all months, retaining country and masking rules. The verifier checks the first successful total against PostgreSQL. In the first cold test Cube returned a specific unavailable-partitions error for 47 seconds after the gateway recovered. [PR #155](https://github.com/zeshaq/cubebi/pull/155) retries that response and temporary gateway failures on standalone reads inside the same session, with up to 90 seconds of waiting. A full refresh now rebuilds the entire rollup.
+
+## 2026-12-29 · Standalone stabilization and acceptance
+
+[CI coverage](https://github.com/zeshaq/cubebi/pull/154) preceded fixes for [partial totals](https://github.com/zeshaq/cubebi/pull/155),
+[delivery requests](https://github.com/zeshaq/cubebi/pull/156), [report and dashboard state](https://github.com/zeshaq/cubebi/pull/157),
+[models and operator diagnostics](https://github.com/zeshaq/cubebi/pull/158), [evaluation controls](https://github.com/zeshaq/cubebi/pull/159),
+the [runtime and browser checks](https://github.com/zeshaq/cubebi/pull/160) and [printed chart sizing](https://github.com/zeshaq/cubebi/pull/161).
+The [standalone acceptance](/runbooks/standalone-acceptance) record covers [`7f921e5`](https://github.com/zeshaq/cubebi/commit/7f921e541cf049fd490ccebf4fc071376b52e5f0), the migration and return exercise, the workload measurements and the production hold.
+The work left the pilot unchanged. No version was tagged or published.

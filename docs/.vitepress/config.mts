@@ -202,6 +202,7 @@ export default defineConfig({
         items: [
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Standalone PostgreSQL', link: '/runbooks/standalone' },
+          { text: 'Standalone acceptance', link: '/runbooks/standalone-acceptance' },
           { text: 'Monitoring', link: '/runbooks/monitoring' },
           { text: 'Sizing', link: '/runbooks/sizing' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
