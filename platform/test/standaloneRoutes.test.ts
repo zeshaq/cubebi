@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse, stringify } from 'yaml';
 import { TestApp } from './helpers/app.js';
 import { ID } from './helpers/content.js';
 
@@ -22,15 +23,50 @@ describe('standalone model drafts', () => {
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.body).toEqual({ original: yaml, yaml, revision: 0 });
     const preview = await app.send(admin, 'POST', path + name, { yaml, revision: 0 });
-    expect(preview).toMatchObject({ status: 200, body: { removed: [], added: [], revision: 0, affected: [] } });
+    expect(preview).toMatchObject({
+      status: 200,
+      body: { removed: [], added: [], revision: 0, affected: [], sqlReviewRequired: false },
+    });
     expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(false);
   });
+
+  it.each(['sales', 'orders_overview'])(
+    'formats the saved %s draft for repository checks only after revalidation',
+    async (name) => {
+      const admin = await app.session('admin');
+      const original = await source(name);
+      // Simulate an existing saved revision, whose normalized lists use block style.
+      const yaml = stringify(parse(original), { lineWidth: 0 });
+      app.answer = (sql) => (sql.includes('FROM model_drafts') ? { rows: [{ source: yaml, revision: 2 }] } : {});
+      const route = path + name;
+      const submit = (text: string, revision = 2) => app.send(admin, 'POST', route, { yaml: text, revision });
+      const checked = await submit(yaml);
+      expect(checked.status).toBe(200);
+      const body = checked.body;
+      expect(body).toMatchObject({ yaml });
+      if (!body || typeof body !== 'object' || !('exportYaml' in body) || typeof body.exportYaml !== 'string') {
+        throw new Error('Expected a validated YAML export');
+      }
+      const file = body.exportYaml;
+      expect(parse(file)).toEqual(parse(original));
+      expect(file).toContain('# Access policies');
+      expect(file.match(/^ {8}includes: .*$/gm)).toEqual(original.match(/^ {8}includes: .*$/gm));
+      expect((await submit('# unsaved comment\n' + yaml)).body).not.toHaveProperty('exportYaml');
+      expect((await submit(yaml.replace(/title: .*/, 'title: Different'))).body).not.toHaveProperty('exportYaml');
+      expect((await submit(yaml, 1)).status).toBe(409);
+      expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(false);
+    },
+  );
 
   it('previews member impact, saves a normalized revision with its author, then rejects a stale writer', async () => {
     const admin = await app.session('admin');
     const original = await source('sales');
     const yaml = original.replace('ordered_at, revenue, units', 'ordered_at, units');
-    const affected = [{ kind: 'report', id: ID }];
+    const affected = [
+      { kind: 'dashboard', id: 5 },
+      { kind: 'report', id: ID },
+      { kind: 'sql-review', id: 9 },
+    ];
     let draft: { source: string; revision: number } | undefined;
     app.answer = (sql, values) => {
       if (sql.includes('FROM model_drafts')) return { rows: draft ? [draft] : [] };
@@ -46,7 +82,7 @@ describe('standalone model drafts', () => {
     const preview = await app.send(admin, 'POST', route, first);
     expect(preview).toMatchObject({
       status: 200,
-      body: { removed: ['sales.revenue'], added: [], affected, revision: 0 },
+      body: { removed: ['sales.revenue'], added: [], affected, revision: 0, sqlReviewRequired: true },
     });
     expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([['sales.revenue'], 102]);
     const saved = await app.send(admin, 'PUT', route, first);

@@ -1,8 +1,9 @@
 // The eval runner's way through the real chat routes (plan 3.2 package 8b): a fresh thread per question,
-// one run, the streamed answer read line by line, and the shown query re-run as the persona. The caller
-// supplies `request` (session and CSRF handled outside, returning a Response) and `load` (a Cube query as
-// the persona, returning { rows } or { error }); nothing here opens a connection. What comes back is the
-// shape tests/evals/lib/grade.mjs grades: { shown: { rows } | { error } | null, text, error? }.
+// one run, and the streamed answer read line by line. The caller supplies `request` (session and CSRF
+// handled outside, returning a Response). Existing callers can still pass `load`, but a fresh query
+// cannot tell us which rows were shown. The grader receives { shown: { rows } | null, text, error? }.
+
+import { historyCards } from '../../../web/client/src/components/chatHistory.js';
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const messageOf = (error) => (error && typeof error.message === 'string' ? error.message : String(error));
@@ -87,9 +88,15 @@ async function consume(response, onEvent) {
   if (!ended) throw new Error('chat stream ended without end event');
 }
 
-export function createAsk({ request, load } = {}) {
+function shownIn(history) {
+  // A chart changes an existing card's presentation. Count every displayed row once, including
+  // duplicates across cards, and distinguish a visible empty table from no result at all.
+  const results = historyCards(history).filter((card) => card.kind === 'result');
+  return results.length ? { rows: results.flatMap((card) => card.rows) } : null;
+}
+
+export function createAsk({ request } = {}) {
   if (typeof request !== 'function') throw new TypeError('createAsk needs a request function');
-  if (typeof load !== 'function') throw new TypeError('createAsk needs a load function');
 
   return async function ask(question) {
     if (!isRecord(question) || typeof question.question !== 'string' || !question.question || typeof question.persona !== 'string' || !question.persona)
@@ -125,7 +132,8 @@ export function createAsk({ request, load } = {}) {
 
     const parts = [];
     let buffer = '';
-    let shownQuery = null;
+    const tools = new Map();
+    const history = [];
     let title = null;
     let end = null;
     const flush = () => {
@@ -135,18 +143,8 @@ export function createAsk({ request, load } = {}) {
     const assemble = () => {
       flush();
       const joined = parts.join('\n');
-      return title && !joined.includes(title) ? (joined ? `${joined}\n${title}` : title) : joined;
-    };
-    const rerun = async () => {
-      if (shownQuery === null) return null;
-      try {
-        const result = await load(persona, shownQuery);
-        if (isRecord(result) && typeof result.error === 'string') return { error: result.error };
-        if (isRecord(result) && Array.isArray(result.rows)) return { rows: result.rows };
-        return { error: 'shown query returned no rows' };
-      } catch (error) {
-        return { error: messageOf(error) };
-      }
+      const text = title && !joined.includes(title) ? (joined ? `${joined}\n${title}` : title) : joined;
+      return { shown: shownIn(history), text };
     };
     const handle = (event) => {
       if (event.t === 'delta') {
@@ -160,7 +158,13 @@ export function createAsk({ request, load } = {}) {
         if (typeof content !== 'string') throw new Error('invalid chat message');
         buffer = content;
         flush();
+      } else if (event.t === 'tool') {
+        if (typeof event.id === 'string') tools.set(event.id, event);
       } else if (event.t === 'result') {
+        const tool = tools.get(event.id);
+        tools.delete(event.id);
+        const name = tool?.name ?? event.name;
+        const input = tool?.input ?? event.input;
         let result = event.result;
         if (typeof result === 'string') {
           try {
@@ -169,16 +173,20 @@ export function createAsk({ request, load } = {}) {
             result = null;
           }
         }
-        const isChart =
-          event.name === 'to_chart';
-        if (isChart && !event.isError) {
+        // Some streams carry the tool name and input only on the result. Replay each completed
+        // pair in display order, including failed calls so historyCards sees query boundaries.
+        const callId = String(history.length);
+        history.push(
+          { kind: 'tool_call', payload: { callId, name, input } },
+          { kind: 'tool_result', payload: { callId, result, isError: event.isError } },
+        );
+        if (name === 'to_chart' && !event.isError && typeof result?.error !== 'string') {
           if (!isRecord(result) || !isRecord(result.query) || typeof result.chartType !== 'string' || result.error) {
             throw new Error('malformed chart result');
           }
-          shownQuery = result.query;
           title = null;
           if (typeof result.title === 'string' && result.title) title = result.title;
-          else if (typeof event.input?.title === 'string' && event.input.title) title = event.input.title;
+          else if (typeof input?.title === 'string' && input.title) title = input.title;
         }
       } else if (event.t === 'end') {
         end = event;
@@ -189,12 +197,11 @@ export function createAsk({ request, load } = {}) {
     try {
       await consume(run, handle);
     } catch (error) {
-      return { shown: await rerun(), text: assemble(), error: `chat stream failed: ${messageOf(error)}` };
+      return { ...assemble(), error: `chat stream failed: ${messageOf(error)}` };
     }
-    const shown = await rerun();
     if (end && end.outcome !== 'done') {
-      return { shown, text: assemble(), error: `chat ended: ${end.outcome ?? 'unknown'}${end.code ? `: ${end.code}` : ''}` };
+      return { ...assemble(), error: `chat ended: ${end.outcome ?? 'unknown'}${end.code ? `: ${end.code}` : ''}` };
     }
-    return { shown, text: assemble() };
+    return assemble();
   };
 }

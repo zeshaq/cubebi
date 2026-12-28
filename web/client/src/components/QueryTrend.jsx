@@ -37,7 +37,7 @@ export default function QueryTrend({ series, hours }) {
         ))}
       </div>
       <div className="trend-axis small muted">
-        {[0, Math.floor(series.length / 2), series.length - 1].map(i =>
+        {[...new Set([0, Math.floor(series.length / 2), series.length - 1])].map(i =>
           <span key={i}>{hours === 168 ? when(series[i].at).slice(0, 5) : when(series[i].at).slice(6, 11)}</span>)}
       </div>
       <p className="small" role="status">{active === busiest ? 'Peak' : 'Selected'} · {describe(point)}</p>

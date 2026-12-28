@@ -251,10 +251,12 @@ Successful mutations include `"ok":true`. Replacement during a pending or active
 Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` or `orders_overview`. See [Edit a view draft](/guide/semantic-model#edit-a-view-draft) for the allowed changes.
 
 - `GET` returns the bundled `original`, the latest `yaml` and its integer `revision`. Before the first save the revision is zero and the YAML is the original.
-- `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged.
+- `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged. Revalidating the exact saved YAML also returns `exportYaml` with equivalent values and the bundled layout.
 - `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
 
 On both validation and save, `affected` contains up to 101 distinct references ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
+
+Removing a member sets `sqlReviewRequired`. Dashboard matches include unpublished drafts and controls. A `sql-review` entry identifies a Semantic SQL report whose dependencies need manual review. It does not confirm a broken reference.
 
 An invalid draft returns 400. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.
 

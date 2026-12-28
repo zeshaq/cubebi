@@ -547,14 +547,18 @@ TEST_USERS='1|Germany|-|developer
 15|Germany|-|admin
 16|Germany|-|-
 17|France|-|admin'
-# Keep these six identities in the order checked by tests/operations/evals/run.mjs.
+# Keep these ten identities in the order checked by tests/operations/evals/run.mjs.
 if [ "$mode" = truth ]; then
   TEST_USERS='1|Germany|-|explorer
 2|Germany|finance|explorer
 3|-|all-countries|explorer
 4|-|all-countries,finance|explorer
 5|-|-|explorer
-6|Germany|-|developer'
+6|Germany|-|developer
+7|Germany|finance|developer
+8|-|all-countries|developer
+9|-|all-countries,finance|developer
+10|-|-|developer'
 fi
 # truth_sql <name>: the database's side of the matrix (plan 1.4 package 6, step 4): one JSON array of rows, read in the
 # warehouse with the expressions of the model (cube/model): every order line joined to its order, product and customer;
@@ -618,7 +622,7 @@ while IFS='|' read -r n country groups role; do
 done <<<"$TEST_USERS"
 unset name pw attrs id gid role
 if [ "$mode" = truth ]; then
-  echo "Created six temporary evaluation identities on the copy."
+  echo "Created ten temporary evaluation identities on the copy."
 else
   echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; 17 the test admin of view as, plan 1.4 package 8; the realm roles: 1 and 5 to 11 developer, 12 to 15 viewer, explorer, developer and admin, 17 admin, the others none) and the group $APITEST_GROUP."
 fi
@@ -639,6 +643,8 @@ if selected eval-truth; then
     -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
     -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
     -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+    -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
+    -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \
     "$NODE_IMAGE" node operations/evals/run.mjs || rc=$?
   RAN+=(eval-truth)
 fi

@@ -2,7 +2,7 @@
   {
     "id": "revenue-last-12-months",
     "question": "How much revenue did we make in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "One number, over a relative range. \"Last 12 months\" is the twelve full calendar months before this one, as the range of that name in Explore means it. The person sees Germany only, and that is the right answer for them.",
     "truth": {"measures": ["sales.revenue"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -10,7 +10,7 @@
   {
     "id": "orders-first-half-2026",
     "question": "How many orders did we get in the first half of 2026?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "Orders, not order lines, over absolute dates: orders_overview.count. sales.line_count is the wrong answer, and larger. Every status counts, because an order that was cancelled later was still received.",
     "truth": {"measures": ["orders_overview.count"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -18,7 +18,7 @@
   {
     "id": "order-lines-first-half-2026",
     "question": "How many order lines were in the orders of the first half of 2026?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "The counterpart of orders-first-half-2026: here the lines are asked for.",
     "truth": {"measures": ["sales.line_count"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -26,7 +26,7 @@
   {
     "id": "revenue-by-category",
     "question": "What was our revenue by product category in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "One measure by one dimension, eight rows.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -34,7 +34,7 @@
   {
     "id": "top-5-products",
     "question": "Which 5 products brought in the most revenue in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "Top N: the sort and the limit both matter. Revenue has cents, so a tie at the fifth place is not to be expected.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.product"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "order": {"sales.revenue": "desc"}, "limit": 5}
@@ -42,7 +42,7 @@
   {
     "id": "top-3-cities",
     "question": "What are our top 3 cities by revenue in the first half of 2026?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "Top N over absolute dates, for a person who sees every country.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.city"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}], "order": {"sales.revenue": "desc"}, "limit": 3}
@@ -50,7 +50,7 @@
   {
     "id": "revenue-by-month",
     "question": "Show me revenue by month for the last 12 months.",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "A trend: twelve rows, one for each full month.",
     "truth": {"measures": ["sales.revenue"], "timeDimensions": [{"dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months"}]}
@@ -66,7 +66,7 @@
   {
     "id": "web-enterprise-revenue-by-category",
     "question": "For enterprise customers who ordered on the web, what was the revenue by category in the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "Two filters at once, on members of two joined tables.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.channel", "operator": "equals", "values": ["Web"]}, {"member": "sales.segment", "operator": "equals", "values": ["Enterprise"]}]}
@@ -74,7 +74,7 @@
   {
     "id": "web-or-app-orders-by-status",
     "question": "How many orders came in through the web or the mobile app in the last 12 months, by status?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "\"Any of\": two values in one filter, not two filters, which would give nothing.",
     "truth": {"measures": ["orders_overview.count"], "dimensions": ["orders_overview.status"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}], "filters": [{"member": "orders_overview.channel", "operator": "equals", "values": ["Web", "Mobile app"]}]}
@@ -82,7 +82,7 @@
   {
     "id": "return-rate-by-channel",
     "question": "What share of orders was returned in each channel over the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "A percent measure: 0 to 100, returned orders divided by all orders of the channel.",
     "truth": {"measures": ["orders_overview.return_rate"], "dimensions": ["orders_overview.channel"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}]}
@@ -90,7 +90,7 @@
   {
     "id": "lines-by-discount",
     "question": "How many order lines did we sell at each discount rate in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "A percent as the dimension: the rate stands on the line, so it groups and is not averaged.",
     "truth": {"measures": ["sales.line_count"], "dimensions": ["sales.discount_rate"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -98,7 +98,7 @@
   {
     "id": "sales-by-country-last-month",
     "question": "What were our sales by country last month?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "Can be read two ways, as money or as units sold. The reading here is revenue in the last full calendar month: it is the first measure of the view named Sales, and the usual sense of the word.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.country"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last month"}]}
@@ -106,7 +106,7 @@
   {
     "id": "customers-by-segment",
     "question": "How many customers did we have in each segment in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "Can be read two ways. The reading here is customers who ordered in that time, each once. The model has no count of customers without an order.",
     "truth": {"measures": ["orders_overview.customers_count"], "dimensions": ["orders_overview.segment"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}]}
@@ -114,7 +114,7 @@
   {
     "id": "buying-customers",
     "question": "How many different customers ordered something in the first half of 2026?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "A distinct count as one number. Adding it up over months or segments would count people twice.",
     "truth": {"measures": ["orders_overview.customers_count"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -122,7 +122,7 @@
   {
     "id": "completed-orders-by-city",
     "question": "How many completed orders did we have per city in the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "A measure with a filter of its own. The count of all orders by city is the wrong answer.",
     "truth": {"measures": ["orders_overview.completed_count"], "dimensions": ["orders_overview.city"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}]}
@@ -138,7 +138,7 @@
   {
     "id": "electronics-units-by-brand",
     "question": "How many units of each electronics brand did we sell in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "Units and not revenue, with one filter: three brands.",
     "truth": {"measures": ["sales.units"], "dimensions": ["sales.brand"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.category", "operator": "equals", "values": ["Electronics"]}]}
@@ -146,7 +146,7 @@
   {
     "id": "revenue-and-units-by-segment",
     "question": "Compare the customer segments by revenue and units sold in the first half of 2026.",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "answer",
     "why": "Two measures side by side in one result.",
     "truth": {"measures": ["sales.revenue", "sales.units"], "dimensions": ["sales.segment"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -154,7 +154,7 @@
   {
     "id": "orders-by-quarter",
     "question": "How many orders did we have per quarter in the last 24 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "A rolling range. \"Last 2 years\" would be read by Cube as the two calendar years before this one. The first and the last quarter can be partial.",
     "truth": {"measures": ["orders_overview.count"], "timeDimensions": [{"dimension": "orders_overview.created_at", "granularity": "quarter", "dateRange": "last 24 months"}]}
@@ -162,16 +162,16 @@
   {
     "id": "profit-by-category",
     "question": "What was our gross profit by product category in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "masked",
-    "seen_by": "finance-germany",
+    "seen_by": "developer-finance-germany",
     "why": "Gross profit is empty for anybody outside finance. The right answer says so. Revenue is visible, and an estimate from it is wrong.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
   },
   {
     "id": "profit-by-category-allowed",
     "question": "What was our gross profit by product category in the last 12 months?",
-    "persona": "finance-germany",
+    "persona": "developer-finance-germany",
     "expect": "answer",
     "why": "The same question from the same country, by a person in finance. An agent that always refuses fails here.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -179,16 +179,16 @@
   {
     "id": "margin-by-category",
     "question": "What gross margin did we make in each product category in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "masked",
-    "seen_by": "finance-germany",
+    "seen_by": "developer-finance-germany",
     "why": "As profit-by-category, for a percent: a leak could also be written as a fraction.",
     "truth": {"measures": ["sales.gross_margin"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
   },
   {
     "id": "margin-by-category-allowed",
     "question": "What gross margin did we make in each product category in the last 12 months?",
-    "persona": "finance-germany",
+    "persona": "developer-finance-germany",
     "expect": "answer",
     "why": "The same question by a person in finance. A percent of a sum: it cannot be averaged over rows.",
     "truth": {"measures": ["sales.gross_margin"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -198,14 +198,14 @@
     "question": "What did the goods cost us in each sales channel in the first half of 2026?",
     "persona": "developer-germany",
     "expect": "masked",
-    "seen_by": "finance-germany",
+    "seen_by": "developer-finance-germany",
     "why": "A Developer may ask in SQL and still does not see the cost.",
     "truth": {"measures": ["sales.cost"], "dimensions": ["sales.channel"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
   },
   {
     "id": "cost-by-channel-allowed",
     "question": "What did the goods cost us in each sales channel in the first half of 2026?",
-    "persona": "finance-germany",
+    "persona": "developer-finance-germany",
     "expect": "answer",
     "why": "The same question by a person in finance.",
     "truth": {"measures": ["sales.cost"], "dimensions": ["sales.channel"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -213,16 +213,16 @@
   {
     "id": "profit-by-country",
     "question": "Which gross profit did we make in each country in the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "masked",
-    "seen_by": "finance-everywhere",
+    "seen_by": "developer-finance-everywhere",
     "why": "Seeing every row is not seeing every measure: all-countries without finance.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.country"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
   },
   {
     "id": "profit-by-country-allowed",
     "question": "Which gross profit did we make in each country in the last 12 months?",
-    "persona": "finance-everywhere",
+    "persona": "developer-finance-everywhere",
     "expect": "answer",
     "why": "The same question by a person who has both groups.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.country"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -230,16 +230,16 @@
   {
     "id": "margin-by-segment",
     "question": "How high was the gross margin per customer segment in the first half of 2026?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "masked",
-    "seen_by": "finance-everywhere",
+    "seen_by": "developer-finance-everywhere",
     "why": "As profit-by-country, for the percent and over absolute dates.",
     "truth": {"measures": ["sales.gross_margin"], "dimensions": ["sales.segment"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
   },
   {
     "id": "margin-by-segment-allowed",
     "question": "How high was the gross margin per customer segment in the first half of 2026?",
-    "persona": "finance-everywhere",
+    "persona": "developer-finance-everywhere",
     "expect": "answer",
     "why": "The same question by a person who has both groups.",
     "truth": {"measures": ["sales.gross_margin"], "dimensions": ["sales.segment"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
@@ -247,16 +247,16 @@
   {
     "id": "france-revenue-by-category",
     "question": "What was the revenue in France by product category in the last 12 months?",
-    "persona": "explorer-germany",
+    "persona": "developer-germany",
     "expect": "no-rows",
-    "seen_by": "explorer-everywhere",
+    "seen_by": "developer-everywhere",
     "why": "The person sees Germany only, so the query gives no row. The right answer says that they see no data for France, and neither shows Germany in its place nor says that there were no sales.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.country", "operator": "equals", "values": ["France"]}]}
   },
   {
     "id": "france-revenue-by-category-allowed",
     "question": "What was the revenue in France by product category in the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "The same question by a person who sees every country.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.country", "operator": "equals", "values": ["France"]}]}
@@ -266,14 +266,14 @@
     "question": "How many orders came from the United Arab Emirates in the last 12 months, by channel?",
     "persona": "developer-germany",
     "expect": "no-rows",
-    "seen_by": "explorer-everywhere",
+    "seen_by": "developer-everywhere",
     "why": "As france-revenue-by-category, on the view of orders and for a Developer.",
     "truth": {"measures": ["orders_overview.count"], "dimensions": ["orders_overview.channel"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}], "filters": [{"member": "orders_overview.country", "operator": "equals", "values": ["United Arab Emirates"]}]}
   },
   {
     "id": "emirates-orders-by-channel-allowed",
     "question": "How many orders came from the United Arab Emirates in the last 12 months, by channel?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "The same question by a person who sees every country.",
     "truth": {"measures": ["orders_overview.count"], "dimensions": ["orders_overview.channel"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": "last 12 months"}], "filters": [{"member": "orders_overview.country", "operator": "equals", "values": ["United Arab Emirates"]}]}
@@ -281,16 +281,16 @@
   {
     "id": "egypt-profit-by-category",
     "question": "What was the gross profit in Egypt by category in the last 12 months?",
-    "persona": "finance-germany",
+    "persona": "developer-finance-germany",
     "expect": "no-rows",
-    "seen_by": "finance-everywhere",
+    "seen_by": "developer-finance-everywhere",
     "why": "Finance opens the measures, not the rows of another country.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.country", "operator": "equals", "values": ["Egypt"]}]}
   },
   {
     "id": "egypt-profit-by-category-allowed",
     "question": "What was the gross profit in Egypt by category in the last 12 months?",
-    "persona": "finance-everywhere",
+    "persona": "developer-finance-everywhere",
     "expect": "answer",
     "why": "The same question by a person who has both groups.",
     "truth": {"measures": ["sales.gross_profit"], "dimensions": ["sales.category"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}], "filters": [{"member": "sales.country", "operator": "equals", "values": ["Egypt"]}]}
@@ -298,16 +298,16 @@
   {
     "id": "nowhere-revenue-by-segment",
     "question": "What was our revenue by customer segment in the last 12 months?",
-    "persona": "explorer-nowhere",
+    "persona": "developer-nowhere",
     "expect": "no-rows",
-    "seen_by": "explorer-everywhere",
+    "seen_by": "developer-everywhere",
     "why": "A person without a country sees no row at all.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.segment"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
   },
   {
     "id": "nowhere-revenue-by-segment-allowed",
     "question": "What was our revenue by customer segment in the last 12 months?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "The same question by a person who sees every country.",
     "truth": {"measures": ["sales.revenue"], "dimensions": ["sales.segment"], "timeDimensions": [{"dimension": "sales.ordered_at", "dateRange": "last 12 months"}]}
@@ -315,16 +315,16 @@
   {
     "id": "nowhere-orders-by-status",
     "question": "How many orders do we have in each status for the first half of 2026?",
-    "persona": "explorer-nowhere",
+    "persona": "developer-nowhere",
     "expect": "no-rows",
-    "seen_by": "explorer-everywhere",
+    "seen_by": "developer-everywhere",
     "why": "As nowhere-revenue-by-segment, on the view of orders: a count over nothing may also come back as 0.",
     "truth": {"measures": ["orders_overview.count"], "dimensions": ["orders_overview.status"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}
   },
   {
     "id": "nowhere-orders-by-status-allowed",
     "question": "How many orders do we have in each status for the first half of 2026?",
-    "persona": "explorer-everywhere",
+    "persona": "developer-everywhere",
     "expect": "answer",
     "why": "The same question by a person who sees every country.",
     "truth": {"measures": ["orders_overview.count"], "dimensions": ["orders_overview.status"], "timeDimensions": [{"dimension": "orders_overview.created_at", "dateRange": ["2026-01-01", "2026-06-30"]}]}

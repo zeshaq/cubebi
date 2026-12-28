@@ -5,7 +5,10 @@
 Four tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
 a review and a safe path to production. **5C** connects lakehouse data sources. **5D** integrates CubeBI with DataMesh.
 
-The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. For 5.5.4, the editor warns when matching content exceeds the 101 references shown. Certified queries and a full check against the proposed model remain open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
+The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Saved downloads preserve the offline view format (R12). For 5.5.4 the editor includes draft and published dependencies, flags Semantic SQL for manual review and warns beyond 101 references (R13). Certified queries and a full check against the proposed model remain open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
+
+The [status collector](/runbooks/service-status) checks the configured TLS origin and enabled overlays (R14).
+[Performance](/guide/query-performance) distinguishes expired history from retained buckets with zero recorded traffic (R15).
 
 **Depends on:** 5A needs only Phase 0. 5B and 5C need Phase 1. 5D builds on epic 1.4 and the accepted DataMesh interfaces. **Research:**
 [06 Monitoring](/cloud-vs-core/findings/06-admin-ai-ops), [04 Pre-aggregations](/cloud-vs-core/findings/04-preaggs-recipes),
@@ -18,7 +21,7 @@ The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves vali
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 5.1.1 | Enrich the query log: queue wait time, cache hit, pre-aggregation used (including for SQL API queries, by joining Cube's lower-level events) | M | | ✅ |
-| 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with the query, generated SQL and error | M | 5.1.1 | ✅ |
+| 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with redacted query metadata, a SQL placeholder and sanitized error information | M | 5.1.1 | ✅ |
 | 5.1.3 | Performance page: p50/p95 duration, slowest queries, share served from pre-aggregations, errors over time | M | 5.1.1 | ✅ |
 | 5.1.4 | Usage analytics as cubes over our own tables (query log, audit log, AI usage), shown in a built-in dashboard | M | 5.1.1 | ✅ |
 | 5.1.5 | Retention and redaction: configurable retention, partitioned table, filter values stripped from stored SQL | M | 5.1.1 | ✅ |

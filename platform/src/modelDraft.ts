@@ -60,16 +60,20 @@ function singleView(model: Fields): Fields {
   return fields(model.views[0]);
 }
 
-function displayText(value: unknown, limit: number): string {
+function displayText(value: unknown, key: string): string {
+  if (key === 'description' && typeof value === 'string' && (value.length < 20 || value.length > 200)) {
+    throw new Error('Use a description of 20 to 200 characters.');
+  }
   if (
     typeof value !== 'string' ||
     !value.trim() ||
-    value.length > limit ||
+    (key === 'description' && /\bwww\.|\bmailto:/i.test(value)) ||
+    (key === 'title' && value.length > 160) ||
     !/^[\p{L}\p{M}\p{N} .,:!?&'()%_/-]+$/u.test(value) ||
     /--|\/\/|\w\(|\b(?:select|union|insert|delete|drop|alter|create|execute|update|truncate)\b/i.test(value)
   ) {
     throw new Error(
-      'Use short, single-line plain text without code or templates (title up to 160 characters, description up to 2000).',
+      'Use short, single-line plain text without code or templates (title up to 160 characters, description 20 to 200).',
     );
   }
   return value;
@@ -92,7 +96,11 @@ function identifier(value: unknown): string {
 function include(value: unknown): Include {
   if (typeof value === 'string') return { name: identifier(value) };
   const entry = fields(value);
-  return { name: identifier(entry.name), alias: identifier(entry.alias) };
+  const alias = identifier(entry.alias);
+  // These names require quotes in YAML and would be misread as the
+  // original member by the offline evaluation reader.
+  if (['true', 'false', 'null'].includes(alias)) throw new Error('Use an alias other than true, false or null.');
+  return { name: identifier(entry.name), alias };
 }
 
 function exposed(entry: Include): string {
@@ -121,11 +129,31 @@ function includes(cube: Fields): Include[] {
   return cube.includes.map(include);
 }
 
+// The offline readers require inline include lists. Use the bundled document
+// for policy comments and layout. Only copy validated values from the editor.
+function formatExport(original: string, model: Fields): string {
+  const doc = parseDocument(original);
+  const view = singleView(model);
+  for (const key of ['title', 'description']) {
+    if (Object.hasOwn(view, key)) doc.setIn(['views', 0, key], view[key]);
+  }
+  cubes(view).forEach((cube, index) => {
+    if (!Array.isArray(cube.includes)) throw new Error(invalidShape);
+    const list = doc.createNode(cube.includes);
+    list.flow = true;
+    doc.setIn(['views', 0, 'cubes', index, 'includes'], list);
+  });
+  const yaml = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  if (!isDeepStrictEqual(parseModel(yaml), model)) throw new Error(invalidShape);
+  return yaml;
+}
+
 export function validateModelDraft(
   original: string,
   proposed: string,
 ): {
   yaml: string;
+  exportYaml: string;
   removed: string[];
   added: string[];
 } {
@@ -136,7 +164,7 @@ export function validateModelDraft(
   const viewName = identifier(view.name);
   for (const key of ['title', 'description']) {
     if (Object.hasOwn(view, key) || Object.hasOwn(edit, key)) {
-      view[key] = displayText(edit[key], key === 'title' ? 160 : 2000);
+      view[key] = displayText(edit[key], key);
     }
   }
 
@@ -173,15 +201,20 @@ export function validateModelDraft(
       rebuilt.push(candidate.alias === undefined ? member.name : { name: member.name, alias: candidate.alias });
     }
     if (next !== proposedIncludes.length) throw new Error(invalidIncludes);
+    if (!rebuilt.length) throw new Error('Keep at least one member in each join path.');
     cube.includes = rebuilt;
   });
 
   // Every field outside the edits above must still match, including keys inside includes.
   if (!isDeepStrictEqual(template, draft)) throw new Error(invalidShape);
-  if (!after.size) throw new Error('Keep at least one member in the view.');
   const yaml = stringify(template, { lineWidth: 0 });
   checkSize(yaml);
   const difference = (left: Set<string>, right: Set<string>) =>
     [...left].filter((name) => !right.has(name)).map((name) => `${viewName}.${name}`);
-  return { yaml, removed: difference(before, after), added: difference(after, before) };
+  return {
+    yaml,
+    exportYaml: formatExport(original, template),
+    removed: difference(before, after),
+    added: difference(after, before),
+  };
 }

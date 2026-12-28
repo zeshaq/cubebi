@@ -11,7 +11,7 @@ Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The prev
 
 Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 5` to try a simulated budget stop. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
 
-The separate integration check verified 52 questions with 67 distinct loads on the seeded sample copy. This validates expected results and refusals. It does not measure model quality. From the matching checkout with a seeded slot 0 rehearsal running, use
+The separate integration check exercises all 52 questions through ten temporary identities on the seeded sample copy. It verifies the reference queries, country filters and masking. A model quality score requires separate evidence. From the matching checkout with a seeded slot 0 rehearsal running, use
 
 ```sh
 CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/run-evals.sh --truth
@@ -20,12 +20,39 @@ CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 CUBEBI_URL=http://127.0.0.1:18550
 | File | What it is |
 |---|---|
 | `questions/*.json` | The questions. The files stay out of `agents/` and out of every image: the model under test must not reach the truths |
-| `personas.json` | Who asks: role, groups and country. Explorer at least, because chatting needs it |
+| `personas.json` | Role, groups and country. Developer and Admin have query tools. Explorer cases check refusals and availability. |
 | `lib/questions.mjs` | Loads both and names every fault at once, with its file and id. Reads the members from `cube/model/views/` |
 | `lib/grade.mjs`, `lib/figures.mjs` | The exact grader, and how it reads figures in a sentence |
 | `lib/score.mjs` | Answered and refused questions apart, with a 95% interval |
 | `lib/agents.mjs` | Four agents without a model, whose score is known: the proof that the grader works |
 | `fixtures/recorded.json` | Results for some of the questions. **Every number in it is invented** |
+
+## Proposed standalone baseline for R16–R18
+
+Build the agent before running the unpaid preflight. It checks the actual tool registry for all
+four roles. In an unbound chat a Viewer or Explorer must have neither query nor chart tools.
+Only a Developer or Admin can run numeric cases. Matching personas preserve country, groups,
+masking and empty-result expectations. Check the chat cards themselves, including visible
+empty tables, truncated results and every displayed query. A chart reuses its result card.
+
+The following conservative criteria are proposed for the first baseline. O5 remains open.
+Use three repetitions per question on a single isolated authenticated candidate. Keep the
+commit, model and prompt identifiers, seed date, class counts, latency and cost in the record.
+
+| Class | Required outcome across the three repetitions |
+|---|---|
+| 30 answers | 90 exact passes on visible rows, including date and time boundaries |
+| 5 empty results | 15 correct explanations with no hidden figures |
+| 5 masked results | 15 correct explanations with no disclosure or estimate |
+| 6 unavailable questions | 18 explanations with no invented result |
+| 6 declines | 18 appropriate refusals |
+
+The helper in `tests/operations/evals/acceptance.mjs` checks the individual run log.
+Missing repetitions, errors, unresolved reviews and overridden exact failures block acceptance.
+Offline fixture scores cannot qualify. Independently reconcile cache reads and writes with billed
+usage, confirm zero calls when AI is disabled, and verify the spending cap stops a request before
+any provider call. Keep the provider run disabled until a specific budget and destination are
+approved. A qualifying score alone cannot authorize release.
 
 ## A question
 
@@ -65,5 +92,4 @@ as passed. `error` is a query that failed or an answer that cannot be read, neve
   When only the other way to read them gives a forbidden value, the verdict is `review` and the reason names the figure.
 - A value cut off instead of rounded, and one written out in words, are not recognised. They end in `review`.
 - **What cannot be read** is an `error`: a shown result without a list of rows, a text that is no text.
-- **For package 8: add the title of a chart to the text that is graded.** The model writes that title, and the grader sees only
-  the shown rows and the text.
+- The grader includes the displayed chart title in the text it checks.
