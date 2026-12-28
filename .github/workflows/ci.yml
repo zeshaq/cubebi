@@ -660,10 +660,6 @@ jobs:
       - name: Check the isolated HTTPS front
         run: |
           ./scripts/test-proxy-https.sh
-          if ! command -v certutil >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends libnss3-tools
-          fi
           ./scripts/test-standalone-https.sh --browsers
           ./scripts/test-standalone-https.sh --isolated
 

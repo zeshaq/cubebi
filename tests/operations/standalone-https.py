@@ -151,7 +151,6 @@ unset KC_CLI_PASSWORD
     # uses two temporary identities, passed only over stdin.
     mounts = {
         Path(root) / 'issuer.crt': '/etc/ssl/certs/ca-certificates.crt',
-        Path(root) / 'nss/cert9.db': '/app/cert9.db',
         Path(root) / 'driver.mjs': '/app/driver.mjs',
         Path(root) / 'browser-session.mjs': '/app/browser-session.mjs',
     }

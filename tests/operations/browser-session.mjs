@@ -1,5 +1,7 @@
 import { chromium, firefox, webkit } from 'playwright-core';
-import { chmodSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { NETWORK_CHANGED, startForwarder } from './driver.mjs';
 
 const origin = 'https://reports.example.test:18450';
@@ -176,11 +178,16 @@ async function checkSession(context, passwords) {
 }
 
 const passwords = JSON.parse(readFileSync(0, 'utf8'));
+// Use the same NSS version to create and read each disposable profile.
+// No host trust store, service keys or shared browser state are mounted.
+const issuer = '/etc/ssl/certs/ca-certificates.crt';
+const expected = new X509Certificate(readFileSync(issuer)).raw;
 for (const dir of ['/tmp/.pki/nssdb', '/tmp/.local/share/pki/nssdb', '/tmp/firefox']) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  copyFileSync('/app/cert9.db', dir + '/cert9.db');
-  // NSS requires a writable profile database. Keep the mount read-only.
-  chmodSync(dir + '/cert9.db', 0o600);
+  const cert = (...args) => execFileSync('certutil', ['-d', 'sql:' + dir, ...args], { timeout: 10000 });
+  cert('-N', '--empty-password');
+  cert('-A', '-n', 'cubebi-test', '-t', 'C,,', '-i', issuer);
+  check(cert('-L', '-n', 'cubebi-test', '-r').equals(expected), 'Wrong HTTPS test issuer');
 }
 const server = await startForwarder(18450, 'proxy', 8443);
 for (const engine of [chromium, firefox, webkit]) {
