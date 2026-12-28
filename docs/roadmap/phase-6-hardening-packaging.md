@@ -70,6 +70,7 @@ can proceed as soon as the affected features are available.
 
 Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
 [bounded retries](/guide/dashboards) after short traffic-limit refusals.
+As of 2026-12-29, a traffic limit during Cube startup no longer ends recovery early. The client keeps a separate count for each kind of retry.
 Server budgets are unchanged. See the [measured workload](/runbooks/standalone-acceptance#workload) before changing the eight-user planning assumption.
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
