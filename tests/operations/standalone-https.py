@@ -1,6 +1,7 @@
 """Browser flow on the synthetic copy made by scripts/test-standalone-https.sh."""
 import html
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -119,11 +120,37 @@ check(request('/api/me')[0] == 401, 'Session survived sign-out')
 print('Worker identity, CSRF refusal and sign-out passed')
 
 if sys.argv[3:] == ['--browsers']:
+    # Only provision an additional identity inside the disposable internal network.
+    internal = subprocess.check_output(
+        ['docker', 'network', 'inspect', project, '-f', '{{.Internal}}'], text=True).strip()
+    check(internal == 'true', 'Expected a private test network')
+    viewer = secrets.token_hex(20) + 'Pass1!'
+    account = {'username': 'viewer', 'enabled': True, 'email': 'viewer@example.invalid',
+               'emailVerified': True, 'firstName': 'Test', 'lastName': 'Viewer',
+               'attributes': {'country': ['Germany']}, 'realmRoles': ['viewer', 'default-roles-cubebi'],
+               'credentials': [{'type': 'password', 'temporary': False, 'value': viewer}]}
+    admin = next(line.split('=', 1)[1] for line in (Path(root) / '.env').read_text().splitlines()
+                 if line.startswith('KEYCLOAK_ADMIN_PASSWORD='))
+    seed = """
+set -eu
+umask 077
+cli=/opt/keycloak/bin/kcadm.sh
+"$cli" config credentials --config /tmp/fixture.config --server http://keycloak:8080/auth \
+  --realm master --user admin </dev/null
+unset KC_CLI_PASSWORD
+"$cli" create partialImport -r cubebi -f - --config /tmp/fixture.config
+"""
+    seeded = subprocess.run([
+        'docker', 'run', '--rm', '-i', '--pull', 'never', '--network', project, '--read-only',
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777,size=64m',
+        '-e', 'KC_CLI_PASSWORD', '--entrypoint', '/bin/bash', project + '-realm:local', '-c', seed,
+    ], input=json.dumps({'ifResourceExists': 'FAIL', 'users': [account]}), text=True, capture_output=True,
+        env={**os.environ, 'KC_CLI_PASSWORD': admin}, timeout=75)
+    check(seeded.returncode == 0, 'Could not provision browser viewer')
     # No mount of the settings, trust-store directory or private keys. The browser
-    # uses the synthetic password once per engine, passed only over stdin.
+    # uses two temporary identities, passed only over stdin.
     mounts = {
         Path(root) / 'issuer.crt': '/etc/ssl/certs/ca-certificates.crt',
-        Path(root) / 'nss/cert9.db': '/app/cert9.db',
         Path(root) / 'driver.mjs': '/app/driver.mjs',
         Path(root) / 'browser-session.mjs': '/app/browser-session.mjs',
     }
@@ -134,5 +161,5 @@ if sys.argv[3:] == ['--browsers']:
         '--shm-size', '512m', '--memory', '2g', '--pids-limit', '512',
         *(arg for path, target in mounts.items() for arg in ('-v', f'{path}:{target}:ro')),
         project + '-browser:local', 'timeout', '180', 'node', 'browser-session.mjs',
-    ], input=new, text=True)
+    ], input=json.dumps({'owner': new, 'viewer': viewer}), text=True)
     check(browser.returncode == 0, 'Browser sign-in checks failed')

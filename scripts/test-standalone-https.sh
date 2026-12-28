@@ -8,9 +8,7 @@ umask 077
 overlays=()
 if [[ $# == 1 && $1 == --isolated ]]; then
   overlays=(-f docker-compose.isolated.yml -f docker-compose.isolated-smtp.yml -f docker-compose.isolated-keycloak-smtp.yml)
-elif [[ $# == 1 && $1 == --browsers ]]; then
-  command -v certutil >/dev/null || { echo 'Install NSS certutil for --browsers' >&2; exit 2; }
-elif [[ $# != 0 ]]; then
+elif [[ $# != 0 && ( $# != 1 || $1 != --browsers ) ]]; then
   echo 'Usage: scripts/test-standalone-https.sh [--isolated | --browsers]' >&2
   exit 2
 fi
@@ -22,7 +20,7 @@ network=
 cleanup() {
   if [[ -f "$tmp/copy.json" ]]; then
     "${copy[@]}" down --timeout 5 >/dev/null 2>&1 || echo 'Check isolated test cleanup' >&2
-    for image in platform proxy keycloak realm db-setup browser; do
+    for image in platform proxy keycloak realm db-setup renderer browser; do
       docker image rm "$project-$image:local" >/dev/null 2>&1 || :
     done
   fi
@@ -55,8 +53,7 @@ for pair in "${pairs[@]}"; do
   chmod 440 "$dir/key.pem"
 done
 if [[ ${1:-} == --browsers ]]; then
-  # A separate issuer stays outside all service mounts. Only its public certificate
-  # and an otherwise empty NSS certificate database go to the browsers.
+  # Only the public issuer goes to the browsers. No private key leaves the test host.
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=CubeBI disposable test CA' \
     -addext 'basicConstraints=critical,CA:TRUE' -keyout "$tmp/issuer.key" -out "$tmp/issuer.crt" 2>/dev/null
   openssl req -new -key "$tmp/front/key.pem" -subj '/CN=reports.example.test' -out "$tmp/front.csr"
@@ -66,10 +63,7 @@ if [[ ${1:-} == --browsers ]]; then
   cat "$tmp/leaf.crt" "$tmp/issuer.crt" > "$tmp/front/chain.pem"
   chmod 444 "$tmp/front/chain.pem" "$tmp/issuer.crt"
   mv "$tmp/front/chain.pem" "$tmp/front/cert.pem"
-  mkdir "$tmp/nss"
-  certutil -N -d "sql:$tmp/nss" --empty-password
-  certutil -A -d "sql:$tmp/nss" -n cubebi-test -t 'C,,' -i "$tmp/issuer.crt"
-  chmod 444 "$tmp/nss/cert9.db"
+  openssl verify -CAfile "$tmp/issuer.crt" -verify_hostname reports.example.test "$tmp/leaf.crt" >/dev/null
   # The container user can read these two test modules even under a private checkout umask.
   install -m 0444 tests/ui/driver.mjs tests/operations/browser-session.mjs "$tmp/"
 fi
@@ -163,7 +157,15 @@ if services['worker']['environment']['CUBEBI_MAIL_ENABLED'] != 'false':
 PY
 "${copy[@]}" build -q platform proxy keycloak realm db-setup
 if [[ ${1:-} == --browsers ]]; then
-  docker build -q -f renderer/Dockerfile -t "$project-browser:local" .
+  # Keep NSS tools in a disposable child of the pinned browser image. The
+  # runner's NSS can produce databases unreadable by the browser's NSS.
+  docker build -q -f renderer/Dockerfile -t "$project-renderer:local" .
+  docker build -q --pull=false -t "$project-browser:local" - <<EOF
+FROM $project-renderer:local
+USER root
+RUN apt-get update -qq && apt-get install -qq -y --no-install-recommends libnss3-tools && apt-get clean
+USER 1000:1000
+EOF
 fi
 "${copy[@]}" up --no-build --pull never --wait --wait-timeout 600
 if (( ${#overlays[@]} )); then

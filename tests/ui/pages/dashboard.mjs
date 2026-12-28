@@ -222,18 +222,23 @@ export default async function dashboard(t) {
         });
         return new Response(JSON.stringify(body), { headers });
       };
-      // Advance a scheduled read on demand, without waiting 15 minutes.
+      // The first 15-minute read can be staggered by up to five seconds.
+      // Consume each timer once so the revoked read needs a freshly scheduled tick.
       const schedule = window.setTimeout;
       window.setTimeout = (fn, delay, ...args) => {
-        if (delay >= 899000 && delay <= 900000) {
-          window.runRefresh = fn;
+        if (delay >= 899000 && delay <= 905000) {
+          window.runRefresh = () => {
+            delete window.runRefresh;
+            return fn(...args);
+          };
           return 0;
         }
         return schedule(fn, delay, ...args);
       };
     });
     await page.click('.link-card', `${DEMO} Demo dashboard on the seeded retail data. 7 tiles`);
-    await page.waitFor(() => window.runRefresh && document.querySelector('.tile-fresh'), 'initial tile data');
+    await page.waitFor(() => !!document.querySelector('.tile-fresh'), 'initial tile data');
+    await page.waitFor(() => typeof window.runRefresh === 'function', 'staggered first refresh timer');
     await page.settled();
     const loads = () => page.requests.filter(r => r.path.startsWith('/cubejs-api/')).length;
     await page.fill('.canvas-filter input', 'Draft');
@@ -243,6 +248,7 @@ export default async function dashboard(t) {
     t.equal(await page.eval(() => document.querySelector('.canvas-filter input').value), 'Draft', 'refresh keeps unsent input');
     const before = loads();
     t.ok(before > initial, 'a refresh after an access check reloads the tiles');
+    await page.waitFor(() => typeof window.runRefresh === 'function', 'next refresh timer');
     await page.eval(() => window.runRefresh());
     await page.waitFor(() => document.querySelector('[data-content-refused]'), 'dashboard access was revoked');
     await page.settled();

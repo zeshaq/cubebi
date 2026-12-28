@@ -1,6 +1,8 @@
 import { chromium, firefox, webkit } from 'playwright-core';
-import { chmodSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { startForwarder } from './driver.mjs';
+import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { NETWORK_CHANGED, startForwarder } from './driver.mjs';
 
 const origin = 'https://reports.example.test:18450';
 const host = new URL(origin).hostname;
@@ -17,10 +19,22 @@ function secure(cookie, path, sameSite) {
 }
 
 async function checkRecovery(context) {
+  stage = 'opening a recovery tab';
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   try {
-    await page.goto(origin + '/#/sign-in?error=failed');
+    stage = 'loading the public HTTPS sign-in page';
+    const open = () => page.goto(origin + '/#/sign-in?error=failed');
+    try {
+      await open();
+    } catch (error) {
+      // Like the UI suite, repeat only an interrupted read on a network change.
+      // Do not repeat a certificate failure or any authentication request.
+      if (!error.message?.includes(NETWORK_CHANGED)) throw error;
+      console.log('Repeating the public sign-in page once after', NETWORK_CHANGED);
+      await open();
+    }
+    stage = 'reading the HTTPS sign-in guidance';
     const help = page.locator('.auth-card');
     await help.getByRole('heading', { name: 'Sign in to CubeBI' }).waitFor();
     for (const stopped of [false, true]) {
@@ -38,21 +52,18 @@ async function checkRecovery(context) {
   }
 }
 
-async function checkSession(context, password) {
+async function checkSession(context, passwords) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const sessions = async () => (await context.cookies()).filter(c => c.name.endsWith('cubebi_session'));
+  const markers = async () => (await context.cookies()).filter(c => c.name === 'cubebi_signed_out');
+  const account = page.locator('.user-menu > button');
   const meStatus = () => page.evaluate(async () => (await fetch('/api/me', {
     mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
   })).status);
   const landing = url => url.origin === origin && url.pathname === '/';
 
-  try {
-    await page.route('**/*', route => {
-      if (new URL(route.request().url()).origin !== origin) return route.abort();
-      return route.continue();
-    });
-
+  async function login(username) {
     check((await sessions()).length === 0, 'Unexpected initial session');
     stage = 'trusted sign-in page';
     const response = await page.goto(origin + '/api/auth/login', { waitUntil: 'domcontentloaded' });
@@ -67,34 +78,33 @@ async function checkSession(context, password) {
 
     stage = 'login form';
     const form = page.locator('#kc-form-login');
-    await form.locator('[name="username"]').fill('owner');
+    await form.locator('[name="username"]').fill(username);
     check(new URL(page.url()).origin === origin, 'Unexpected form origin');
-    await form.locator('[name="password"]').fill(password);
+    await form.locator('[name="password"]').fill(passwords[username]);
     await form.locator('#kc-login').click();
-    stage = 'callback';
+    stage = 'callback for ' + username;
     await page.waitForURL(landing, { waitUntil: 'domcontentloaded' });
 
     const cookies = await sessions();
     check(cookies.length === 1 && cookies[0].name === '__Host-cubebi_session' &&
       secure(cookies[0], '/', 'Strict'), 'Invalid session cookie');
+    check((await markers()).length === 0, 'Sign-out marker retained after login');
     stage = 'account menu';
-    const account = page.locator('.user-menu > button');
     await account.waitFor();
-    stage = 'CSRF refusal';
-    const refusal = await page.evaluate(async () => (await fetch('/api/auth/logout', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-    })).status);
-    check(refusal === 403, 'Expected CSRF refusal');
+  }
 
-    stage = 'identity after refusal';
-    const owner = await page.evaluate(async () => {
+  async function checkIdentity(username, role) {
+    stage = 'signed-in identity';
+    const matches = await page.evaluate(async expected => {
       const response = await fetch('/api/me', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (response.status !== 200) return false;
       const me = await response.json();
-      return me.username === 'owner' && me.role === 'admin';
-    });
-    check(owner, 'Expected the signed-in owner after refusal');
+      return me.username === expected.username && me.role === expected.role;
+    }, { username, role });
+    check(matches, 'Expected the signed-in ' + username);
+  }
 
+  async function logout() {
     stage = 'sign out through the account menu';
     await account.click();
     const [logout] = await Promise.all([
@@ -105,20 +115,79 @@ async function checkSession(context, password) {
     await page.getByRole('heading', { name: 'You are signed out', exact: true }).waitFor();
     stage = 'signed-out cookies and identity';
     check((await sessions()).length === 0, 'Session cookie retained after logout');
-    const markers = (await context.cookies()).filter(c => c.name === 'cubebi_signed_out');
-    check(markers.length === 1 && secure(markers[0], '/api/auth', 'Lax'), 'Invalid sign-out marker');
+    const signedOut = await markers();
+    check(signedOut.length === 1 && secure(signedOut[0], '/api/auth', 'Lax'), 'Invalid sign-out marker');
     check(await meStatus() === 401, 'Identity accepted after logout');
+    // A fresh Keycloak auth_time must be strictly later than sign-out.
+    // Both timestamps are whole seconds, as in the API session tests.
+    await new Promise(resolve => setTimeout(resolve, 1100 - Date.now() % 1000));
+  }
+
+  try {
+    await page.route('**/*', route => {
+      if (new URL(route.request().url()).origin !== origin) return route.abort();
+      return route.continue();
+    });
+
+    await login('owner');
+    stage = 'CSRF refusal';
+    const refusal = await page.evaluate(async () => (await fetch('/api/auth/logout', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    })).status);
+    check(refusal === 403, 'Expected CSRF refusal');
+    await checkIdentity('owner', 'admin');
+    await logout();
+
+    await login('viewer');
+    await checkIdentity('viewer', 'viewer');
+    await logout();
+
+    await login('viewer');
+    await checkIdentity('viewer', 'viewer');
+    // Complete the landing page's initial reads before losing the session.
+    // Otherwise those reads can start sign-in while this test is still on /api/me.
+    stage = 'loading the signed-in dashboard list';
+    await page.waitForLoadState('networkidle');
+    check(!page.url().includes('#/reports'), 'Unexpected reports page before the test');
+    stage = 'session loss';
+    // Simulate loss of both first-party sessions in this private context.
+    // Leaving the directory cookie in place would allow immediate SSO.
+    await context.clearCookies();
+    check((await sessions()).length === 0, 'Session cookie still present');
+    check(await meStatus() === 401, 'Identity accepted after session loss');
+    stage = 'reloading private content without a session';
+    // Trigger a protected read in the tab which held the private view.
+    const reportsStatus = await page.evaluate(async () => (await fetch('/api/reports', {
+      mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    })).status);
+    check(reportsStatus === 401, 'Reports were not refused after session loss');
+    // The shell can request private navigation data before Reports mounts.
+    // Whichever protected read finishes first must trigger a new sign-in.
+    await Promise.all([
+      page.waitForResponse(r => r.url().startsWith(origin + '/api/') && r.status() === 401),
+      page.evaluate(() => { location.hash = '#/reports'; }),
+    ]);
+    stage = 'sign-in after session loss';
+    await page.locator('#kc-form-login').waitFor({ timeout: 15000 });
+    check(new URL(page.url()).origin === origin, 'Unexpected recovery origin');
+    check(await page.locator('.user-menu').count() === 0, 'Account menu rendered after session loss');
+    check(await page.getByText(/^(owner|viewer)$/i).count() === 0, 'Private identity rendered after session loss');
   } finally {
     await page.close();
   }
 }
 
-const password = readFileSync(0, 'utf8');
+const passwords = JSON.parse(readFileSync(0, 'utf8'));
+// Use the same NSS version to create and read each disposable profile.
+// No host trust store, service keys or shared browser state are mounted.
+const issuer = '/etc/ssl/certs/ca-certificates.crt';
+const expected = new X509Certificate(readFileSync(issuer)).raw;
 for (const dir of ['/tmp/.pki/nssdb', '/tmp/.local/share/pki/nssdb', '/tmp/firefox']) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  copyFileSync('/app/cert9.db', dir + '/cert9.db');
-  // NSS requires a writable profile database. Keep the mount read-only.
-  chmodSync(dir + '/cert9.db', 0o600);
+  const cert = (...args) => execFileSync('certutil', ['-d', 'sql:' + dir, ...args], { timeout: 10000 });
+  cert('-N', '--empty-password');
+  cert('-A', '-n', 'cubebi-test', '-t', 'C,,', '-i', issuer);
+  check(cert('-L', '-n', 'cubebi-test', '-r').equals(expected), 'Wrong HTTPS test issuer');
 }
 const server = await startForwarder(18450, 'proxy', 8443);
 for (const engine of [chromium, firefox, webkit]) {
@@ -126,14 +195,18 @@ for (const engine of [chromium, firefox, webkit]) {
   try {
     stage = 'browser startup';
     context = await engine.launchPersistentContext('/tmp/' + engine.name(), { headless: true });
+    console.log(engine.name(), context.browser().version());
     stage = 'HTTPS sign-in recovery';
     await checkRecovery(context);
     stage = 'initial browser session';
-    await checkSession(context, password);
-    console.log(engine.name(), 'trusted HTTPS recovery, login, session cookies and logout passed');
+    await checkSession(context, passwords);
+    console.log(engine.name(), 'trusted HTTPS recovery, account switch, session cookies, logout and session loss passed');
   } catch (error) {
     // Playwright errors can include callback URLs, form values and request details.
-    console.error(engine.name(), error instanceof SessionError ? error.message : 'failed during ' + stage);
+    // Only emit an engine error code, never the rest of the Playwright message.
+    const reason = error.message?.match(/\bnet::ERR_[A-Z_0-9]{1,60}\b/)?.[0];
+    const detail = reason || (error.name === 'TimeoutError' ? 'timeout' : 'browser error');
+    console.error(engine.name(), error instanceof SessionError ? error.message : 'failed during ' + stage + ' (' + detail + ')');
     process.exitCode = 1;
   } finally {
     await context?.close();

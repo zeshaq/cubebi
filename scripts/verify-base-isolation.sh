@@ -14,10 +14,14 @@ if [[ "$prefix" != "$(slot_copy_project "$SLOT")" && ( "$prefix" != cubebi || "$
 fi
 if [[ ${1:-} == --standalone ]]; then
   shift
-  exec python3 -I scripts/verify-standalone-network.py "$prefix" "$@"
+  # Only the bound slot determines a copy's listener. A deployment still
+  # requires the standard port, even when the caller has another URL set.
+  port=18450
+  if [[ "$prefix" != cubebi ]]; then port=$(slot_port "$SLOT" 18550); fi
+  exec python3 -I scripts/verify-standalone-network.py "$prefix" "$port" "$@"
 fi
 if (( $# )); then
-  echo "Usage: verify-base-isolation.sh [--standalone [--smtp] [--directory-smtp] [--ai]]" >&2
+  echo "Usage: verify-base-isolation.sh [--standalone [--smtp] [--directory-smtp] [--ai] [--check-state]]" >&2
   exit 2
 fi
 python3 -I - "$prefix" <<'PY'
