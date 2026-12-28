@@ -100,6 +100,19 @@ describe('validateModelDraft', () => {
     else expect(parse(validate().exportYaml)).toEqual(parse(draft));
   });
 
+  it('keeps one offline-readable include in every join path', () => {
+    const draft = sales.replace('[category, brand, {name: name, alias: product}]', '[]');
+    expect(() => validateModelDraft(sales, draft)).toThrow(/each join path/);
+  });
+
+  it.each(['See www.example.org for notes.', 'Send details to mailto:Sales.'])(
+    'rejects a web address in the offline description %s',
+    (description) => {
+      const draft = sales.replace(/description: .*/, 'description: ' + description);
+      expect(() => validateModelDraft(sales, draft)).toThrow(/plain text/);
+    },
+  );
+
   it('allows clearing an alias and restoring includes against the original', () => {
     const draft = orders.replace('{name: id, alias: order_id}, created_at,', 'id,');
     const result = validateModelDraft(orders, draft);
@@ -167,6 +180,9 @@ describe('validateModelDraft', () => {
     'Bad',
     '9bad',
     '_bad',
+    'true',
+    'false',
+    'null',
     'a.b',
     'a-b',
     'a b',

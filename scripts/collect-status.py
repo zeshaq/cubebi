@@ -44,8 +44,8 @@ STATE = "{{.State.Status}} {{.State.ExitCode}} {{if .State.Health}}{{.State.Heal
 # Only the proxy's public origin and TLS switch are needed. Never dump the environment.
 FRONT = ('{{range .Config.Env}}{{if or (eq . "CUBEBI_PROXY_TLS=1") '
          '(eq (index (split . "=") 0) "CUBEBI_PUBLIC_URL")}}{{println}}{{.}}{{end}}{{end}}')
-DNS_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
-HTTPS_ORIGIN = re.compile(rf"https://({DNS_LABEL}(?:\.{DNS_LABEL})*)(?::([0-9]{{1,5}}))?/?")
+DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+HTTPS_ORIGIN = re.compile(rf"https://({DNS_LABEL}(?:\.{DNS_LABEL})+)(?::([1-9][0-9]{{0,4}}))?")
 
 
 def command(*args):
@@ -87,12 +87,14 @@ def front_probe(port, settings, tls):
     origin = settings.get("CUBEBI_PUBLIC_URL", "")
     if tls or settings.get("CUBEBI_PROXY_TLS") == "1" or origin.startswith("https:"):
         match = HTTPS_ORIGIN.fullmatch(origin)
-        if not match or len(match[1]) > 253 or not 1 <= int(match[2] or "443") <= 65535:
+        # Match the canonical public origins accepted by the platform.
+        if (not match or len(match[1]) > 253 or re.search(r"\.(?:localhost|[0-9]+)$", match[1])
+                or match[2] == "443" or int(match[2] or "443") > 65535):
             return False
         # Keep Host, SNI and curl's normal trust and hostname checks. Override
         # only the TCP destination, including when the public port differs.
         return command(*curl, "--proto", "=https", "--connect-to", "::127.0.0.1:" + port,
-                       origin.rstrip("/") + "/api/health") == "200"
+                       origin + "/api/health") == "200"
     return command(*curl, "http://127.0.0.1:" + port + "/api/health") == "200"
 
 

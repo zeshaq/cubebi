@@ -92,7 +92,11 @@ class StatusTests(unittest.TestCase):
 
     def test_missing_or_invalid_https_origin_fails_closed(self):
         for origin in ("", "http://bi.example.test", "https://private-user@bi.example.test",
-                       "https://bi.example.test/?private-query", "https://bi.example.test:99999"):
+                       "https://bi.example.test/?private-query", "https://bi.example.test:99999",
+                       "https://bi.example.test/", "https://bi.example.test:443",
+                       "https://bi.example.test:0443", "https://bi.example.test:0",
+                       "https://BI.example.test", "https://bi.localhost", "https://bi",
+                       "https://127.0.0.1", "https://bi.123"):
             self.enable_tls(origin)
             self.assertEqual(self.collect()["proxy"]["state"], "failed")
         self.assertFalse(self.curls)

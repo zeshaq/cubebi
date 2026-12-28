@@ -67,6 +67,7 @@ function displayText(value: unknown, key: string): string {
   if (
     typeof value !== 'string' ||
     !value.trim() ||
+    (key === 'description' && /\bwww\.|\bmailto:/i.test(value)) ||
     (key === 'title' && value.length > 160) ||
     !/^[\p{L}\p{M}\p{N} .,:!?&'()%_/-]+$/u.test(value) ||
     /--|\/\/|\w\(|\b(?:select|union|insert|delete|drop|alter|create|execute|update|truncate)\b/i.test(value)
@@ -95,7 +96,11 @@ function identifier(value: unknown): string {
 function include(value: unknown): Include {
   if (typeof value === 'string') return { name: identifier(value) };
   const entry = fields(value);
-  return { name: identifier(entry.name), alias: identifier(entry.alias) };
+  const alias = identifier(entry.alias);
+  // These names require quotes in YAML and would be misread as the
+  // original member by the offline evaluation reader.
+  if (['true', 'false', 'null'].includes(alias)) throw new Error('Use an alias other than true, false or null.');
+  return { name: identifier(entry.name), alias };
 }
 
 function exposed(entry: Include): string {
@@ -196,12 +201,12 @@ export function validateModelDraft(
       rebuilt.push(candidate.alias === undefined ? member.name : { name: member.name, alias: candidate.alias });
     }
     if (next !== proposedIncludes.length) throw new Error(invalidIncludes);
+    if (!rebuilt.length) throw new Error('Keep at least one member in each join path.');
     cube.includes = rebuilt;
   });
 
   // Every field outside the edits above must still match, including keys inside includes.
   if (!isDeepStrictEqual(template, draft)) throw new Error(invalidShape);
-  if (!after.size) throw new Error('Keep at least one member in the view.');
   const yaml = stringify(template, { lineWidth: 0 });
   checkSize(yaml);
   const difference = (left: Set<string>, right: Set<string>) =>
