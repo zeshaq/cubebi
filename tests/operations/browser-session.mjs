@@ -1,6 +1,6 @@
 import { chromium, firefox, webkit } from 'playwright-core';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { startForwarder } from './driver.mjs';
+import { NETWORK_CHANGED, startForwarder } from './driver.mjs';
 
 const origin = 'https://reports.example.test:18450';
 const host = new URL(origin).hostname;
@@ -17,10 +17,22 @@ function secure(cookie, path, sameSite) {
 }
 
 async function checkRecovery(context) {
+  stage = 'opening a recovery tab';
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   try {
-    await page.goto(origin + '/#/sign-in?error=failed');
+    stage = 'loading the public HTTPS sign-in page';
+    const open = () => page.goto(origin + '/#/sign-in?error=failed');
+    try {
+      await open();
+    } catch (error) {
+      // Like the UI suite, repeat only an interrupted read on a network change.
+      // Do not repeat a certificate failure or any authentication request.
+      if (!error.message?.includes(NETWORK_CHANGED)) throw error;
+      console.log('Repeating the public sign-in page once after', NETWORK_CHANGED);
+      await open();
+    }
+    stage = 'reading the HTTPS sign-in guidance';
     const help = page.locator('.auth-card');
     await help.getByRole('heading', { name: 'Sign in to CubeBI' }).waitFor();
     for (const stopped of [false, true]) {
@@ -184,7 +196,10 @@ for (const engine of [chromium, firefox, webkit]) {
     console.log(engine.name(), 'trusted HTTPS recovery, account switch, session cookies, logout and session loss passed');
   } catch (error) {
     // Playwright errors can include callback URLs, form values and request details.
-    console.error(engine.name(), error instanceof SessionError ? error.message : 'failed during ' + stage);
+    // Only emit an engine error code, never the rest of the Playwright message.
+    const reason = error.message?.match(/\bnet::ERR_[A-Z_0-9]{1,60}\b/)?.[0];
+    const detail = reason || (error.name === 'TimeoutError' ? 'timeout' : 'browser error');
+    console.error(engine.name(), error instanceof SessionError ? error.message : 'failed during ' + stage + ' (' + detail + ')');
     process.exitCode = 1;
   } finally {
     await context?.close();

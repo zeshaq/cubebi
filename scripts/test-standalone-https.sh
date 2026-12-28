@@ -69,6 +69,14 @@ if [[ ${1:-} == --browsers ]]; then
   mkdir "$tmp/nss"
   certutil -N -d "sql:$tmp/nss" --empty-password
   certutil -A -d "sql:$tmp/nss" -n cubebi-test -t 'C,,' -i "$tmp/issuer.crt"
+  # Check the hostname, chain and the exact public trust database mounted in
+  # the browser. No other files from the host NSS profile are available there.
+  openssl verify -CAfile "$tmp/issuer.crt" -verify_hostname reports.example.test "$tmp/leaf.crt" >/dev/null
+  mkdir "$tmp/nss-readback"
+  certutil -N -d "sql:$tmp/nss-readback" --empty-password
+  cp "$tmp/nss/cert9.db" "$tmp/nss-readback/"
+  certutil -L -d "sql:$tmp/nss-readback" -n cubebi-test -r > "$tmp/nss-readback/issuer.der"
+  openssl x509 -in "$tmp/issuer.crt" -outform DER | cmp - "$tmp/nss-readback/issuer.der"
   chmod 444 "$tmp/nss/cert9.db"
   # The container user can read these two test modules even under a private checkout umask.
   install -m 0444 tests/ui/driver.mjs tests/operations/browser-session.mjs "$tmp/"
