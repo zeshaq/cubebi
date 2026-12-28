@@ -267,8 +267,7 @@
 # exactly the one <prefix>-proxy publishes; otherwise the four checks that would carry it fail without sending
 # anything. When the pre-aggregation is built from nothing (after the
 # first start, or after the Cube Store volume was recreated) it first waits (up to 5 minutes, plus the last request
-# of at most 30 seconds) until the refresh worker has finished building it, so that partial answers are not
-# checked. Every request has a time limit of 30 seconds.
+# of at most 30 seconds) for the rollup. Any successful partial answer fails immediately. Every request has a time limit of 30 seconds.
 set -uo pipefail
 
 # CUBEBI_ENV_FILE is resolved where the caller stands, before the change of directory below.
@@ -3878,11 +3877,8 @@ check "model exposes exactly the two public views" "$views" "orders_overview,sal
 last_log_id() { local v; v="$(qlog_sql "select coalesce(max(id), 0) from public.query_log")"; [[ "$v" =~ ^[0-9]+$ ]] && echo "$v"; }
 before=$(last_log_id)
 
-# When the pre-aggregation is built from nothing (after the first start, or after the Cube Store volume was
-# recreated) the refresh worker builds it one monthly partition at a time. Until the first partition exists the
-# API answers "No pre-aggregation partitions were built yet"; after that, until the last one exists, it answers
-# from the partitions built so far, with no error, so totals are too low. Wait (up to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
-# from the database, then check it. The app itself does not wait. Task 5.2.5, which was to change that, was dropped on 2026-12-08 (O13); no roadmap task replaces it.
+# Wait only for an explicit build or query wait. A successful result with the
+# wrong total is a verification failure even if a later request would pass.
 # The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
 # request is cut off after 30, so the wait ends within 300 seconds plus one request.
 db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
@@ -3899,9 +3895,6 @@ d = json.load(sys.stdin)['data']
 print(d[0].get('sales.revenue') or 0 if d else 0)" 2>/dev/null)
   if echo "$total_result" | grep -qE '"Continue wait"|No pre-aggregation partitions were built yet'; then
     :   # no partition yet, or the query is still running
-  elif [ -n "$cube_total" ] && [ "$(echo "$total_result" | used_preaggs)" = "$PREAGG" ] &&
-    { same_cents "$cube_total" "$db_total"; [ $? -eq 1 ]; }; then
-    :   # served from a partly built pre-aggregation
   else
     break
   fi

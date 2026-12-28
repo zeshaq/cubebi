@@ -59,3 +59,24 @@ test('session changes or cancellation while waiting prevent a second request', a
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(calls, 2);
 });
+
+test('cold Cube reads resume automatically, with bounded waits and session checks', async () => {
+  const unavailable = () => new Response(null, { status: 502 });
+  for (const end of [200, 401, 403, 502]) {
+    let calls = 0;
+    const delays = [];
+    const res = await readWithBackoff(url, get, undefined, current,
+      () => ++calls < 3 ? unavailable() : new Response(null, { status: end }), ms => delays.push(ms));
+    assert.equal(res.status, end);
+    assert.deepEqual(delays, end === 502 ? [1000, 2000, 4000, 8000, 15000] : [1000, 2000]);
+  }
+  const result = unavailable();
+  let active = true;
+  let calls = 0;
+  const send = () => { calls++; return result; };
+  assert.equal(await readWithBackoff(url, get, undefined, () => active, send, () => { active = false; }), result);
+  assert.equal(calls, 1);
+  for (const path of ['/api/reports/1/alerts/2/check', '/api/reports/1/delivery/now', '/api/dashboards']) {
+    assert.equal(await readWithBackoff(path, { method: 'POST' }, undefined, current, send, assert.fail), result);
+  }
+});

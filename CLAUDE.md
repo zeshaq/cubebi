@@ -293,11 +293,8 @@ commit, G1, fix rounds, integrate, merge.
 
 - Docs pages outside `docs/cloud-vs-core/` are compiled by Vue: avoid double curly braces and raw
   angle-bracket placeholders in prose (inline code is fine).
-- Whenever the pre-aggregation is built from nothing (after the first start, and whenever the Cube Store volume
-  is recreated), queries fail ("No pre-aggregation partitions were built yet") until the refresh worker has built
-  the first monthly partition, and then, until it has built the last one, they succeed with partial totals and no
-  error (well under a minute on the sample data, longer on a busy host). `./scripts/verify.sh` waits until the
-  pre-aggregated revenue total equals the database total. The fix in the app is roadmap task 5.2.5.
+- The standalone revenue rollup builds as one table. A successful partial total fails verification immediately.
+  Do not partition this rollup without proving complete coverage before it serves queries.
 - Cube reads `last 2 years` as the previous two calendar years; use `last 24 months` for a rolling window.
 - `/v1/convert-query` needs both `"input": "sql"` and `"output": "rest"`.
 - A member in a cube cannot reference another cube's table directly; join it into the cube's base SQL.

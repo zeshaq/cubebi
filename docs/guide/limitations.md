@@ -80,7 +80,7 @@ the gap. It does not close it. The limits below are recorded in
 
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
-| After a fresh start, development queries can fail or show partial totals until the first pre-aggregation finishes. | Wait for the build before using totals. | [Phase 0](/roadmap/phase-0-foundations), [O13](/roadmap/) | Accepted, by design |
+| A cold revenue rollup can delay queries. Each refresh rebuilds the entire table. | Verify startup totals against PostgreSQL and time refreshes with representative data. | [Rebuild](/runbooks/rebuild) | Standalone |
 | Cube Core defaults to 10,000 rows for a load without an explicit limit and caps queries at 50,000. Features may apply smaller limits. | Aggregate or narrow the request. | [Core APIs](/cloud-vs-core/findings/08-core-apis-integrations) | No roadmap task |
 | Some `cubesql` joins and aggregates are refused | Rephrase the query, or run it as a JSON query where possible | [ADR 0030](/decisions/0030-access-policies) | No roadmap task |
 | A query of masked measures alone returns empty values, not a refusal | Treat empty masked values as masked, not as zero | [ADR 0030](/decisions/0030-access-policies) | Accepted, by design |

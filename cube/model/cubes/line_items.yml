@@ -110,6 +110,7 @@ cubes:
         dimensions: [products.category, products.brand, orders.channel, orders.status, customers.country, customers.segment]
         time_dimension: ordered_at
         granularity: day
-        partition_granularity: month
+        # Publish the whole standalone data set together. With monthly partitions
+        # Cube can return a successful subtotal while other months are building.
         refresh_key:
           every: 1 hour
