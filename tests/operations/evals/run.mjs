@@ -29,7 +29,7 @@ try {
     try {
       const results = q.truth ? {
         persona: await load(q.persona,q.truth),
-        unrestricted: await load('finance-everywhere',q.truth),
+        unrestricted: await load('developer-finance-everywhere',q.truth),
         ...(q.seen_by && { seen_by: await load(q.seen_by,q.truth) }),
       } : {};
       checkTruth(q,results,personas.get(q.persona));

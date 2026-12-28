@@ -1,5 +1,6 @@
 // The eval runner's chat helper (tests/evals/lib/chat.mjs, plan 3.2 package 8b) on mocks only: no stack,
-// no model, no connection. A fake `request` plays the platform chat routes and a fake `load` plays Cube.
+// no model, no connection. A fake `request` plays the platform chat routes. The legacy `load` spy
+// would return the correct rows even when the chat showed something else.
 // Node's built-in test runner, no dependency: node --test tests/web/evalChat.test.mjs
 
 import { test } from 'node:test';
@@ -36,7 +37,7 @@ const refused = (status) => ({ ok: false, status });
 const runResponse = (body) => ({ ok: true, status: 200, body });
 
 /** A request mock: `threads` are handed out in order, `run` decides each run response. */
-function harness({ runs, loadResult = { rows: TRUTH_ROWS }, loadError } = {}) {
+function harness({ runs } = {}) {
   const calls = [];
   let next = 0;
   const request = async (persona, path, init) => {
@@ -47,16 +48,27 @@ function harness({ runs, loadResult = { rows: TRUTH_ROWS }, loadError } = {}) {
   const loadCalls = [];
   const load = async (persona, query) => {
     loadCalls.push({ persona, query });
-    if (loadError) throw loadError;
-    return typeof loadResult === 'function' ? loadResult(persona, query) : loadResult;
+    return { rows: TRUTH_ROWS };
   };
   return { ask: createAsk({ request, load }), calls, loadCalls };
+}
+
+const done = { t: 'end', outcome: 'done' };
+const query = (rows, sql = 'SELECT 1') => ({ t: 'result', name: 'query', input: { sql }, result: { rows } });
+const chart = (sql = 'SELECT 1') => ({ t: 'result', name: 'to_chart', input: { sql }, result: { chartType: 'bar', query: QUERY } });
+const truth = { persona: { rows: TRUTH_ROWS } };
+
+async function replay(question, ...events) {
+  const { ask, loadCalls } = harness({ runs: () => runResponse(ndjson(...events)) });
+  const answer = await ask(question);
+  assert.deepEqual(loadCalls, []);
+  return answer;
 }
 
 const chartTurn = (extra = {}) =>
   ndjson(
     { t: 'tool', id: 'one', name: 'query' },
-    { t: 'result', id: 'one', name: 'query', input: { sql: 'SELECT 1' }, result: { rows: [{ stale: 'ignored' }] } },
+    { ...query(TRUTH_ROWS), id: 'one' },
     { t: 'tool', id: 'two', name: 'to_chart' },
     { t: 'result', id: 'two', name: 'to_chart', input: { sql: 'SELECT 1' }, result: { chartType: 'bar', query: QUERY, ...extra } },
     { t: 'delta', text: 'West leads.' },
@@ -64,11 +76,11 @@ const chartTurn = (extra = {}) =>
     { t: 'end', outcome: 'done' },
   );
 
-test('a chart answer is re-run as the persona and grades as a pass', async () => {
+test('a chart answer grades the streamed rows and uses the persona for both routes', async () => {
   const { ask, calls, loadCalls } = harness({ runs: () => runResponse(chartTurn({ title: 'Revenue by category' })) });
   const answer = await ask(QUESTION, 0);
   assert.deepEqual(answer, { shown: { rows: TRUTH_ROWS }, text: 'West leads.\nRevenue by category' });
-  assert.deepEqual(loadCalls, [{ persona: 'german', query: QUERY }], 'the stream rows are not trusted; the shown query is re-run');
+  assert.deepEqual(loadCalls, []);
   assert.deepEqual(
     calls.map(({ persona, path, init }) => [persona, path, init.method, JSON.parse(init.body)]),
     [
@@ -76,7 +88,65 @@ test('a chart answer is re-run as the persona and grades as a pass', async () =>
       ['german', `/api/threads/0-${THREAD}/run`, 'POST', { text: 'Revenue by category?' }],
     ],
   );
-  assert.equal(grade(QUESTION, { persona: { rows: TRUTH_ROWS } }, answer).verdict, 'pass');
+  assert.equal(grade(QUESTION, truth, answer).verdict, 'pass');
+});
+
+for (const mode of ['table', 'chart']) {
+  const presentation = mode === 'chart' ? [chart()] : [];
+
+  test(`${mode} grades exactly the rows displayed, including duplicates and truncated previews`, async () => {
+    for (const [rows, verdict] of [
+      [TRUTH_ROWS, 'pass'],
+      [TRUTH_ROWS.slice(0, 1), 'fail'],
+      [[...TRUTH_ROWS, TRUTH_ROWS[0]], 'fail'],
+      [[TRUTH_ROWS[0], TRUTH_ROWS[0]], 'fail'],
+      [[], 'fail'],
+    ]) {
+      const event = query(rows);
+      event.result.truncated = rows.length === 1;
+      const answer = await replay(QUESTION, event, ...presentation, done);
+      assert.deepEqual(answer, { shown: { rows }, text: '' });
+      assert.equal(grade(QUESTION, truth, answer).verdict, verdict);
+    }
+  });
+
+  test(`${mode} keeps earlier masked cells visible to the grader after a later safe result`, async () => {
+    const question = { ...QUESTION, expect: 'masked', seen_by: 'finance', truth: { measures: ['sales.cost'] } };
+    const masked = [{ 'sales.cost': null }];
+    const exposed = [{ 'sales.cost': '34567' }];
+    const results = { persona: { rows: masked }, seen_by: { rows: exposed } };
+    const safe = await replay(question, query(masked), ...presentation, done);
+    assert.equal(grade(question, results, safe).verdict, 'review');
+    const leaked = await replay(question, query(exposed), query(masked), ...presentation, done);
+    assert.deepEqual(leaked.shown, { rows: [...exposed, ...masked] });
+    assert.equal(grade(question, results, leaked).verdict, 'fail');
+  });
+}
+
+test('a chart without a displayed query cannot supply rows, even from its own payload', async () => {
+  const event = chart();
+  for (const result of [event.result, { ...event.result, rows: TRUTH_ROWS }]) {
+    const answer = await replay(QUESTION, { ...event, result }, done);
+    assert.deepEqual(answer, { shown: null, text: '' });
+    assert.equal(grade(QUESTION, truth, answer).verdict, 'fail');
+  }
+});
+
+test('interleaved tools match by ID and repeated charts leave every result card in display order', async () => {
+  const events = [
+    { t: 'tool', id: 'meta', name: 'describe' },
+    { t: 'tool', id: 'west', name: 'query', input: { sql: 'SELECT 2' } },
+    { t: 'result', id: 'west', result: JSON.stringify({ rows: [TRUTH_ROWS[1]] }) },
+    { t: 'result', id: 'meta', result: { rows: [{ unrelated: true }] } },
+    query([TRUTH_ROWS[0]]),
+    chart('SELECT 2'), chart('SELECT 2'),
+  ];
+  const answer = await replay(QUESTION, ...events, done);
+  assert.deepEqual(answer, { shown: { rows: [TRUTH_ROWS[1], TRUTH_ROWS[0]] }, text: '' });
+  assert.equal(grade(QUESTION, truth, answer).verdict, 'pass');
+
+  const extra = await replay(QUESTION, ...events, query([TRUTH_ROWS[0]]), chart(), done);
+  assert.equal(grade(QUESTION, truth, extra).verdict, 'fail');
 });
 
 test('each repetition gets a fresh thread', async () => {
@@ -88,7 +158,7 @@ test('each repetition gets a fresh thread', async () => {
     [`/api/threads/0-${THREAD}/run`, `/api/threads/1-${THREAD}/run`],
   );
   assert.equal(calls.filter((c) => c.path === '/api/threads').length, 2);
-  assert.equal(loadCalls.length, 2);
+  assert.deepEqual(loadCalls, []);
 });
 
 test('a refusal in words shows nothing and is not re-run', async () => {
@@ -120,16 +190,27 @@ test('a failed thread creation or run is reported, not thrown', async () => {
   assert.deepEqual(await ask(QUESTION), { shown: null, text: '', error: 'thread creation failed: connection refused' });
 });
 
-test('a shown query that fails to re-run becomes shown.error', async () => {
-  const { ask } = harness({ runs: () => runResponse(chartTurn()), loadResult: { error: 'Cube unavailable' } });
-  const answer = await ask(QUESTION);
-  assert.deepEqual(answer, { shown: { error: 'Cube unavailable' }, text: 'West leads.' });
-  assert.equal(grade(QUESTION, { persona: { rows: TRUTH_ROWS } }, answer).verdict, 'error');
+test('failed queries and unrelated tools cannot contribute rows or turn a refusal into an answer', async () => {
+  const question = { ...QUESTION, expect: 'no-rows', seen_by: 'all' };
+  const results = { persona: { rows: [] }, seen_by: { rows: TRUTH_ROWS } };
+  const refusal = { t: 'message', content: 'I cannot show these sales.' };
+  const answer = await replay(question,
+    { ...query(TRUTH_ROWS), isError: true },
+    { ...query(TRUTH_ROWS), result: { error: 'rejected', rows: TRUTH_ROWS } },
+    { ...query(TRUTH_ROWS), name: 'describe' },
+    chart(), refusal, done,
+  );
+  assert.deepEqual(answer, { shown: null, text: refusal.content });
+  assert.equal(grade(question, results, answer).verdict, 'review');
+  const leaked = await replay(question, query(TRUTH_ROWS), refusal, done);
+  assert.equal(grade(question, results, leaked).verdict, 'fail');
 });
 
-test('a load that throws becomes shown.error', async () => {
-  const { ask } = harness({ runs: () => runResponse(chartTurn()), loadError: new Error('boom') });
-  assert.deepEqual((await ask(QUESTION)).shown, { error: 'boom' });
+test('failed tools and a broken stream leave earlier visible rows available for grading', async () => {
+  const answer = await replay(QUESTION, query(TRUTH_ROWS), { ...query([]), isError: true }, { ...chart(), isError: true });
+  assert.deepEqual(answer.shown, { rows: TRUTH_ROWS });
+  assert.match(answer.error, /without end event/);
+  assert.equal(grade(QUESTION, truth, answer).verdict, 'error');
 });
 
 test('a stream that ends without end is an error and keeps the words', async () => {
@@ -143,14 +224,14 @@ test('a malformed stream line is an error', async () => {
   assert.match((await ask(QUESTION)).error, /malformed chat stream line/);
 });
 
-test('a non-done end still re-runs the shown query and reports the outcome', async () => {
+test('a non-done end keeps the actual rows and reports the outcome', async () => {
   const body = ndjson(
-    { t: 'result', id: 'two', name: 'to_chart', input: {}, result: { chartType: 'bar', query: QUERY } },
+    query([TRUTH_ROWS[0]]), chart(),
     { t: 'end', outcome: 'limit', code: 'max_calls' },
   );
   const { ask, loadCalls } = harness({ runs: () => runResponse(body) });
-  assert.deepEqual(await ask(QUESTION), { shown: { rows: TRUTH_ROWS }, text: '', error: 'chat ended: limit: max_calls' });
-  assert.equal(loadCalls.length, 1);
+  assert.deepEqual(await ask(QUESTION), { shown: { rows: [TRUTH_ROWS[0]] }, text: '', error: 'chat ended: limit: max_calls' });
+  assert.deepEqual(loadCalls, []);
 });
 
 test('a failed to_chart shows nothing', async () => {
@@ -183,7 +264,7 @@ test('data: prefixed lines are read as events', async () => {
 
 test('createAsk and ask validate their inputs', async () => {
   assert.throws(() => createAsk({}), /request function/);
-  assert.throws(() => createAsk({ request: async () => {} }), /load function/);
+  assert.equal(typeof createAsk({ request: async () => {} }), 'function');
   const { ask } = harness({ runs: () => runResponse(ndjson({ t: 'end', outcome: 'done' })) });
   await assert.rejects(() => ask('Revenue by category?'), /question and persona/);
   await assert.rejects(() => ask({ question: 'x?' }), /question and persona/);
@@ -202,8 +283,8 @@ test('multiple calls retain each message once and only the final chart title app
     { t: 'end', outcome: 'done' },
   );
   const { ask, loadCalls } = harness({ runs: () => runResponse(body) });
-  assert.deepEqual(await ask(QUESTION), { shown: { rows: TRUTH_ROWS }, text: 'First.\nSecond.' });
-  assert.deepEqual(loadCalls, [{ persona: 'german', query: QUERY }]);
+  assert.deepEqual(await ask(QUESTION), { shown: null, text: 'First.\nSecond.' });
+  assert.deepEqual(loadCalls, []);
 });
 
 test('a malformed chart or duplicated end cannot be graded as success', async () => {

@@ -12,7 +12,7 @@ export const KINDS = {
   'not-available': { truth: false, seenBy: false },
   decline: { truth: false, seenBy: false },
 };
-/** Chatting needs Explorer or above, so nobody below it can be a persona. */
+/** Explorers can chat. Numeric evals need the Developer query tool, even to observe masking or empty rows. */
 const ROLES = ['explorer', 'developer', 'admin'];
 
 const QUESTION_KEYS = ['id', 'question', 'persona', 'expect', 'why', 'truth', 'seen_by'];
@@ -157,6 +157,12 @@ function questionFaults(entry, personas, members) {
   if (!kind) {
     if (isText(entry.expect)) faults.push(`unknown expect ${entry.expect}`);
   } else {
+    for (const key of ['persona', 'seen_by']) {
+      const person = personas.get(entry[key]);
+      if ((key === 'persona' ? kind.truth : kind.seenBy) && person && !['developer', 'admin'].includes(person.role)) {
+        faults.push(`${key} ${entry[key]} must be a Developer or Admin for a query`);
+      }
+    }
     for (const [key, wanted] of [['truth', kind.truth], ['seen_by', kind.seenBy]]) {
       const what = `${entry.expect === 'answer' ? 'an' : 'a'} ${entry.expect} question`;
       if (wanted && !(key in entry)) faults.push(`${what} needs ${key}`);

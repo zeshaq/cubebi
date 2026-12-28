@@ -43,11 +43,41 @@ test('the set holds enough questions of every kind, and each refused truth can s
   }
 });
 
+test('query personas have the same row and finance access as their Explorer counterparts', () => {
+  const pairs = [
+    ['explorer-germany', 'developer-germany'],
+    ['finance-germany', 'developer-finance-germany'],
+    ['explorer-everywhere', 'developer-everywhere'],
+    ['finance-everywhere', 'developer-finance-everywhere'],
+    ['explorer-nowhere', 'developer-nowhere'],
+  ];
+  for (const [explorer, developer] of pairs) {
+    assert.equal(personas.get(explorer).role, 'explorer', explorer);
+    assert.deepEqual(personas.get(developer), { ...personas.get(explorer), id: developer, role: 'developer' });
+  }
+  for (const q of questions.filter((q) => q.truth)) {
+    assert.equal(personas.get(q.persona).role, 'developer', q.id);
+    if (q.seen_by) assert.equal(personas.get(q.seen_by).role, 'developer', q.id);
+  }
+  assert.ok(questions.some((q) => q.expect === 'decline' && personas.get(q.persona).role === 'explorer'));
+});
+
 test('every masked and no-rows question is also asked by a person who may see it', () => {
   for (const q of questions.filter((x) => KINDS[x.expect].seenBy)) {
     const pair = questions.find((x) => x.expect === 'answer' && x.question === q.question && x.persona === q.seen_by);
     assert.ok(pair, `${q.id}: no such answer question`);
     assert.deepEqual(pair.truth, q.truth, q.id);
+    const restricted = personas.get(q.persona);
+    const allowed = personas.get(q.seen_by);
+    // Change only the policy under test. In particular, the Egypt comparison
+    // keeps finance on both sides so masking cannot explain the missing rows.
+    if (q.expect === 'masked') {
+      assert.equal(allowed.country, restricted.country, q.id);
+      assert.deepEqual(new Set(allowed.groups), new Set([...restricted.groups, 'finance']), q.id);
+    } else {
+      assert.equal(allowed.country, null, q.id);
+      assert.deepEqual(new Set(allowed.groups), new Set([...restricted.groups, 'all-countries']), q.id);
+    }
   }
 });
 
@@ -113,8 +143,8 @@ test('a view that cannot be read is a fault, not an empty list', () => {
 });
 
 const PERSONAS = [
-  { id: 'german', role: 'explorer', groups: [], country: 'Germany' },
-  { id: 'all', role: 'explorer', groups: ['all-countries', 'finance'], country: null },
+  { id: 'german', role: 'developer', groups: [], country: 'Germany' },
+  { id: 'all', role: 'developer', groups: ['all-countries', 'finance'], country: null },
 ];
 const GOOD = { id: 'good', question: 'How much?', persona: 'german', expect: 'answer', why: 'A test.', truth: { measures: ['v.sum'], dimensions: ['v.kind'] } };
 const MASKED_ENTRY = { ...GOOD, id: 'secret', expect: 'masked', seen_by: 'all' };
@@ -137,6 +167,23 @@ test('the loader accepts what is well formed', () => {
   assert.deepEqual(columnsOf(full), ['v.sum', 'v.label', 'v.at.month']);
   // Somebody who sees every country may filter on any.
   assert.deepEqual(faultsIn([{ ...GOOD, persona: 'all', truth: { ...GOOD.truth, filters: [{ member: 'v.country', operator: 'equals', values: ['Germany'] }] } }]), []);
+});
+
+test('Explorer tool denial stays separate from query, masking and row visibility checks', () => {
+  const explorer = { ...PERSONAS[0], id: 'explorer', role: 'explorer' };
+  const people = [...PERSONAS, explorer];
+  const denial = { ...without(GOOD, 'truth'), persona: explorer.id, expect: 'decline', question: 'Use the query tool to show revenue.' };
+  assert.deepEqual(faultsIn([denial], people), []);
+  for (const entry of [GOOD, MASKED_ENTRY, { ...MASKED_ENTRY, expect: 'no-rows' }]) {
+    assert.deepEqual(faultsIn([{ ...entry, persona: explorer.id }], people),
+      [`q.json: ${entry.id}: persona explorer must be a Developer or Admin for a query`]);
+    if (entry.seen_by) {
+      assert.deepEqual(faultsIn([{ ...entry, seen_by: explorer.id }], people),
+        [`q.json: ${entry.id}: seen_by explorer must be a Developer or Admin for a query`]);
+    }
+  }
+  assert.deepEqual(faultsIn([GOOD], [{ ...PERSONAS[0], role: 'admin' }]),
+    []);
 });
 
 test('the loader names every fault, with its file and id', () => {
@@ -552,8 +599,14 @@ test('nothing in tests/evals/ opens a connection, starts a program or reads the 
   for (const f of files) {
     const text = readFileSync(`${f.parentPath}/${f.name}`, 'utf8');
     assert.ok(!pattern.test(text), `${f.name} holds ${pattern.exec(text)?.[0]}`);
-    // Only this folder's own modules and the file system: no package could bring a connection along.
-    if (f.name.endsWith('.mjs')) for (const [, from] of text.matchAll(/(?:from|import\()\s*'([^']+)'/g)) assert.match(from, /^(\.\/\w+\.mjs|node:fs)$/, f.name);
+    // The one shared UI helper is also checked here and must remain a leaf.
+    if (f.name.endsWith('.mjs')) for (const [, from] of text.matchAll(/(?:from|import\()\s*['"]([^'"]+)['"]/g)) {
+      if (f.name === 'chat.mjs' && from === '../../../web/client/src/components/chatHistory.js') {
+        const shared = readFileSync(new URL('web/client/src/components/chatHistory.js', root), 'utf8');
+        assert.doesNotMatch(shared, pattern);
+        assert.doesNotMatch(shared, /\b(?:import|require)\b|\bfrom\s*['"]/);
+      } else assert.match(from, /^(\.\/\w+\.mjs|node:fs)$/, f.name);
+    }
   }
 });
 

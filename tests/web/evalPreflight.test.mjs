@@ -3,7 +3,39 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertCopyUrl, assertUnpaid } from '../operations/evals/preflight.mjs';
+import { assertCapabilityMatrix, assertCopyUrl, assertUnpaid } from '../operations/evals/preflight.mjs';
+
+const browse = [{ name: 'list_views' }];
+const query = [...browse, { name: 'query' }, { name: 'to_chart' }];
+const tools = { explorer: browse, developer: query, viewer: browse, admin: query };
+
+test('the preflight verifies query and chart access for each role without a report host', () => {
+  const checked = new Set();
+  assertCapabilityMatrix((role, reports) => {
+    assert.equal(reports, undefined);
+    checked.add(role);
+    return tools[role].slice().reverse();
+  });
+  assert.deepEqual(checked, new Set(Object.keys(tools)));
+});
+
+test('preflight refuses either query tool for Explorers and requires both for Developers', () => {
+  for (const name of ['query', 'to_chart']) {
+    const granted = [...browse, { name }];
+    const missing = query.filter(tool => tool.name !== name);
+    assert.throws(() => assertCapabilityMatrix(role => role === 'explorer' ? granted : tools[role]), /tools for explorer/);
+    assert.throws(() => assertCapabilityMatrix(role => role === 'developer' ? missing : tools[role]), /tools for developer/);
+  }
+});
+
+test('preflight fails closed on missing, broken or ambiguous tool inventories', () => {
+  assert.throws(() => assertCapabilityMatrix(undefined), /Cannot verify/);
+  assert.throws(() => assertCapabilityMatrix(() => { throw new Error('unavailable'); }), /unavailable/);
+  for (const invalid of [undefined, null, [], {}, [null], ['list_views'], [browse[0], browse[0], query[1]]]) {
+    assert.throws(() => assertCapabilityMatrix(role => role === 'developer' ? invalid : tools[role]), /tools for developer/);
+  }
+  assert.throws(() => assertCapabilityMatrix(role => role === 'explorer' ? [] : tools[role]), /tools for explorer/);
+});
 
 test('the copy address is accepted and returned', () => {
   assert.equal(assertCopyUrl('http://127.0.0.1:18550'), 'http://127.0.0.1:18550');
