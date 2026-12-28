@@ -6,11 +6,13 @@ This page states the policy for the dependency scan workflow. It covers what the
 
 The scan workflow runs `npm audit` on `platform`, `web`, and `agent`. It also runs a Trivy filesystem scan and reports `CRITICAL` findings.
 
+Trivy also scans all 11 distinct runtime images for local standalone CubeBI, including the docs, agent and relay images and the digest-pinned PostgreSQL and Cube Store images. CI reports only `HIGH` and `CRITICAL` counts per image. It keeps raw reports out of public logs and artifacts.
+
 ## What blocks
 
 A critical `npm audit` advisory blocks the scan workflow unless its package name or its GHSA or CVE id is listed in `tests/operations/audit-allowlist.json` under `critical`. Advisories rated high, moderate, or low do not block the workflow.
 
-Trivy `CRITICAL` findings are printed in the workflow output and do not block. Blocking on Trivy findings waits until each finding has been reviewed against the pinned base image. This is the current policy. It is not a claim that the pinned images are free of findings.
+Trivy filesystem and image findings are report-only pending review against the pinned base images. The job fails if CI cannot inventory the images or complete a scan.
 
 ## The allowlist
 
@@ -18,7 +20,7 @@ An entry in `tests/operations/audit-allowlist.json` under `critical` needs a rea
 
 ## Scope
 
-The scan does not use repository secrets. It does not build or push images.
+The workflow runs on a disposable hosted runner without repository secrets. It builds or pulls images and never starts or pushes them. Independent review of finished images remains open under [6.1.7](/roadmap/phase-6-hardening-packaging).
 
 ## Merge rule
 

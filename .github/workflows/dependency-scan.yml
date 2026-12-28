@@ -56,3 +56,29 @@ jobs:
           severity: CRITICAL
           format: table
           exit-code: '0'
+
+  runtime-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Test image inventory and reporting
+        run: python3 tests/tools/test_scan_images.py
+
+      # Same installer and version as the pinned filesystem action above.
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+
+      - name: Build and scan standalone images on the disposable runner
+        shell: bash
+        run: |
+          ./scripts/init-env.sh > /dev/null
+          compose=(docker compose -f docker-compose.yml -f docker-compose.docs.yml -f docker-compose.ai.yml)
+          "${compose[@]}" config --images > "$RUNNER_TEMP/images.txt"
+          "${compose[@]}" pull db cubestore
+          "${compose[@]}" build
+          python3 scripts/scan-images.py < "$RUNNER_TEMP/images.txt"
