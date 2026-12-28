@@ -2,6 +2,13 @@
 
 Use this guide for a single host running CubeBI and its local PostgreSQL database. Count concurrent users as active dashboard sessions. A dashboard view can issue several queries, and scheduled refreshes add load independently of user count.
 
+Plan initially for eight users with time between interactions. Confirm response times
+and resource headroom on the proposed host. Keep the request limits in place.
+Repeat the [mixed workload](version-upgrade#replay-dashboard-traffic) for at least
+eight hours at sixteen sessions before considering a larger target. Include rapid,
+synchronised opens as a separate stress case. Report browser p95 alongside
+queue, database and rendering observations. Do not count an absent timing as zero.
+
 ## Provisional starting hosts
 
 These are estimates for the first rehearsal with a small dataset similar to the seeded copy. They are neither minimum requirements nor capacity ratings. SSD space is free space before installing the stack. Increase it when the storage budget below exceeds the estimate.

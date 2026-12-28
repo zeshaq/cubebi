@@ -38,7 +38,10 @@ viewer while keeping the draft. The draft bar shows the state — for example
   the control reaches (**Apply to**).
 - Tick **Cross-filter charts** to let a selection in one chart filter others.
   **Auto-refresh** reloads every 1, 5, 15, 30 or 60 minutes. Leave it
-  **Off** to disable it. When many people share a connection, a traffic
+  **Off** to disable it. The first automatic read and a catch-up after
+  a hidden tab returns can start up to five seconds later to spread the
+  load. An in-progress refresh must finish before the next interval starts.
+  When many people share a connection, a traffic
   limit can delay loading. The standalone browser client retries dashboard
   reads and tile queries up to twice when the server asks it to wait 1–3
   seconds. It staggers the retries. If the limit persists, wait before

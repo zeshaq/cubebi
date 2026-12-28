@@ -33,8 +33,15 @@ git grep -n 'node-version' -- .github/workflows
 | Cube `cubejs/cube` | `cube/Dockerfile` (the `FROM`); `docker-compose.yml` (`cubestore` service, `cubejs/cubestore`, kept on the same Cube version) |
 | Postgres `postgres:16-alpine` | `docker-compose.yml` (`db` service); `db/setup/Dockerfile` (same tag and digest) |
 | Keycloak `quay.io/keycloak/keycloak` | All three `FROM` lines of `keycloak/Dockerfile` (`builder`, `server`, `realm`), identical tag and digest |
-| Node `node:22-alpine` | `platform/Dockerfile` (both `FROM`s), `docs/Dockerfile` and `proxy/Dockerfile` (first stage), `scripts/test-api.sh` (`NODE_IMAGE`), `tests/ui/Dockerfile`, `CLAUDE.md` docs-build command, `.github/workflows/ci.yml` (`node-version`) |
+| Node `node:22-alpine` | `platform/Dockerfile` and `agent/Dockerfile` (both stages), `egress/Dockerfile`, `docs/Dockerfile`, `renderer/Dockerfile` and `proxy/Dockerfile` (client or site build), `scripts/test-api.sh` (`NODE_IMAGE`), `tests/ui/Dockerfile`, `tests/realm/idp-flow.mjs`, `tests/realm/oidc-flow.mjs`, `tests/web/egressCompose.test.mjs`, `CLAUDE.md` docs-build command, `.github/workflows/ci.yml` (`node-version`) |
 | Caddy `caddy:*-alpine` | `docs/Dockerfile` and `proxy/Dockerfile` (second `FROM`) |
+
+The platform, agent and egress images run Node directly. Keep package managers and
+their installed tools out of those final stages. Test the worker, migrations and
+pass-through services too, since they reuse the platform image. Only the
+PostgreSQL setup utility drops `gosu`. The database keeps its upstream entry point.
+Check the completed archive, including the two optional AI images, before release.
+A clean source check alone does not establish the contents of the final images.
 
 ## Proving it on a copy
 

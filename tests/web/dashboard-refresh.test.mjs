@@ -4,7 +4,7 @@ import { scheduleRefresh } from '../../web/client/src/components/dashboard/refre
 import { layoutAfter } from '../../web/client/src/components/dashboard/layoutChanges.js';
 import { dashboardFile, readDashboardFile } from '../../web/client/src/components/dashboardFile.js';
 
-function setup(seconds, read) {
+function setup(seconds, read, random = () => 0) {
   const page = new EventTarget();
   let now = 1000;
   let next = null;
@@ -18,7 +18,7 @@ function setup(seconds, read) {
     clearTimeout(timer) { if (next === timer) next = null; },
   };
   return {
-    stop: scheduleRefresh(seconds, read, page, clock),
+    stop: scheduleRefresh(seconds, read, page, clock, random),
     visible(value) {
       page.hidden = !value;
       page.dispatchEvent(new Event('visibilitychange'));
@@ -49,6 +49,92 @@ test('only dashboard intervals from the schema schedule a read', async () => {
     clock.stop();
     assert.equal(clock.pending(), false);
   }
+});
+
+test('each view staggers its first read by 0 to 5000 ms and then uses the full interval', async () => {
+  const calls = [];
+  const samples = [0, 0.5, 1 - Number.EPSILON];
+  const views = samples.map((_, i) => setup(60, () => calls.push(i), () => samples[i]));
+  async function advance(ms) {
+    await Promise.all(views.map(view => view.advance(ms)));
+  }
+  await advance(59999);
+  assert.deepEqual(calls, []);
+  await advance(1);
+  await advance(2499);
+  assert.deepEqual(calls, [0]);
+  await advance(1);
+  await advance(2499);
+  assert.deepEqual(calls, [0, 1]);
+  await advance(1);
+  assert.deepEqual(calls, [0, 1, 2]);
+  await advance(54999);
+  assert.deepEqual(calls, [0, 1, 2]);
+  await advance(1);
+  await advance(2500);
+  await advance(2500);
+  assert.deepEqual(calls, [0, 1, 2, 0, 1, 2]);
+  views.forEach(view => view.stop());
+});
+
+test('resuming before the first read keeps its deadline and stopping cancels the wait', async () => {
+  let count = 0;
+  const clock = setup(60, () => count++, () => 0.5);
+  await clock.advance(60000);
+  clock.visible(false);
+  await clock.advance(2000);
+  clock.visible(true);
+  await clock.advance(499);
+  assert.equal(count, 0);
+  await clock.advance(1);
+  assert.equal(count, 1);
+  clock.visible(false);
+  await clock.advance(180000);
+  clock.visible(true);
+  await clock.advance(2499);
+  clock.stop();
+  assert.equal(clock.pending(), false);
+  await clock.advance(1);
+  assert.equal(count, 1);
+});
+
+test('simultaneously resumed views spread overdue reads and catch up only once', async () => {
+  const calls = [];
+  const early = setup(60, () => calls.push('early'));
+  const late = setup(60, () => calls.push('late'), () => 1 - Number.EPSILON);
+  for (const view of [early, late]) {
+    view.visible(false);
+    await view.advance(360000);
+    view.visible(true);
+  }
+  await early.advance(0);
+  await late.advance(4999);
+  assert.deepEqual(calls, ['early']);
+  await late.advance(1);
+  await late.advance(59999);
+  assert.deepEqual(calls, ['early', 'late']);
+  await late.advance(1);
+  assert.deepEqual(calls, ['early', 'late', 'late']);
+  early.stop();
+  late.stop();
+});
+
+test('a quick resume waits for the aborted read to settle before catching up', async () => {
+  let finish;
+  let count = 0;
+  const clock = setup(60, () => {
+    if (++count === 1) return new Promise(resolve => { finish = resolve; });
+  }, () => 0.5);
+  const first = clock.advance(62500);
+  clock.visible(false);
+  clock.visible(true);
+  await clock.advance(3000);
+  assert.equal(count, 1);
+  finish();
+  await first;
+  await clock.advance(0);
+  assert.equal(count, 2);
+  clock.stop();
 });
 
 test('a hidden document catches up once and does not queue reads while a request is in flight', async () => {

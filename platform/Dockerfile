@@ -16,7 +16,11 @@ FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d
 ENV NODE_ENV=production
 WORKDIR /app
 COPY platform/package.json platform/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force \
+    && rm -rf /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+        /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+        /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+        /usr/local/lib/node_modules/yarn /opt/yarn-v*
 COPY --from=build /src/platform/dist ./dist
 # The migrations of bi_app, read by the runner (dist/migrate-main.js in the one-shot cubebi-migrate container, ADR 0020).
 COPY platform/migrations ./migrations
