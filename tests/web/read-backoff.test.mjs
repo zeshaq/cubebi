@@ -6,6 +6,7 @@ const limit = (after = '1') => new Response(null, { status: 429, headers: { 'Ret
 const url = '/cubejs-api/v1/load?query=example';
 const get = { method: 'GET' };
 const current = () => true;
+const cold = () => Response.json({ error: 'Error: No pre-aggregation partitions were built yet for the pre-aggregation serving this query' }, { status: 400 });
 
 test('only known read routes resume after the server delay, with bounded jitter', async () => {
   for (const [path, method] of [[url, 'GET'], ['/cubejs-api/v1/load', 'POST'], ['/cubejs-api/v1/cubesql', 'POST'],
@@ -81,8 +82,38 @@ test('cold Cube reads resume automatically, with bounded waits and session check
   }
 });
 
+test('traffic limits during a Cube restart preserve the remaining startup waits', async () => {
+  for (const status of [200, 401, 403]) {
+    const end = new Response(null, { status });
+    const replies = [limit(), new Response(null, { status: 502 }), limit(), cold(), end];
+    const waits = [];
+    const result = await readWithBackoff(url, get, undefined, current, () => replies.shift(), ms => waits.push(ms));
+    assert.equal(result, end);
+    assert.equal(waits.length, 4);
+    assert.equal(waits[1], 1000);
+    assert.equal(waits[3], 2000);
+  }
+});
+
+test('interleaving traffic and startup errors cannot reset either retry limit', async () => {
+  for (const replies of [
+    [limit(), cold(), limit(), cold(), limit()],
+    [...Array.from({ length: 9 }, cold), limit(), cold()],
+  ]) {
+    const last = replies.at(-1);
+    const result = await readWithBackoff(url, get, undefined, current, () => replies.shift(), () => {});
+    assert.equal(result, last);
+  }
+});
+
+test('a traffic retry does not extend Cube startup handling to dashboard metadata', async () => {
+  const gateway = new Response(null, { status: 502 });
+  const replies = [limit(), gateway];
+  const result = await readWithBackoff('/api/dashboards', get, undefined, current, () => replies.shift(), () => {});
+  assert.equal(result, gateway);
+});
+
 test('an unpublished rollup can follow a gateway restart, other query errors are left intact', async () => {
-  const cold = () => Response.json({ error: 'Error: No pre-aggregation partitions were built yet for the pre-aggregation serving this query' }, { status: 400 });
   const replies = [new Response(null, { status: 502 }), ...Array.from({ length: 6 }, cold), new Response('complete')];
   const waits = [];
   const r = await readWithBackoff(url, get, undefined, current, () => replies.shift(), ms => waits.push(ms));

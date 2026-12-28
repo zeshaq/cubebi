@@ -11418,3 +11418,10 @@ The monthly revenue rollup could answer from the first few months while the rest
 the [runtime and browser checks](https://github.com/zeshaq/cubebi/pull/160) and [printed chart sizing](https://github.com/zeshaq/cubebi/pull/161).
 The [standalone acceptance](/runbooks/standalone-acceptance) record covers [`7f921e5`](https://github.com/zeshaq/cubebi/commit/7f921e541cf049fd490ccebf4fc071376b52e5f0), the migration and return exercise, the workload measurements and the production hold.
 The work left the pilot unchanged. No version was tagged or published.
+
+## 2026-12-29 · Standalone dashboard recovery during Cube startup
+
+After a traffic limit, a tile could stop loading at the first gateway error or unavailable summary.
+The client now handles those responses in either order. Tests reproduce the interruption and check
+that neither retry count resets. Permission refusals still stop the read. This change follows the
+[assessed candidate](/runbooks/standalone-acceptance) and leaves the capacity decision open.

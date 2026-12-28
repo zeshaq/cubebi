@@ -28,33 +28,32 @@ function pause(ms, signal) {
   });
 }
 
-// A group behind one proxy shares a traffic budget. Spread retries over the
-// refill period, leaving longer or unspecified waits to the normal error UI.
+const startupDelays = [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000];
+// Spread retries from clients sharing the same proxy over its refill period.
+const retrySpreads = [5000, 3000];
+
 export async function readWithBackoff(url, init, signal, stillCurrent, send, wait = pause) {
   let response = await send();
   if (!eligible(url, init.method)) return response;
-  // A cold Cube process can be unreachable while its replacement starts.
-  // Retry only Cube reads, never actions such as an alert check or delivery.
-  if (url.startsWith('/cubejs-api/')) {
-    for (const delay of [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000]) {
-      if (!stillCurrent() || !(await coldCube(response))) break;
-      await wait(delay, signal);
-      signal?.throwIfAborted();
-      if (!stillCurrent()) break;
-      response = await send();
+
+  // A traffic limit can occur before or during Cube startup. Neither
+  // response should reset the other retry budget.
+  let startup = 0;
+  let limited = 0;
+  while (stillCurrent()) {
+    let delay;
+    if (response.status === 429) {
+      const seconds = response.headers.get('Retry-After');
+      if (limited >= retrySpreads.length || !/^[1-3]$/.test(seconds)) break;
+      delay = Number(seconds) * 1000 + Math.floor(Math.random() * retrySpreads[limited++]);
+    } else {
+      if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(response))) break;
+      delay = startupDelays[startup++];
     }
-  }
-  if (response.status !== 429) return response;
-  // At 20 reads per second, a synchronized group can exhaust several
-  // seconds of refill. Spread the first wave widely to avoid a second rush.
-  for (const spread of [5000, 3000]) {
-    const seconds = response.headers.get('Retry-After');
-    if (!/^[1-3]$/.test(seconds) || !stillCurrent()) break;
-    await wait(Number(seconds) * 1000 + Math.floor(Math.random() * spread), signal);
+    await wait(delay, signal);
     signal?.throwIfAborted();
     if (!stillCurrent()) break;
     response = await send();
-    if (response.status !== 429) break;
   }
   return response;
 }
