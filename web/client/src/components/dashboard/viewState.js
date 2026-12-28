@@ -174,7 +174,7 @@ export function parseView(search, model) {
         } else if (kind === 'x') {
           const source = model.sources.get(id);
           if (!source) { reject(); continue; }
-          if (!switched.has(id)) switched.set(id, applySwitchers(source.query, id, model.switchers, state.choices, model.cubes, model.visible));
+          if (!switched.has(id)) switched.set(id, applySwitchers(source.query, id, model.switchers, state.choices, model.cubes, model.visible, source.viz));
           const pick = readPick(unpack(value), switched.get(id), model.fields);
           if (!pick) { reject(); continue; }
           if (!state.cross.has(id)) state.cross.set(id, []);

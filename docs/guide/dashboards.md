@@ -59,6 +59,10 @@ conflict, compare the latest saved value in the field with your text beside
 the error. Choose **Try again** to apply your text to the newer draft or
 **Discard edit** to keep the saved value. Then follow the link again.
 
+If someone removes a note while you are editing it, copy the text from **Unsaved Markdown**
+or choose **Save as new note** to add a new widget. Use **Discard edit** only when you no
+longer need the text.
+
 - **Discard changes** → **Confirm discard** returns the draft to the current
   publication. It appears only once a version exists.
 - **History** lists published versions. **Restore** loads one into the
@@ -103,7 +107,9 @@ example month to week) without changing the range. A **Field switcher**
 swaps one measure or dimension for another from the same view (for example
 `sales.revenue` to `sales.units`). **As saved** uses each report's own
 grouping or field. Tiles that cannot use a choice keep their original query
-and show a notice. Changing a switcher clears chart selections.
+and show a notice. A compatible ranking follows the new measure. If a calculation needs
+the original measure, its tile keeps that measure and explains why. Changing a switcher
+clears chart selections.
 
 With **Cross-filter charts** on, select a chart point to filter other
 reports from the same cube. Right-click a mark (or use **Show table** and

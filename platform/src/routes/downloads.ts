@@ -128,7 +128,12 @@ async function checkAccess(pool: pg.Pool, who: ContentIdentity, kind: Kind, id: 
       if (!row) throw new HttpError(404, 'Not found');
       const state = await loadContent(db, [reportObject(row)]);
       state.require(who, reportObject(row), 'view');
-      if (row.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
+      if (row.query_kind === 'sql') {
+        if (!maySeeSql(who)) throw new RoleRefused();
+        const params = (row.query as { params?: unknown } | null)?.params;
+        if (Array.isArray(params) && params.length)
+          throw new HttpError(409, 'Downloads are unavailable for SQL reports with parameters');
+      }
     } else {
       const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [id])).rows[0];
       if (!row || row.published_version === 0) throw new HttpError(404, 'Not found');

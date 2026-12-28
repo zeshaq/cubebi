@@ -17,7 +17,7 @@ function nameFor(widget, items) {
   return item && hasReport(item) ? widget.title || item.report.name : 'a report not shared with you';
 }
 
-function Note({ widget, editing, save }) {
+function Note({ widget, editing, save, focusedNote }) {
   const [draft, setDraft] = useState(null);
   const [pending, setPending] = useState(null);
   if (!editing) return <TextWidget markdown={widget.markdown} />;
@@ -26,9 +26,13 @@ function Note({ widget, editing, save }) {
       aria-label="Text in Markdown"
       placeholder="Write a heading or note in Markdown…"
       value={draft ?? pending ?? widget.markdown}
-      onChange={({ target }) => setDraft(target.value)}
+      onChange={({ target }) => {
+        setDraft(target.value);
+        if (focusedNote) focusedNote.current = { kind: 'layout', op: 'update', widgetId: widget.id, patch: { markdown: target.value } };
+      }}
       onBlur={() => {
         if (draft === null) return;
+        if (focusedNote?.current?.widgetId === widget.id) focusedNote.current = null;
         setDraft(null);
         setPending(draft);
         save({ kind: 'layout', op: 'update', widgetId: widget.id, patch: { markdown: draft } })
@@ -92,7 +96,7 @@ const Content = memo(function Content({ widget, context }) {
       {group ? <Group widget={widget} context={context} /> : (
         <div className={'card canvas-body canvas-' + widget.type}>
           {widget.type === 'text'
-            ? <Note widget={widget} editing={editing} save={save} />
+            ? <Note widget={widget} editing={editing} save={save} focusedNote={context.focusedNote} />
             : renderControl?.(widget)}
         </div>
       )}

@@ -30,6 +30,31 @@ const read = text => parseView(text, model);
 const encode = view => formatView(view, model);
 const modelFor = (widgets, cubes = meta) => viewModel({ layout: { widgets } }, cubes);
 
+test('a formula fallback keeps the shared metric choice and validates picks against the switched grouping', () => {
+  const report = {
+    query: { measures: ['sales.revenue'], dimensions: ['sales.channel'] },
+    viz: { type: 'bar', result: {
+      calculated: [{ id: 'double', title: 'Double', format: 'number', formula: 'sales.revenue * 2' }],
+      topN: { n: 3, by: 'sales.channel', measure: 'sales.revenue', other: false },
+    } },
+  };
+  const saved = structuredClone(report);
+  const linked = viewModel({ layout: { crossFilter: true, widgets: [
+    show, byDimension, { type: 'chart', id: 'tile-1' },
+  ] }, items: [{ id: 1, report }] }, meta);
+  const pick = 'x.tile-1=is~sales.country~~CA';
+  const selected = parseView(pick + '&s.show=sales.units&s.by-dimension=sales.country', linked);
+  assert.deepEqual(selected.reasons, []);
+  assert.equal(selected.choices.get('show'), 'sales.units');
+  assert.equal(selected.cross.get('tile-1')[0].parts[0].member, 'sales.country');
+  assert.deepEqual(parseView(formatView(selected, linked), linked), selected);
+  const reset = parseView(pick + '&s.show=&s.by-dimension=', linked);
+  assert.equal(reset.choices.size, 0);
+  assert.equal(reset.cross.size, 0);
+  assert.equal(reset.reasons.length, 1);
+  assert.deepEqual(report, saved);
+});
+
 test('viewModel includes switchers in document order, nested ones included, filters excluded', () => {
   assert.deepEqual(model.switchers.map(w => w.id),
     ['grain', 'grain-default', 'show', 'show-default', 'show-hidden', 'by-dimension', 'with-time', 'nested-show']);

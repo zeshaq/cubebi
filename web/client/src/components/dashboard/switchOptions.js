@@ -76,12 +76,26 @@ function switchTable(table, renamed) {
   return next;
 }
 
+function switchResult(result, renamed) {
+  const topN = result?.topN;
+  if (!isRecord(topN)) return result;
+  const measure = replacement(renamed, topN.measure);
+  const by = replacement(renamed, topN.by);
+  if (!measure && !by) return result;
+  return { ...result, topN: { ...topN, ...(measure && { measure }), ...(by && { by }) } };
+}
+
 export function switchOptions(options, renamed) {
   if (!isRecord(options)) return options;
   if (!renamed || (renamed instanceof Map ? renamed.size === 0 : !isRecord(renamed))) return options;
-  if (typeof options.type === 'string' && 'options' in options && isRecord(options.options)) {
+  if ('options' in options || 'result' in options) {
     const inner = switchOptions(options.options, renamed);
-    return inner === options.options ? options : { ...options, options: inner };
+    const result = switchResult(options.result, renamed);
+    if (inner === options.options && result === options.result) return options;
+    const next = { ...options };
+    if (inner !== options.options) next.options = inner;
+    if (result !== options.result) next.result = result;
+    return next;
   }
   const series = switchSeries(options.series, renamed);
   const combo = switchCombo(options.combo, renamed);

@@ -13,7 +13,7 @@ const {
   emptyQuery, normalize, toCubeQuery, toggleMember, setTime, customRange, addFilter, updateFilter, removeFilter, filterValues,
   sortEntry, setSortMember, setSortDirection, setLimit, sortable, withCurrent, holdsChoices, sameQuery, queryChanged,
   queryToStore, unsavedChanges, saveBody, newBody, saveAction, suggestName, copyName, matchesSearch, memberKind, noValue,
-  keptAsStored, limitField, afterSave, resultShown,
+  keptAsStored, limitField, afterSave, resultShown, filterText, commitFilter,
 } = eq;
 
 // ---- The same choices, the same bytes -------------------------------------------------------------------------------
@@ -160,13 +160,12 @@ test('only the name or the type changed: the PUT carries the stored query as loa
     'no description loaded: the empty one the server stores');
 });
 
-test('a changed field stores the builder\'s shape (row limit 500 when it had none); undoing it by hand marks nothing', () => {
+test('a changed field keeps unrelated settings and supplies a missing limit; undoing it by hand marks nothing', () => {
   const saved = report(SHAPES.unknownKeys);
   const screen = screenOf(saved);
   const added = { ...screen, q: toggleMember(screen.q, 'dimensions', 'sales.channel') };
   assert.deepEqual(unsavedChanges(saved, added), { name: false, query: true, type: false, any: true });
-  assert.deepEqual(saveBody(saved, added).query, { measures: ['sales.revenue'], dimensions: ['sales.channel'], timeDimensions: [], limit: 500 },
-    'timezone, segments, offset, total and ungrouped are not in the builder\'s shape');
+  assert.deepEqual(saveBody(saved, added).query, { ...saved.query, dimensions: ['sales.channel'], limit: 500 });
   const undone = { ...added, q: toggleMember(added.q, 'dimensions', 'sales.channel') };
   assert.equal(unsavedChanges(saved, undone).any, false, 'chosen and unchosen again: nothing changed');
   assert.equal(saveBody(saved, undone).query, saved.query, 'and the stored query is sent as it was');
@@ -305,9 +304,9 @@ test('note 1: a filter group is kept as stored, is not a member row, and removin
   assert.equal(unsavedChanges(saved, removed).query, true, 'removing it marks the report');
   assert.equal(saveBody(saved, removed).query.filters, undefined, 'and Save stores the query without it');
   const other = { ...screen, q: setLimit(screen.q, '20') };
-  assert.equal(saveBody(saved, other).query.filters, undefined, 'any change stores the builder\'s shape, without the group (as before)');
+  assert.deepEqual(saveBody(saved, other).query.filters, [GROUP]);
   const settled = afterSave(other.q, saveBody(saved, other).query);
-  assert.equal(settled.filters.some(keptAsStored), false, 'and the builder\'s state drops it after that save');
+  assert.deepEqual(settled.filters, [GROUP]);
   assert.equal(unsavedChanges({ ...saved, query: saveBody(saved, other).query }, { ...other, q: settled }).any, false);
   assert.equal(afterSave(screen.q, saved.query).filters.length, 1, 'a save of the stored query keeps the group');
 });
@@ -349,7 +348,7 @@ test('pass 2, S1: an emptied Row limit says 500, which runs and is saved; "none 
   assert.deepEqual(limitField(reset, queryToStore(none.query, reset) === none.query), { value: '', empty: 'none' });
 });
 
-test('pass 2, note 2: every filter without a member name is kept as stored, counts as a change when removed, and is dropped by a builder save', () => {
+test('filters without a member name survive unrelated edits and can be explicitly removed', () => {
   for (const f of [{}, { dimension: 'sales.channel', operator: 'equals', values: ['Web'] }, null, 'sales.channel', { member: '' }, { member: 7 }, GROUP]) {
     assert.equal(keptAsStored(f), true, JSON.stringify(f));
   }
@@ -362,7 +361,7 @@ test('pass 2, note 2: every filter without a member name is kept as stored, coun
     assert.equal(unsavedChanges(saved, { ...screen, q: removeFilter(screen.q, 0) }).query, true, 'removing it marks the report');
     const other = { ...screen, q: toggleMember(screen.q, 'measures', 'sales.units') };
     const sent = saveBody(saved, other).query;
-    assert.equal(sent.filters, undefined, 'a builder save drops it');
+    assert.deepEqual(sent.filters, [kept]);
     assert.equal(unsavedChanges({ ...saved, query: sent }, { ...other, q: afterSave(other.q, sent) }).any, false, 'and leaves nothing marked');
   }
   assert.equal(toCubeQuery({ ...emptyQuery(), filters: [null, {}] }).filters, undefined, 'toCubeQuery reads them without failing');
@@ -388,4 +387,65 @@ test('changing only the KPI comparison saves the settings and preserves other vi
 
 test('a custom range looks back 30 days across a year boundary', () => {
   assert.deepEqual(customRange(Date.UTC(2026, 0, 10)), ['2025-12-11', '2026-01-10']);
+});
+
+test('limit alone patches the issued and saved query without rewriting stored fields', () => {
+  const stored = {
+    ...SHAPES.unknownKeys, order: SHAPES.arrayOrder.order, futureOption: { enabled: true },
+    filters: [{ and: [GROUP] }, { dimension: 'sales.country', operator: 'set' },
+      { member: 'sales.channel', operator: 'custom', values: { key: 1 } }, ...SHAPES.emptyFilter.filters],
+  };
+  for (const query of [stored, { ...stored, limit: 17 }]) {
+    const saved = report(query);
+    const screen = { ...screenOf(saved), q: setLimit(normalize(query), '25') };
+    const issued = queryToStore(query, screen.q);
+    const sent = saveBody(saved, screen);
+    assert.deepEqual(issued, { ...stored, limit: 25 });
+    assert.deepEqual(sent.query, issued);
+    assert.equal(queryChanged(sent.query, afterSave(screen.q, sent.query)), false);
+    assert.equal(queryToStore(query, normalize(query)), query);
+    assert.deepEqual(queryToStore(query, setLimit(screen.q, '')), { ...stored, limit: 500 });
+  }
+});
+
+test('typing, composing and pasting retain raw input until commit and produce identical filters', () => {
+  const q = addFilter(emptyQuery(), 'sales.country');
+  const filter = q.filters[0];
+  const raw = 'New York ,  東京, Paris, ';
+  let draft = { filter, text: '' };
+  for (const char of raw) {
+    draft = { filter, text: filterText(filter, draft) + char };
+    assert.equal(filterText(filter, draft), raw.slice(0, draft.text.length));
+    assert.equal(toCubeQuery(q).filters, undefined);
+  }
+  const typed = commitFilter(q, 0, draft);
+  assert.deepEqual(typed, commitFilter(q, 0, { filter, text: raw }));
+  assert.deepEqual(toCubeQuery(typed).filters[0].values, ['New York', '東京', 'Paris']);
+  assert.equal(filterText(typed.filters[0]), 'New York, 東京, Paris');
+});
+
+test('filter drafts cannot overwrite a replaced row or reset, and untouched comma values stay intact', () => {
+  const stored = { filters: [{ member: 'sales.city', operator: 'equals', values: ['Paris, TX'] }] };
+  const q = normalize(stored);
+  const filter = q.filters[0];
+  assert.equal(commitFilter(q, 0, { filter, text: 'Paris, TX' }), q);
+  const edited = commitFilter(q, 0, { filter, text: 'London' });
+  const draft = { filter: edited.filters[0], text: 'New ' };
+  for (const next of [normalize(stored), removeFilter(addFilter(edited, 'sales.city'), 0),
+    updateFilter(edited, 0, { member: 'sales.country', values: [] })]) {
+    assert.equal(commitFilter(next, 0, draft), next);
+    assert.equal(filterText(next.filters[0], draft), next.filters[0].values.join(', '));
+  }
+  assert.equal(toCubeQuery(commitFilter(edited, 0, { ...draft, text: '' })).filters, undefined);
+});
+
+test('unsupported unary filters survive sibling edits and can be explicitly removed', () => {
+  const unary = { member: 'sales.revenue', operator: 'measureFilter' };
+  const country = { member: 'sales.country', operator: 'equals', values: ['France'] };
+  const stored = { measures: ['sales.revenue'], filters: [unary, country], limit: 10 };
+  const q = normalize(stored);
+  assert.equal(keptAsStored(unary), true);
+  const edited = updateFilter(q, 1, { values: ['Germany'] });
+  assert.deepEqual(queryToStore(stored, edited).filters, [unary, { ...country, values: ['Germany'] }]);
+  assert.deepEqual(queryToStore(stored, removeFilter(q, 0)).filters, [country]);
 });

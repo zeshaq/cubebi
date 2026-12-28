@@ -5,7 +5,7 @@ import { api, can } from '../api.js';
 import ResultTools from '../components/result/ResultTools.jsx';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import SqlParams from '../components/explore/SqlParams.jsx';
-import { bindParams } from '../components/explore/sqlParams.js';
+import { bindParams, sqlPrintReason } from '../components/explore/sqlParams.js';
 import { isSqlReport, mayRun } from '../components/reportQuery.js';
 import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
@@ -44,12 +44,14 @@ export default function ReportView({ id, embedded = false, paper = false }) {
   const [applied, setApplied] = useState({});
   const pending = JSON.stringify(values) !== JSON.stringify(applied);
   const definitions = allowed && sql && report.query?.params;
-  const bound = allowed && definitions?.length ? bindParams(definitions, values) : null;
+  const printReason = sqlPrintReason(definitions);
+  const printBlocked = paper && Boolean(printReason);
+  const bound = !printBlocked && definitions?.length ? bindParams(definitions, values) : null;
   const requested = report && !sql ? filteredReport(report.query, picks)
     : bound?.error || pending ? null : bound ? { sql: report.query.sql, params: bound.params } : report?.query;
   const {
     loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
-  } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, viz: report?.viz || {}, kind: sql ? 'sql' : 'json' });
+  } = useCubeQuery(allowed && !printBlocked ? requested : null, { slowAfter: 30_000, viz: report?.viz || {}, kind: sql ? 'sql' : 'json' });
 
   if (isContentRefusal(error)) {
     return (
@@ -66,6 +68,7 @@ export default function ReportView({ id, embedded = false, paper = false }) {
     );
   }
   if (!report) return <div className="page"><Skeleton lines={4} block /></div>;
+  if (printBlocked) return <div className="page"><p role="status">{printReason}</p></div>;
   const onMark = !paper && !sql && !loading && !shareOpen && resultSet
     ? mark => setDrill({ query, mark, answered: resultSet.query().timeDimensions }) : undefined;
   const type = sql ? 'table' : report.viz?.type || 'table';
@@ -74,7 +77,9 @@ export default function ReportView({ id, embedded = false, paper = false }) {
       <PageHeader
         crumbs={paper || embedded ? [] : CRUMBS}
         heading={embedded && <h2>{report.name}</h2>}
-        primary={!paper && !picks.length && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
+        primary={!paper && !picks.length && allowed && (printReason
+          ? <Button disabled title={printReason}>Print view</Button>
+          : <a href={`#/print/reports/${id}`}>Print view</a>)}
         title={report.name}
         controls={!paper && sql && allowed && can('content.write')
           ? <Button href={'#/explore/' + id}>Edit SQL</Button>
@@ -84,6 +89,7 @@ export default function ReportView({ id, embedded = false, paper = false }) {
         share={!paper && !drill && mayShare(report, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
       />
       {report.description && <p className="muted">{report.description}</p>}
+      {printReason && <p className="muted small">{printReason}</p>}
       <p className="muted small">
         {describeReport(report)} · updated {new Date(report.updated_at).toLocaleString()}
       </p>
@@ -114,7 +120,7 @@ export default function ReportView({ id, embedded = false, paper = false }) {
         </div>}
         {stopped && <p role="status">Stopped waiting. The database may finish work it already started. <Button onClick={retry}>Retry</Button></p>}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && !picks.length &&
-          !pending && !Object.keys(applied).length && <DownloadButtons kind="report" id={id} />}
+          !printReason && !pending && !Object.keys(applied).length && <DownloadButtons kind="report" id={id} />}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}

@@ -85,6 +85,37 @@ test('a grain that is not offered, or a tile without a grouped time field, warns
 
 // ---- Field switcher -----------------------------------------------------------------------------------------
 
+test('a formula keeps its original input and order while independent switches still apply', () => {
+  const q = frozen({ ...query(), measures: ['sales.revenue', 'sales.cost'],
+    order: [{ id: 'sales.revenue', desc: true }, { member: 'sales.country', direction: 'asc' }] });
+  const viz = frozen({ type: 'bar', result: { calculated: [
+    { id: 'margin', title: 'Margin', format: 'number', formula: 'round(abs(sales . revenue - sales.cost), 2)' },
+  ] } });
+  const metric = field({ default: 'sales.units' });
+  const group = field({ id: 'by', members: ['sales.country', 'sales.channel'], default: 'sales.channel' });
+  const out = applySwitchers(q, 'tile-1', [metric, group], undefined, cubes, undefined, viz);
+  assert.deepEqual(out.query.measures, q.measures);
+  assert.deepEqual(out.query.order, [q.order[0], { member: 'sales.channel', direction: 'asc' }]);
+  assert.deepEqual(out.renamed, new Map([['sales.country', 'sales.channel']]));
+  assert.deepEqual(out.labels, ['Showing Channel']);
+  assert.equal(out.warnings.length, 1);
+  assert.match(out.warnings[0].reason, /calculated/);
+  const alone = applySwitchers(q, 'tile-1', [metric], undefined, cubes, undefined, viz);
+  assert.equal(alone.query, q);
+  assert.equal(alone.renamed.size, 0);
+});
+
+test('an unrelated calculated field allows the measure and its sort to switch', () => {
+  const q = frozen({ ...query(), measures: ['sales.revenue', 'sales.cost'], order: [['sales.revenue', 'desc']] });
+  const viz = frozen({ type: 'table', result: { calculated: [
+    { id: 'cost', title: 'sales.revenue', format: 'number', formula: 'sales.cost * 2' },
+  ] } });
+  const out = applySwitchers(q, 'tile-1', [field({ default: 'sales.units' })], undefined, cubes, undefined, viz);
+  assert.deepEqual(out.query.measures, ['sales.units', 'sales.cost']);
+  assert.deepEqual(out.query.order, [['sales.units', 'desc']]);
+  assert.deepEqual(out.warnings, []);
+});
+
 test('an explicit field replaces the used measure and its order key', () => {
   const out = applySwitchers(query(), 'tile-1', [field()], new Map([['field-1', 'sales.units']]), cubes);
   assert.deepEqual(out.query.measures, ['sales.units']);

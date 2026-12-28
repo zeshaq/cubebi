@@ -18,7 +18,7 @@
 // shows while its change is pending (pendingKey, pendingValue), whether a query can be loaded at all (queryReady, also
 // used by useCubeQuery), and what Cancel does in the delete dialog (deleteCancel).
 
-import { layoutAfter } from './dashboard/layoutChanges.js';
+import { layoutAfter, walk } from './dashboard/layoutChanges.js';
 
 export const META_FIELDS = ['name', 'description', 'date_range'];
 const KINDS = ['meta', 'width', 'move', 'remove', 'add', 'layout'];
@@ -50,6 +50,44 @@ export function metaUnchanged(dashboard, field, value) {
 }
 
 const itemIndex = (dashboard, itemId) => dashboard.items.findIndex((i) => i.id === itemId);
+
+// Keep the original update as the queue/error identity, even when the user
+// chooses to save a copy. A lost response can then be checked by the copy's id.
+export function noteEdit(dashboard, change, copyId) {
+  if (change.kind !== 'layout' || change.op !== 'update' ||
+      typeof change.patch?.markdown !== 'string' || Object.keys(change.patch).length !== 1) return null;
+  const { markdown } = change.patch;
+  const widgets = dashboard.layout?.widgets;
+  const entries = widgets ? [...walk(widgets)] : [];
+  const original = entries.find(({ widget }) => widget.id === change.widgetId)?.widget;
+  const copy = copyId && entries.find(({ widget }) => widget.id === copyId)?.widget;
+  const matches = widget => widget?.type === 'text' && widget.markdown === markdown;
+  return {
+    markdown,
+    missing: original?.type !== 'text',
+    saved: matches(original) || matches(copy),
+    canCreate: Boolean(widgets && !original && !copy),
+  };
+}
+
+/** A missing note is an unresolved edit, even though layoutAfter would do nothing. */
+export function queuedRequest(dashboard, change, copyId, createCopy = false) {
+  const note = noteEdit(dashboard, change, copyId);
+  if (!note) return { request: requestFor(dashboard, change) };
+  if (note.saved) return { request: null };
+  if (createCopy && (!copyId || !note.canCreate)) {
+    return { conflict: 'The draft changed. Review it before saving a new note.' };
+  }
+  if (!createCopy && note.missing) {
+    return { conflict: 'The original note is no longer available. Your Markdown is still here.' };
+  }
+  const intent = createCopy ? {
+    kind: 'layout', op: 'insert',
+    widget: { id: copyId, type: 'text', markdown: note.markdown, position: { x: 0, y: 0, w: 6, h: 3 } },
+  } : change;
+  const request = requestFor(dashboard, intent);
+  return request ? { request } : { conflict: 'The draft could not accept this note. Your Markdown is still here.' };
+}
 
 /** The width a new tile of this report gets: full for a table or a number, half otherwise (as before). */
 export function addWidth(report) {
