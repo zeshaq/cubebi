@@ -448,6 +448,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   const [shareOpen, setShareOpen] = useState(false);
   const [access] = useState(() => new AbortController());
   const queue = useRef(Promise.resolve());
+  const focusedNote = useRef(null);
   const [queued, setQueued] = useState(0); // the tasks of the queue that have not ended
   const addRef = useRef(null);
   const shownIds = useRef([]);
@@ -479,6 +480,17 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
     errorsNow.current = next;
     setErrors(next);
   };
+  // A conflict reread can unmount a focused textarea without a blur event.
+  // Preserve the latest keystrokes, including edits newer than a queued save.
+  useEffect(() => {
+    const change = focusedNote.current;
+    if (!d || !change || !noteEdit(d, change)?.missing) return;
+    focusedNote.current = null;
+    updateErrors(all => withError(all, {
+      change, reread: true, message: 'The original note was removed while you were editing it.',
+    }));
+    setArrived(a => ({ n: a.n + 1, key: errorKey(change) }));
+  }, [d]);
   // Every read of the dashboard: shown, and as it succeeded the page is current, so every "saved, but not reloaded" error
   // clears (clearReloads), whichever change's read it was.
   const readAgain = async (options) => {
@@ -1196,6 +1208,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
           : <Skeleton lines={4} block />
       ) : layout ? (
         <DashboardCanvas
+          focusedNote={focusedNote}
           layout={layout}
           items={d.items}
           paper={paper}

@@ -50,7 +50,7 @@ function lookup(values, name) {
 
 // Print routes carry only a report id and cannot reproduce parameter choices.
 export function sqlPrintReason(definitions) {
-  return definitions?.length ? 'Print view is unavailable for SQL reports with parameters.' : '';
+  return definitions?.length ? 'Print view is unavailable for SQL reports with parameters. PNG and PDF downloads also require a report without parameters.' : '';
 }
 
 export function bindParams(params, values) {

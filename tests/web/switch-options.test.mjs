@@ -202,3 +202,13 @@ test('accepts a plain object rename table as well as a Map', () => {
   assert.deepEqual(switchOptions(options, { 'sales.channel': 'sales.region' }).table.pivot, ['sales.region']);
   assert.equal(switchOptions(options, {}), options);
 });
+
+test('a default table without an explicit type rebinds its columns and ranking together', () => {
+  const viz = { options: { table: { columns: [{ member: 'sales.revenue' }] } },
+    result: { topN: { measure: 'sales.revenue', by: 'sales.channel', n: 3, other: false } } };
+  const next = switchOptions(viz, renamed);
+  assert.equal(next.options.table.columns[0].member, 'sales.units');
+  assert.equal(next.result.topN.measure, 'sales.units');
+  assert.equal(next.result.topN.by, 'sales.region');
+  assert.equal(viz.result.topN.measure, 'sales.revenue');
+});

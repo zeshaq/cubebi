@@ -120,7 +120,7 @@ export default function ReportView({ id, embedded = false, paper = false }) {
         </div>}
         {stopped && <p role="status">Stopped waiting. The database may finish work it already started. <Button onClick={retry}>Retry</Button></p>}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && !picks.length &&
-          !pending && !Object.keys(applied).length && <DownloadButtons kind="report" id={id} />}
+          !printReason && !pending && !Object.keys(applied).length && <DownloadButtons kind="report" id={id} />}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}

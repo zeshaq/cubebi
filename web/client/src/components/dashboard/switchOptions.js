@@ -88,7 +88,7 @@ function switchResult(result, renamed) {
 export function switchOptions(options, renamed) {
   if (!isRecord(options)) return options;
   if (!renamed || (renamed instanceof Map ? renamed.size === 0 : !isRecord(renamed))) return options;
-  if (typeof options.type === 'string' && ('options' in options || 'result' in options)) {
+  if ('options' in options || 'result' in options) {
     const inner = switchOptions(options.options, renamed);
     const result = switchResult(options.result, renamed);
     if (inner === options.options && result === options.result) return options;

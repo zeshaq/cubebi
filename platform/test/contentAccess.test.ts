@@ -555,6 +555,28 @@ describe('through the app', () => {
     return [method, path.replace(/:[a-zA-Z]+/g, String(ID)), BODIES[name]];
   };
 
+  it('declines parameterized report downloads after checking content and SQL access', async () => {
+    const developer = await app.session('developer');
+    const explorer = await app.session('explorer');
+    const path = '/api/reports/' + String(ID) + '/download';
+    const report = app.world.reports[0]!;
+    Object.assign(report, {
+      query_kind: 'sql',
+      query: { sql: 'SELECT :region', params: [{ name: 'region', default: 'private' }] },
+    });
+    app.world.grants = [];
+    expect((await app.send(developer, 'POST', path, { format: 'pdf' })).status).toBe(403);
+    app.world.grant('report', ID, 'everyone', 'view');
+    expect((await app.send(explorer, 'POST', path, { format: 'pdf' })).status).toBe(403);
+    for (const format of ['pdf', 'png']) {
+      const response = await app.send(developer, 'POST', path, { format });
+      expect(response.status).toBe(409);
+      expect(JSON.stringify(response.body)).not.toContain('private');
+    }
+    report.query = { sql: 'SELECT 1', params: [] };
+    expect((await app.send(developer, 'POST', path, { format: 'pdf' })).status).toBe(503);
+  });
+
   it.each(NEEDED)(
     '$name needs $needs: refused without a grant and with each lower level, allowed with it',
     async (e) => {

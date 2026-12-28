@@ -6,7 +6,7 @@ and on a saved report. Files use the light print layout and run the queries agai
 Dashboard files use the filters in the address and the selected tab in each tab group.
 Use **Print view** to check the selection before downloading the whole dashboard.
 
-On a saved SQL report with parameters, **Print view** is unavailable even if you use the
+On a saved SQL report with parameters, **Print view**, **PNG** and **PDF** are unavailable even if you use the
 defaults. A separate print page cannot reliably reconstruct the values you applied. The
 report keeps them out of the address. Opening a print link directly shows the explanation
 without running the query.

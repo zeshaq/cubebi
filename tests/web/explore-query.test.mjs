@@ -438,3 +438,14 @@ test('filter drafts cannot overwrite a replaced row or reset, and untouched comm
   }
   assert.equal(toCubeQuery(commitFilter(edited, 0, { ...draft, text: '' })).filters, undefined);
 });
+
+test('unsupported unary filters survive sibling edits and can be explicitly removed', () => {
+  const unary = { member: 'sales.revenue', operator: 'measureFilter' };
+  const country = { member: 'sales.country', operator: 'equals', values: ['France'] };
+  const stored = { measures: ['sales.revenue'], filters: [unary, country], limit: 10 };
+  const q = normalize(stored);
+  assert.equal(keptAsStored(unary), true);
+  const edited = updateFilter(q, 1, { values: ['Germany'] });
+  assert.deepEqual(queryToStore(stored, edited).filters, [unary, { ...country, values: ['Germany'] }]);
+  assert.deepEqual(queryToStore(stored, removeFilter(q, 0)).filters, [country]);
+});

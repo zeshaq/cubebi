@@ -23,6 +23,7 @@ export const OPERATORS = {
   string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
   number: [['equals', '='], ['notEquals', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['set', 'is set'], ['notSet', 'is not set']],
 };
+const EDITABLE_OPS = new Set(Object.values(OPERATORS).flat().map(([operator]) => operator));
 const NO_VALUE_OPS = new Set(['set', 'notSet']);
 export const DEFAULT_LIMIT = 500;
 
@@ -73,7 +74,7 @@ export function normalize(q) {
  */
 export function keptAsStored(f) {
   return !f || typeof f !== 'object' || typeof f.member !== 'string' || f.member === ''
-    || !f.operator || (f.values != null && !Array.isArray(f.values));
+    || !EDITABLE_OPS.has(f.operator) || (f.values != null && !Array.isArray(f.values));
 }
 
 /**
