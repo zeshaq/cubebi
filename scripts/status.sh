@@ -19,4 +19,6 @@ if [[ $# == 1 && $1 == --json ]]; then
   exec python3 scripts/collect-status.py "$prefix" "$port"
 fi
 [[ $# == 0 ]] || { echo 'Usage: status.sh [--copy] [--json]' >&2; exit 2; }
-python3 scripts/collect-status.py "$prefix" "$port" | python3 scripts/status-page.py
+# On collection failure, preserve the diagnostic and never render an empty report.
+report=$(python3 scripts/collect-status.py "$prefix" "$port")
+python3 scripts/status-page.py <<<"$report"

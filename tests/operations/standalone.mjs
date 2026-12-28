@@ -85,6 +85,51 @@ try{
   const original=await request('GET',undefined,200,draft,'admin');
   assert.equal((await request('PUT',original,200,draft,'admin')).revision,1);
   await request('PUT',original,409,draft,'admin');
+  // Exercise the real impact SQL, including object links in unpublished nested
+  // layouts which have no corresponding published dashboard_items row.
+  const content = async (name, kind, query) => (await pool.query(
+    "INSERT INTO reports(name,query_kind,query,owner_sub) VALUES ($1,$2,$3,'impact') RETURNING id,uid",
+    [name,kind,query])).rows[0];
+  const sql = await content('Indirect SQL','sql',{sql:'SELECT MEASURE(revenue) FROM sales'});
+  for (const [view,member,alias] of [['sales','product','item_name'],['orders_overview','order_id','key_order']]) {
+    const route='/admin/model-drafts/'+view;
+    const source=await request('GET',undefined,200,route,'admin');
+    const edit={revision:source.revision,yaml:source.original.replace('alias: '+member,'alias: '+alias)};
+    const qualified=view+'.'+member;
+    const used=await content('Member reference','json',{dimensions:[qualified]});
+    const board = async (name,doc,published) => (await pool.query(
+      "INSERT INTO dashboards(name,owner_sub,document,draft,published_version) VALUES ($1,'impact',$2,$3,$4) RETURNING id",
+      [name,published?doc:null,published?null:doc,published?1:0])).rows[0].id;
+    const hidden=await board('Unpublished',{widgets:[{type:'tabs',tabs:[{widgets:[{type:'chart',report:used.uid}]}]}]},false);
+    const published=await board('Published',{widgets:[{type:'chart',report:used.uid}]},true);
+    await pool.query('INSERT INTO dashboard_items(dashboard_id,report_id) VALUES ($1,$2)',[published,used.id]);
+    const control=await board('Draft control',{widgets:[{type:'filter',member:qualified}]},false);
+    const live=await board('Published control',{widgets:[{type:'field-switcher',members:[qualified]}]},true);
+    const preview=async()=>request('POST',edit,200,route,'admin');
+    const result=await preview();
+    assert.deepEqual(result.removed,[qualified]);
+    assert.deepEqual(result.added,[view+'.'+alias]);
+    assert.equal(result.sqlReviewRequired,true);
+    assert.equal(result.affectedTruncated,false);
+    assert.deepEqual(result.affected,[
+      ...[hidden,published,control,live].map(id=>({kind:'dashboard',id})),
+      {kind:'report',id:used.id},{kind:'sql-review',id:sql.id},
+    ]);
+    for (const count of [100,101,102]) {
+      await pool.query(`INSERT INTO reports(name,query_kind,query,owner_sub)
+        SELECT 'Boundary '||n,'json',$1::jsonb,'impact-extra' FROM generate_series(1,$2::int) n`,
+        [{dimensions:[qualified]},count-result.affected.length]);
+      const boundary=await preview();
+      assert.equal(boundary.affected.length,Math.min(count,101));
+      assert.equal(boundary.affectedTruncated,count>101);
+      assert.equal(boundary.sqlReviewRequired,true);
+      await pool.query("DELETE FROM reports WHERE owner_sub='impact-extra'");
+    }
+    await pool.query("DELETE FROM dashboards WHERE owner_sub='impact'");
+    await pool.query('DELETE FROM reports WHERE id=$1',[used.id]);
+  }
+  await pool.query("DELETE FROM reports WHERE owner_sub='impact'");
+  console.log('Both view aliases, nested drafts, published tiles, controls, SQL and 100/101/102 matches passed.');
   const body={form:{every:'day',time:'09:15',timeZone:'Asia/Dhaka'},email:true,prompt:'What changed?'};
   const run=async()=>{
     const accepted=await request('POST',{},200,path+'/now');

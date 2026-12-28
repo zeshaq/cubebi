@@ -30,6 +30,11 @@ function Impact({ result }) {
   return (
     <section className="card">
       <h2>Change impact</h2>
+      {result.removed.length > 0 && <p>
+        Matches include published dashboards, drafts and controls. Review Semantic SQL separately.
+        Entries marked sql-review need manual checks because SQL dependencies are unknown.
+        Also check formulas, certified queries and external uses.
+      </p>}
       {result.affectedTruncated && <p role="status">
         Only the first {result.affected.length} matches are shown. Review the remaining content before deploying.
       </p>}
@@ -144,7 +149,11 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           setError('Validated YAML differs from the saved file. Reload and review it before downloading.');
           return;
         }
-        downloadYaml(name, draft.yaml);
+        if (!data.exportYaml) {
+          setError('The validated file is unavailable. Reload and try again.');
+          return;
+        }
+        downloadYaml(name, data.exportYaml);
         setMessage('Saved draft validated. Download started.');
       } else {
         setMessage(dirty ? 'YAML is valid. Changes remain unsaved.' : 'YAML is valid.');
@@ -184,7 +193,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           <pre tabIndex={0}>{draft.original}</pre>
         </details>
         <label htmlFor="model-editor-yaml">YAML for views/{name}.yml</label>
-        <p id="model-editor-help" className="muted small">Only change the title, description, permitted included members
+        <p id="model-editor-help" className="muted small">Only change the title, description (20 to 200 characters), permitted included members
           and their aliases. Validate to preview the impact without saving.</p>
         <textarea id="model-editor-yaml" aria-describedby="model-editor-help" rows={20}
           readOnly={!!busy || stale} spellCheck={false} autoCapitalize="off" autoCorrect="off"

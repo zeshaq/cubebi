@@ -45,13 +45,18 @@ api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 let schedule = null;
+const modelYaml = 'views:\n  - name: sales\n';
+const exportYaml = '# Sales view\nviews:\n  - name: "sales"\n';
+let modelRevision = 0;
+let validatedYaml = modelYaml;
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   if (path === '/api/admin/model-drafts/sales') {
-    const yaml = 'views:\n  - name: sales\n';
+    if (req.method === 'PUT') modelRevision++;
     return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
-      original: yaml, yaml, revision: req.method === 'PUT' ? 1 : 0, removed: ['sales.revenue'], added: [],
+      original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue'], added: [],
+      ...(req.method === 'POST' && { yaml: validatedYaml, exportYaml }),
       affected: Array.from({ length: 101 }, (_, i) => ({ kind: 'report', id: i + 1 })),
       affectedTruncated: req.method === 'POST'
     }));
@@ -332,6 +337,8 @@ async function journey() {
     assert.deepEqual(aiChecks.slice(aiChecksBefore), [{}]);
     assert.equal(page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/ai/check').length, aiPosts + 1);
     assert.ok(await page.eval(() => [...document.querySelectorAll('body *')].some(e => e.childElementCount === 0 && e.textContent.trim() === 'Revenue by region')), 'plain text AI answer');
+    modelRevision = 0;
+    validatedYaml = modelYaml;
     await page.click('a', 'Edit view YAML');
     await page.waitFor(() => document.querySelector('#model-editor-yaml')?.value.includes('sales'), 'model draft');
     await page.click('button', 'Validate');
@@ -342,6 +349,47 @@ async function journey() {
     await page.waitFor(() => document.body.innerText.includes('Shared draft saved'), 'model revision');
     assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101)')));
     assert.ok(await page.eval(() => !document.body.innerText.includes('Only the first 101 matches')));
+    const modelPosts = () => page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/model-drafts/sales').length;
+    assert.ok(await page.eval(() => document.body.innerText.includes('SQL dependencies are unknown')));
+    const beforeDownload = modelPosts();
+    await page.eval(() => {
+      const create = URL.createObjectURL;
+      const click = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'click');
+      const blobs = new Map();
+      const downloads = [];
+      URL.createObjectURL = blob => {
+        const url = create.call(URL, blob);
+        blobs.set(url, blob);
+        return url;
+      };
+      HTMLAnchorElement.prototype.click = function () {
+        downloads.push(blobs.get(this.href).text());
+      };
+      window.modelDownloads = {
+        read: () => Promise.all(downloads),
+        restore() {
+          URL.createObjectURL = create;
+          if (click) Object.defineProperty(HTMLAnchorElement.prototype, 'click', click);
+          else delete HTMLAnchorElement.prototype.click;
+          delete window.modelDownloads;
+        },
+      };
+    });
+    try {
+      await page.click('button', 'Download saved YAML');
+      await page.waitFor(() => document.body.innerText.includes('Saved draft validated. Download started.'), 'saved YAML download');
+      assert.equal(modelPosts(), beforeDownload + 1);
+      assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml]);
+
+      validatedYaml = 'views:\n  - name: changed\n';
+      await page.click('button', 'Download saved YAML');
+      await page.waitFor(() => document.body.innerText.includes('Validated YAML differs from the saved file.'), 'changed YAML refused');
+      assert.equal(modelPosts(), beforeDownload + 2);
+      assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml]);
+    } finally {
+      validatedYaml = modelYaml;
+      await page.eval(() => window.modelDownloads.restore());
+    }
     schedule = null;
     await page.goto('#/reports');
     await page.waitFor(() => document.querySelector('button[aria-label^="Schedule "]'), 'report scheduling');

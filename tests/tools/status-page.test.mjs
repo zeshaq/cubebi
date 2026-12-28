@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url';
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/status-page.py');
 const generatedAt = '2030-01-02T03:04:05Z';
 
+test('collects synthetic standalone service states without Docker or a network', () => {
+  const suite = fileURLToPath(new URL('./test_collect_status.py', import.meta.url));
+  const result = spawnSync('python3', ['-B', suite], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 const service = (name, state, checks = [{ label: `${name} ready`, ok: state === 'healthy' }]) => ({
   name, state, detail: `${name} detail`, checks,
 });

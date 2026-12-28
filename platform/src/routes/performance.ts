@@ -10,11 +10,14 @@ WITH bounds AS (
   SELECT now() AS finish, now() - make_interval(hours => $1::int) AS start,
          CASE $1::int WHEN 1 THEN interval '1 minute'
                       WHEN 24 THEN interval '1 hour' ELSE interval '24 hours' END AS step
+), coverage AS (
+  SELECT *, greatest(start, finish - $2::int * interval '24 hours') AS available_from
+  FROM bounds
 ), sample AS (
   SELECT q.id, q.at, q.api_type, q.status, q.duration_ms, q.used_pre_aggregations,
          date_bin(b.step, q.at, b.start) AS bucket
-  FROM public.query_log q CROSS JOIN bounds b
-  WHERE q.at >= greatest(b.start, b.finish - $2::int * interval '24 hours') AND q.at < b.finish
+  FROM public.query_log q CROSS JOIN coverage b
+  WHERE q.at >= b.available_from AND q.at < b.finish
 ), totals AS (
   SELECT count(*) AS total, count(*) FILTER (WHERE status='error') AS errors,
          count(*) FILTER (WHERE status='success') AS successes,
@@ -29,11 +32,15 @@ WITH bounds AS (
   SELECT * FROM sample WHERE duration_ms >= 0 ORDER BY duration_ms DESC, id DESC LIMIT 10
 )
 SELECT json_build_object(
-  'hours', $1::int, 'asOf', finish, 'total', total, 'errors', errors,
+  'hours', $1::int, 'asOf', finish, 'availableFrom', available_from,
+  'effectiveHours', extract(epoch FROM (finish - available_from))::int / 3600,
+  'total', total, 'errors', errors,
   'successes', successes, 'accelerated', accelerated,
   'p50Ms', percentiles[1], 'p95Ms', percentiles[2],
   'series', (SELECT json_agg(json_build_object(
-      'at', t, 'total', coalesce(a.total,0), 'errors', coalesce(a.errors,0)) ORDER BY t)
+      'at', t, 'available', t >= available_from,
+      'total', CASE WHEN t >= available_from THEN coalesce(a.total,0) END,
+      'errors', CASE WHEN t >= available_from THEN coalesce(a.errors,0) END) ORDER BY t)
     FROM generate_series(start, finish-step, step) AS ticks(t)
     LEFT JOIN activity a ON a.bucket=t),
   'slowest', coalesce((SELECT json_agg(json_build_object(
@@ -41,7 +48,7 @@ SELECT json_build_object(
       'durationMs', duration_ms, 'accelerated', used_pre_aggregations)
       ORDER BY duration_ms DESC, id DESC) FROM slow), '[]'::json)
 ) AS report
-FROM bounds CROSS JOIN totals`;
+FROM coverage CROSS JOIN totals`;
 
 export function registerPerformance(app: Express, pool: pg.Pool, retentionDays = 30) {
   app.get(
