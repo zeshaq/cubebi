@@ -11,7 +11,7 @@ anything on screen can be downloaded as an image or PDF.
 
 ## Standalone PostgreSQL
 
-The [local release](/runbooks/standalone) supports daily saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
+The [local release](/runbooks/standalone) supports daily saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed daily run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
 
@@ -86,7 +86,7 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update. [Standalone delivery and worker](/guide/jobs), [alert checks](/guide/report-alerts), [SMTP setup](/runbooks/standalone#test-scheduled-mail-locally) and [architecture](/design/platform#standalone-scheduling) for the supported profile. | M | all | ✅ |
-| 4.8.2 | `scripts/verify.sh`: a delivery to the mail catcher arrives with a PDF; a synthetic alert fires exactly once | S | all | ☐ |
+| 4.8.2 | `scripts/verify.sh`: a delivery to the mail catcher arrives with a PDF; a synthetic alert fires exactly once. The standalone worker suite verifies one firing for concurrent checks of the same crossing. Standalone mail carries a link. The PDF case remains open. | S | all | ☐ |
 | 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

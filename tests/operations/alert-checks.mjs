@@ -70,20 +70,40 @@ try {
   assert.equal((await check(unusual, 9, 'Spain')).numbers.earlier, 0);
   assert.deepEqual(await saved(), [9]);
 
-  // Both requests read the same generation before either can store a result.
+  // Both requests see the same crossing before either can store a result.
+  assert.equal((await check(level, 9)).fired, false);
+  value = 12;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   let arrived = 0;
   block = () => {
-    if (++arrived === 2) release();
+    if (++arrived === 2) release(true);
     return gate;
   };
-  const timer = setTimeout(release, 5000);
-  const pair = await Promise.all([post(level, {}), post(level, {})]);
-  clearTimeout(timer);
-  assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
+  const timer = setTimeout(() => release(false), 5000);
+  try {
+    const pair = await Promise.all([post(level, {}), post(level, {})]);
+    assert.equal(await gate, true, 'Both checks must reach the barrier before timeout');
+    assert.equal(arrived, 2);
+    assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
+    const winner = pair.find(r => r.status === 200);
+    assert.equal((await winner.json()).fired, true);
+  } finally {
+    clearTimeout(timer);
+    block = undefined;
+    release(false);
+  }
+  assert.equal((await check(level, 12)).fired, false);
+  assert.equal((await check(level, 8)).fired, false);
+  assert.equal((await check(level, 14)).fired, true);
+  assert.equal((await check(level, 14)).fired, false);
+
   block = () => pool.query('DELETE FROM content_grants WHERE report_id=$1', [id]);
-  assert.equal((await post(level, {})).status, 403);
+  try {
+    assert.equal((await post(level, {})).status, 403);
+  } finally {
+    block = undefined;
+  }
   console.log('Alert series, cap, identity change, concurrent check and revocation passed.');
 } finally {
   server.close();

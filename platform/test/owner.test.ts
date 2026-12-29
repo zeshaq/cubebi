@@ -3,7 +3,7 @@ import { test, vi, afterEach } from 'vitest';
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-import { resolveOwner } from '../src/jobs/owner.js';
+import { DisabledOwnerError, resolveOwner } from '../src/jobs/owner.js';
 
 const config = { keycloakUrl: 'http://keycloak:8080/auth', directoryClientSecret: 'test-only' };
 const sub = 'acbca101-3142-4123-8123-123456789abc';
@@ -18,7 +18,12 @@ const user = {
 };
 const groups = [{ name: 'finance', path: '/team/finance' }, { path: '/analysts' }, { path: '/analysts' }];
 const roles = [{ name: 'explorer', clientRole: false }, { name: 'Admin' }, { name: 'offline_access' }];
-const unavailable = { message: 'Owner unavailable' };
+function unavailable(error: unknown) {
+  assert.ok(error instanceof Error);
+  assert.equal(error.message, 'Owner unavailable');
+  assert.ok(!(error instanceof DisabledOwnerError));
+  return true;
+}
 
 function directory(...answers: unknown[]) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -96,10 +101,39 @@ test('rejects invalid subjects, missing service configuration and cancellation b
   assert.equal(calls.length, 0);
 });
 
+test('only a confirmed disabled owner gives the worker a distinct, sanitized failure', async () => {
+  const calls = directory(token, { ...user, enabled: false }, groups, roles);
+  await assert.rejects(resolveOwner(config, sub, new AbortController().signal), (error: unknown) => {
+    assert.ok(error instanceof DisabledOwnerError);
+    assert.equal(String(error), 'Error: Owner unavailable');
+    assert.deepEqual(Object.keys(error), []);
+    return true;
+  });
+  assert.equal(calls.length, 2);
+});
+
+test('cancellation during the owner read takes precedence over a disabled response', async () => {
+  const controller = new AbortController();
+  vi.stubGlobal('fetch', (url: string) => {
+    if (url.endsWith('/token')) return Response.json(token);
+    controller.abort(new Error('private reason'));
+    return Response.json({ ...user, enabled: false });
+  });
+  await assert.rejects(resolveOwner(config, sub, controller.signal), unavailable);
+});
+
 for (const [reason, answer] of [
   ['missing', new Response('private', { status: 404 })],
+  ['temporary failure', Response.json({ ...user, enabled: false }, { status: 503 })],
+  ['timeout', new DOMException('private reason', 'TimeoutError')],
+  ['missing enabled flag', { id: sub }],
+  ['string false', { ...user, enabled: 'false' }],
+  ['missing subject', { enabled: false }],
+  ['different disabled subject', { ...user, enabled: false, id: sub.toUpperCase() }],
+  ['disabled service account', { ...user, enabled: false, serviceAccountClientId: 'bi-directory' }],
+  ['disabled with malformed attributes', { ...user, enabled: false, attributes: [] }],
+  ['disabled with malformed verified mail', { ...user, enabled: false, email: 'invalid' }],
   ['different exact subject', { ...user, id: sub.toUpperCase() }],
-  ['disabled', { ...user, enabled: false }],
   ['invalid enabled flag', { ...user, enabled: 'true' }],
   ['service account', { ...user, serviceAccountClientId: 'bi-directory' }],
   ['ambiguous country', { ...user, attributes: { country: ['BD', 'US'] } }],
