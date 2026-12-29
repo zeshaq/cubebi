@@ -16,18 +16,23 @@ export const PRICES_USD_PER_MILLION = Object.freeze({
 export const DEFAULT_ESTIMATE = Object.freeze({
   repetitions: 3, // plan 3.2 package 8b: three repetitions of every question
   agentCallsPerRun: 12, // plan 3.1 scenario, allowing for multiple provider attempts per turn
-  judgeCallsPerRun: 1, // one Sonnet judge call per run, even when the exact grader might not need one
+  judgeCallsPerRun: 1, // one judge call per run, even when the exact grader might not need one
   inputTokens: 20000, // per call: system prompt, tools, conversation and tool results, resent on every call
   outputTokens: 4000, // per call: below the 16000-token reservation cap in platform/src/spend.ts
 });
 
 // Nanodollars per token: $4 per million is 4e9 nanodollars / 1e6 tokens.
-const NANO_PER_TOKEN = Object.freeze({
+const ANTHROPIC_NANO_PER_TOKEN = Object.freeze({
   agent: Object.freeze({ input: 4000n, output: 20000n }),
   judge: Object.freeze({ input: 2000n, output: 10000n }),
 });
 
-const KNOWN_KEYS = new Set(['questions', 'repetitions', 'inputTokens', 'outputTokens']);
+// DeepSeek Flash peak cache-miss rates from platform/src/spend.ts, for both roles.
+const DEEPSEEK_RATE = Object.freeze({ input: 300n, output: 1200n });
+const DEEPSEEK_NANO_PER_TOKEN = Object.freeze({ agent: DEEPSEEK_RATE, judge: DEEPSEEK_RATE });
+export const DEFAULT_PROVIDER = 'anthropic';
+
+const KNOWN_KEYS = new Set(['questions', 'repetitions', 'inputTokens', 'outputTokens', 'provider']);
 
 function count(value, name, minimum) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
@@ -53,6 +58,11 @@ export function estimate(options) {
   for (const key of Object.keys(options)) {
     if (!KNOWN_KEYS.has(key)) throw new TypeError(`unknown estimate option ${key}`);
   }
+  const provider = Object.hasOwn(options, 'provider') ? options.provider : DEFAULT_PROVIDER;
+  if (provider !== 'anthropic' && provider !== 'deepseek') {
+    throw new TypeError('provider must be anthropic or deepseek');
+  }
+  const rates = provider === 'deepseek' ? DEEPSEEK_NANO_PER_TOKEN : ANTHROPIC_NANO_PER_TOKEN;
   const {
     questions,
     repetitions = DEFAULT_ESTIMATE.repetitions,
@@ -71,8 +81,8 @@ export function estimate(options) {
   const totalInput = calls * BigInt(input);
   const totalOutput = calls * BigInt(output);
   const nanoUsd =
-    agentCalls * (BigInt(input) * NANO_PER_TOKEN.agent.input + BigInt(output) * NANO_PER_TOKEN.agent.output) +
-    judgeCalls * (BigInt(input) * NANO_PER_TOKEN.judge.input + BigInt(output) * NANO_PER_TOKEN.judge.output);
+    agentCalls * (BigInt(input) * rates.agent.input + BigInt(output) * rates.agent.output) +
+    judgeCalls * (BigInt(input) * rates.judge.input + BigInt(output) * rates.judge.output);
   return {
     usd: toSafeNumber(nanoUsd, 'cost') / 1e9,
     inputTokens: toSafeNumber(totalInput, 'inputTokens'),

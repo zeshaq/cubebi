@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { agents } from '../../evals/lib/agents.mjs';
-import { budget, estimate } from '../../evals/lib/cost.mjs';
+import { DEFAULT_PROVIDER, budget, estimate } from '../../evals/lib/cost.mjs';
 import { loadSet } from '../../evals/lib/questions.mjs';
 import { report } from '../../evals/lib/report.mjs';
 import { runEvaluations } from '../../evals/lib/runner.mjs';
@@ -10,6 +10,7 @@ import { runEvaluations } from '../../evals/lib/runner.mjs';
 async function main() {
   const { values } = parseArgs({ options: {
     pay: { type: 'boolean' },
+    provider: { type: 'string', multiple: true, default: [DEFAULT_PROVIDER] },
     'max-usd': { type: 'string' },
     json: { type: 'boolean' },
     repetitions: { type: 'string', default: '3' },
@@ -18,8 +19,10 @@ async function main() {
   const repetitions = Number(values.repetitions);
   const root = new URL('../../../', import.meta.url);
   const { questions } = loadSet(root);
-  const preview = estimate({ questions: questions.length, repetitions });
-  console.error(`Full set estimate with assumed tokens: ${questions.length} questions × ${repetitions} runs, ${preview.calls} calls, ${preview.inputTokens} input and ${preview.outputTokens} output tokens, USD ${preview.usd}. No spend.`);
+  if (values.provider.length !== 1) throw new Error('Specify --provider only once');
+  const [provider] = values.provider;
+  const preview = estimate({ questions: questions.length, repetitions, provider });
+  console.error(`Full set estimate with assumed tokens: ${questions.length} questions × ${repetitions} runs, ${preview.calls} calls, ${preview.inputTokens} input and ${preview.outputTokens} output tokens, USD ${preview.usd}. Provider: ${provider}. Planning estimate only. No spend.`);
   const limit = values['max-usd'];
   if (limit !== undefined && !/^\d{1,8}(?:\.\d{1,9})?$/.test(limit)) throw new Error('Invalid --max-usd');
   if (values.pay) {
@@ -33,7 +36,7 @@ async function main() {
   const truth = q => fixtures.get(q.id) ?? { persona: { rows: [] } };
   const answers = new Map(subset.map(q => [q.id, agents.oracle(q, truth(q))]));
   const cap = budget(limit ?? preview.usd);
-  const unit = estimate({ questions: 1, repetitions: 1 }).usd;
+  const unit = estimate({ questions: 1, repetitions: 1, provider }).usd;
   console.error(`Offline self-test: ${subset.length} fixture questions, simulated USD ${unit} per repetition. No model accuracy measured.`);
   const { runs } = await runEvaluations({
     questions: subset, repetitions, truth,

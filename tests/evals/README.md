@@ -15,6 +15,12 @@ Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The prev
 
 Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 5` to try a simulated budget stop. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
 
+Use `scripts/run-evals.sh --provider deepseek` to price the same scenario for DeepSeek Flash. The default remains `anthropic`. The preflight accepts the same provider selection after `--preflight`. Duplicate and unknown providers stop the check. The DeepSeek estimate uses the [peak cache-miss rates](https://api-docs.deepseek.com/quick_start/pricing/) for both answers and grading. The default workload of 2,028 assumed calls gives USD 21.9024 at the rates recorded in the repository. Neither command contacts the provider. Check current prices and enforce the approved cumulative budget separately before a real evaluation.
+
+For an isolated integration, pass the selected provider explicitly to `createAsk`. It sends the same provider header as Chat on each run. A provider mismatch ends that attempt. Keep truth data, prompts, credentials and per-user logs out of public reports.
+
+For each complete DeepSeek trial, use `reconcileDeepSeek` in `tests/operations/evals/deepseek-usage.mjs` on the corresponding `model_calls` rows. Select only the call ID, status, model, token counts, decimal cost as text and decoded attempts. Reconcile the expected call IDs separately. The helper checks each supplied row against its single attempt and independently calculates peak cost including cache reads. Duplicate, pending, failed or inconsistent rows prevent a successful reconciliation. Compare the totals to provider usage, accounting for any off-peak discounts. Keep unresolved reservations charged against the budget.
+
 The separate integration check exercises all 52 questions through ten temporary identities on the seeded sample copy. It verifies the reference queries, country filters and masking. A model quality score requires separate evidence. From the matching checkout with a seeded slot 0 rehearsal running, use
 
 ```sh

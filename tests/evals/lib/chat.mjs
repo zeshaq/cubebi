@@ -95,16 +95,19 @@ function shownIn(history) {
   return results.length ? { rows: results.flatMap((card) => card.rows) } : null;
 }
 
-export function createAsk({ request } = {}) {
+export function createAsk({ request, provider } = {}) {
   if (typeof request !== 'function') throw new TypeError('createAsk needs a request function');
+  if (provider !== undefined && provider !== 'deepseek' && provider !== 'anthropic')
+    throw new TypeError('createAsk provider must be deepseek or anthropic');
+  const runHeaders = provider === undefined ? {} : { 'X-CubeBI-AI-Provider': provider };
 
   return async function ask(question) {
     if (!isRecord(question) || typeof question.question !== 'string' || !question.question || typeof question.persona !== 'string' || !question.persona)
       throw new TypeError('ask needs a question with question and persona');
     const { persona } = question;
     const text = question.question;
-    const post = (path, body) =>
-      request(persona, path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const post = (path, body, headers) =>
+      request(persona, path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
     let created;
     try {
@@ -124,7 +127,7 @@ export function createAsk({ request } = {}) {
 
     let run;
     try {
-      run = await post(`/api/threads/${encodeURIComponent(threadId)}/run`, { text });
+      run = await post(`/api/threads/${encodeURIComponent(threadId)}/run`, { text }, runHeaders);
     } catch (error) {
       return { shown: null, text: '', error: `chat run failed: ${messageOf(error)}` };
     }
