@@ -31,6 +31,28 @@ function pause(ms, signal) {
   });
 }
 
+// Space successive list and detail navigations in this tab only when the
+// last authorized response reported pressure. Measure from the request start
+// so time spent loading or reading a page already counts toward the interval.
+// Each navigation still performs a fresh read with the normal retry limits.
+export function dashboardNavigation(wait = pause) {
+  let next = 0;
+  let latest = 0;
+  return async (read, signal, current) => {
+    const id = ++latest;
+    const delay = next - performance.now();
+    if (delay > 0) await wait(delay, signal);
+    signal?.throwIfAborted();
+    if (!current() || id !== latest) throw new DOMException('Dashboard navigation changed', 'AbortError');
+    const started = performance.now();
+    const response = await read();
+    if (current() && !signal?.aborted && id === latest) {
+      next = response.ok && response.headers.get('X-CubeBI-Read-Pressure') === 'busy' ? started + 3500 : 0;
+    }
+    return response;
+  };
+}
+
 const startupDelays = [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000];
 // Spread retries from clients sharing the same proxy over its refill period.
 const retrySpreads = [5000, 3000];

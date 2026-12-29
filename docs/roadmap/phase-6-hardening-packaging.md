@@ -73,6 +73,7 @@ Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
 As of 2026-12-29, a traffic limit during Cube startup no longer ends recovery early. The client keeps a separate count for each kind of retry.
 The initial model field request now also recovers from traffic limits and temporary gateway errors before tiles load.
 The report picker loads only in edit mode. After two seconds without a new traffic limit, one read per page can retry with a shorter random delay if no other traffic retry is waiting. Concurrent reads retain the wider delay. Server budgets are unchanged. See the [measured workload](/runbooks/standalone-v1-assessment#workload) before changing the eight-user planning assumption.
+When the HTTPS server reports pressure, the standalone client spaces successive dashboard navigations. Rapid moves between dashboards also share an Inbox count refresh within five seconds. Reads still check current permissions and data.
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
 Development regression tests cover all eight tasks. The [standalone acceptance](/runbooks/standalone-v1-assessment) record distinguishes the four blocker checks on the isolated copy from deployment acceptance.

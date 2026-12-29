@@ -12,8 +12,9 @@ It does not say who shared it.
 Opening an item marks it as read and takes you to the report, dashboard or folder. **Mark all as read** marks as read
 every item up to and including the newest one shown, even on older pages.
 
-The list is newest first. The unread count is asked again when you move to another page and when this tab gets the
-focus, not on a timer.
+The list is newest first. The unread count refreshes when you change pages or return to this tab. In standalone
+CubeBI, quick moves between dashboards share a count refresh within five seconds. Opening the Inbox, marking items
+as read or returning to the tab still requests a count immediately.
 
 ## Job failures
 

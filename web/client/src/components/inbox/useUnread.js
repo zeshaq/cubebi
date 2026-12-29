@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../../api.js';
+import { api, currentMe } from '../../api.js';
+import { unreadRefresh } from './unreadRefresh.js';
 
 // The unread count of the signed-in person's inbox (GET /api/inbox/unread; plan 4.4 package 4a, D-4.6-b). Asked when the
 // address changes and when the window gets focus, and again when the inbox itself says its items changed (the window
@@ -36,16 +37,19 @@ export function useUnread() {
   }, []);
 
   useEffect(() => {
-    refresh();
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    window.addEventListener('hashchange', refresh);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('cubebi-inbox', refresh);
+    const counts = unreadRefresh(refresh);
+    counts.now();
+    const onVisible = () => { if (document.visibilityState === 'visible') counts.now(); };
+    const onNavigate = () => currentMe()?.governed ? counts.now() : counts.navigate(window.location.hash);
+    window.addEventListener('hashchange', onNavigate);
+    window.addEventListener('focus', counts.now);
+    window.addEventListener('cubebi-inbox', counts.now);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('hashchange', refresh);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('cubebi-inbox', refresh);
+      counts.cancel();
+      window.removeEventListener('hashchange', onNavigate);
+      window.removeEventListener('focus', counts.now);
+      window.removeEventListener('cubebi-inbox', counts.now);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh]);

@@ -496,6 +496,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   const readAgain = async (options) => {
     try {
       const next = await api.get(editing ? path + '/draft' : path, options || { signal: access.signal });
+      options?.signal?.throwIfAborted();
       show(next);
       updateErrors(clearReloads);
       return next;
@@ -504,14 +505,17 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
       throw e;
     }
   };
-  const load = () => readAgain().catch((e) => setLoadError(e.message));
+  const load = (signal = access.signal) => readAgain({ signal, dashboardNavigation: !editing })
+    .catch(e => { if (!signal.aborted) setLoadError(e.message); });
   useEffect(() => {
     alive.current = true;
-    load();
+    const controller = new AbortController();
+    load(AbortSignal.any([controller.signal, access.signal]));
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
       alive.current = false;
+      controller.abort();
       delAbort.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

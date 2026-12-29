@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { notice } from '../../web/client/src/components/inbox/notices.js';
+import { unreadRefresh } from '../../web/client/src/components/inbox/unreadRefresh.js';
 
 const failed = (detail, extra = {}) => ({
   id: 9, count: 1, kind: 'job_failed', updatedAt: '2026-12-24T00:00:00Z', readAt: null,
@@ -46,4 +47,46 @@ test('direct shares keep their link semantics', () => {
   assert.equal(shared.href, '#/reports/7');
   assert.match(shared.caption, /2 times/);
   assert.equal(notice({ kind: 'shared', count: 1, object: null }).href, undefined);
+});
+
+
+function refreshes(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  t.mock.getter(globalThis, 'performance', () => ({ now: Date.now }));
+  const calls = [];
+  return { ...unreadRefresh(() => calls.push(Date.now())), calls, tick: ms => t.mock.timers.tick(ms) };
+}
+
+test('quick dashboard visits share the next count, with no polling or moving deadline', t => {
+  const { navigate, calls, tick } = refreshes(t);
+  navigate('#/dashboards');
+  tick(30);
+  navigate('#/dashboards/7?view=one');
+  tick(4969);
+  navigate('#/dashboards');
+  assert.deepEqual(calls, [0]);
+  tick(1);
+  assert.deepEqual(calls, [0, 5000]);
+  tick(6000);
+  assert.deepEqual(calls, [0, 5000]);
+  navigate('#/dashboards/8');
+  assert.deepEqual(calls, [0, 5000, 11000]);
+});
+
+test('inbox navigation, tab focus or an inbox change refresh immediately and cancel the pending count', t => {
+  const { now, navigate, cancel, calls, tick } = refreshes(t);
+  now();
+  navigate('#/dashboards');
+  tick(10);
+  navigate('#/inbox');
+  navigate('#/dashboards/1');
+  tick(20);
+  now();
+  tick(6000);
+  assert.deepEqual(calls, [0, 10, 30]);
+  now();
+  navigate('#/dashboards');
+  cancel();
+  tick(6000);
+  assert.deepEqual(calls, [0, 10, 30, 6030]);
 });

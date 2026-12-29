@@ -9,7 +9,7 @@
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
 // (an update or delete of something that does not exist) writes no record. A tile's records carry its dashboard's id.
-import type { Express } from 'express';
+import type { Express, Response } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
 import {
@@ -56,6 +56,13 @@ import {
 import { FOLDER_SQL } from './folders.js';
 import { REPORT_SQL } from './reports.js';
 import { draftDetail, registerVersions, revisionFields, type LayoutCheck } from './dashboardVersions.js';
+
+// Advertise only a coarse hint on a successful, authorized dashboard read.
+// The server checks each subsequent request and charges its usual budget.
+function sendDashboard(res: Response, value: unknown) {
+  if (res.locals.dashboardPressure === true) res.set('X-CubeBI-Read-Pressure', 'busy');
+  res.json(value);
+}
 
 /** At most this many ids in one reorder. */
 export const MAX_ORDER_IDS = 1000;
@@ -165,7 +172,7 @@ export function registerDashboards(
             };
           });
       });
-      res.json(dashboards);
+      sendDashboard(res, dashboards);
     }),
   );
 
@@ -195,7 +202,7 @@ export function registerDashboards(
           items: shown,
         };
       });
-      if (dashboard) res.json(dashboard);
+      if (dashboard) sendDashboard(res, dashboard);
       else res.status(404).json({ error: 'Not found' });
     }),
   );

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readWithBackoff } from '../../web/client/src/readBackoff.js';
+import { dashboardNavigation, readWithBackoff } from '../../web/client/src/readBackoff.js';
 
 const limit = (after = '1') => new Response(null, { status: 429, headers: { 'Retry-After': after } });
 const url = '/cubejs-api/v1/load?query=example';
@@ -225,4 +225,55 @@ test('an unpublished rollup can follow a gateway restart, other query errors are
   const refused = await readWithBackoff(url, get, undefined, current, cold, () => {});
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).error, /No pre-aggregation partitions/);
+});
+
+test('dashboard navigation spaces fresh reads only for the remainder of a busy interval', async t => {
+  let now = 100;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  const waits = [], calls = [];
+  const navigate = dashboardNavigation(ms => { waits.push(ms); now += ms; });
+  const read = async (hint, status = 200) => {
+    calls.push(now);
+    now += 300;
+    return new Response(null, { status, headers: { 'X-CubeBI-Read-Pressure': hint } });
+  };
+  for (const hint of ['no', 'busy', 'unexpected', 'busy']) await navigate(() => read(hint), undefined, current);
+  assert.deepEqual(calls, [100, 400, 3900, 4200]);
+  assert.deepEqual(waits, [3200]);
+  now += 5000;
+  assert.equal((await navigate(() => read('busy', 403), undefined, current)).status, 403);
+  await navigate(() => read('busy'), undefined, current);
+  await dashboardNavigation(ms => waits.push(ms))(() => read('busy'), undefined, current);
+  assert.deepEqual(waits, [3200]);
+});
+
+test('a cancelled, superseded or changed session sends no delayed navigation read', async () => {
+  const busy = () => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } });
+  for (const reason of ['cancel', 'session', 'supersede']) {
+    const controller = new AbortController();
+    const pending = [];
+    const navigate = dashboardNavigation(() => new Promise(done => pending.push(done)));
+    let same = true;
+    await navigate(busy, undefined, current);
+    const first = navigate(() => assert.fail('stale request'), controller.signal, () => same);
+    let second;
+    if (reason === 'cancel') controller.abort();
+    if (reason === 'session') same = false;
+    if (reason === 'supersede') second = navigate(busy, undefined, current);
+    for (const done of pending) done();
+    await assert.rejects(first, { name: 'AbortError' });
+    if (second) assert.ok((await second).ok);
+  }
+});
+
+test('an older dashboard response cannot overwrite a newer pacing decision', async () => {
+  const waits = [];
+  const navigate = dashboardNavigation(ms => waits.push(ms));
+  let finish;
+  const stale = navigate(() => new Promise(done => { finish = done; }), undefined, current);
+  await navigate(() => new Response(), undefined, current);
+  finish(new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }));
+  await stale;
+  await navigate(() => new Response(), undefined, current);
+  assert.deepEqual(waits, []);
 });

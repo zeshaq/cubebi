@@ -41,8 +41,12 @@ viewer while keeping the draft. The draft bar shows the state — for example
   **Off** to disable it. The first automatic read and a catch-up after
   a hidden tab returns can start up to five seconds later to spread the
   load. An in-progress refresh must finish before the next interval starts.
-  When many people share a connection, a traffic
-  limit can delay loading. The standalone browser client retries dashboard
+  When many people share a connection, a traffic limit can delay loading.
+  On a busy standalone HTTPS server, the browser spaces consecutive visits
+  to the dashboard list or a dashboard at least 3.5 seconds apart. Loading
+  and reading the previous page count toward the wait. Each visit still
+  checks access and requests current data.
+  The standalone browser client retries dashboard
   reads, model field requests and tile queries up to twice when the server
   asks it to wait 1–3 seconds. After two seconds without a new limit,
   the first affected read can use a shorter delay if no other read on the page
