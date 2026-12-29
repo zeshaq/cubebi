@@ -37,7 +37,7 @@ const refused = (status) => ({ ok: false, status });
 const runResponse = (body) => ({ ok: true, status: 200, body });
 
 /** A request mock: `threads` are handed out in order, `run` decides each run response. */
-function harness({ runs } = {}) {
+function harness({ runs, ...options } = {}) {
   const calls = [];
   let next = 0;
   const request = async (persona, path, init) => {
@@ -50,7 +50,7 @@ function harness({ runs } = {}) {
     loadCalls.push({ persona, query });
     return { rows: TRUTH_ROWS };
   };
-  return { ask: createAsk({ request, load }), calls, loadCalls };
+  return { ask: createAsk({ ...options, request, load }), calls, loadCalls };
 }
 
 const done = { t: 'end', outcome: 'done' };
@@ -89,6 +89,44 @@ test('a chart answer grades the streamed rows and uses the persona for both rout
     ],
   );
   assert.equal(grade(QUESTION, truth, answer).verdict, 'pass');
+});
+
+const jsonHeaders = { 'Content-Type': 'application/json' };
+
+test('legacy calls omit the provider header on both routes', async () => {
+  const { ask, calls } = harness({ runs: () => runResponse(ndjson(done)) });
+  assert.deepEqual(await ask(QUESTION), { shown: null, text: '' });
+  assert.deepEqual(calls.map(({ init }) => init.headers), [jsonHeaders, jsonHeaders]);
+});
+
+for (const provider of ['deepseek', 'anthropic']) {
+  test(`only the run POST confirms ${provider} and preserves masked rows`, async () => {
+    const rows = [{ 'sales.cost': null }];
+    const { ask, calls, loadCalls } = harness({ provider, runs: () => runResponse(ndjson(query(rows), done)) });
+    assert.deepEqual(await ask(QUESTION), { shown: { rows }, text: '' });
+    assert.deepEqual(calls.map(({ path, init }) => [path, init.method, init.headers]), [
+      ['/api/threads', 'POST', jsonHeaders],
+      [`/api/threads/0-${THREAD}/run`, 'POST', { ...jsonHeaders, 'X-CubeBI-AI-Provider': provider }],
+    ]);
+    assert.deepEqual(loadCalls, []);
+  });
+}
+
+test('createAsk rejects invalid providers synchronously before any request', () => {
+  let requests = 0;
+  const request = async () => { requests++; return refused(409); };
+  for (const provider of ['', 'other', 'DeepSeek', 'anthropic ', null, false, 0, {}, ['deepseek']]) {
+    assert.throws(() => createAsk({ request, provider }), { name: 'TypeError', message: /provider/ });
+  }
+  assert.equal(requests, 0);
+});
+
+test('a provider mismatch ends the run without retry or fallback', async () => {
+  const { ask, calls, loadCalls } = harness({ provider: 'deepseek', runs: () => refused(409) });
+  assert.deepEqual(await ask(QUESTION), { shown: null, text: '', error: 'chat run failed: 409' });
+  assert.deepEqual(calls.map(({ path }) => path), ['/api/threads', `/api/threads/0-${THREAD}/run`]);
+  assert.equal(calls[1].init.headers['X-CubeBI-AI-Provider'], 'deepseek');
+  assert.deepEqual(loadCalls, []);
 });
 
 for (const mode of ['table', 'chart']) {

@@ -19,6 +19,25 @@ test('with defaults, one question is 12 agent calls and one judge call per repet
   assert.deepEqual(estimate({ questions: 40 }), { usd: 240, inputTokens: 1560 * 20000, outputTokens: 1560 * 4000, calls: 1560 });
 });
 
+test('DeepSeek prices the same 52 × 3 scenario at peak cache-miss rates for both roles', () => {
+  const scenario = { questions: 52, repetitions: 3 };
+  const defaults = estimate(scenario);
+  assert.equal(defaults.usd, 312);
+  assert.deepEqual(estimate({ ...scenario, provider: 'anthropic' }), defaults);
+  assert.deepEqual(estimate({ ...scenario, provider: 'deepseek' }), {
+    usd: 21.9024, calls: 2028, inputTokens: 40560000, outputTokens: 8112000,
+  });
+  const single = { questions: 1, repetitions: 1, provider: 'deepseek' };
+  assert.equal(estimate({ ...single, inputTokens: 1, outputTokens: 0 }).usd, 3900 / 1e9);
+  assert.equal(estimate({ ...single, inputTokens: 0, outputTokens: 1 }).usd, 15600 / 1e9);
+});
+
+test('estimate rejects invalid and unknown providers', () => {
+  for (const provider of [undefined, null, false, 1, {}, ['deepseek'], '', 'DeepSeek', 'anthropic ', 'other', '__proto__']) {
+    assert.throws(() => estimate({ questions: 1, provider }), /provider/);
+  }
+});
+
 test('tokens given are per call, and the agent and judge are priced apart', () => {
   // 2 questions x 1 repetition: 24 agent calls + 2 judge calls.
   assert.deepEqual(estimate({ questions: 2, repetitions: 1, inputTokens: 1000, outputTokens: 100 }), {
