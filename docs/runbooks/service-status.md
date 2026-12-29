@@ -26,4 +26,13 @@ the command exits with a diagnostic. Discard any empty output file and restore c
 - **Off** applies to optional services such as documentation, rendering and the worker with no container and no enabled overlay requiring them.
 - **Queue depth** counts queued CubeBI job runs. Unknown means the query or the table was unavailable. It excludes active runs and Cube's analytical queries.
 
+## Stale or missing results and elevated latency
+
+For standalone PostgreSQL installations, follow these checks in order.
+
+1. Regenerate the status report. Investigate failed readiness checks first and treat unknown health as inconclusive. Healthy services can still have unavailable data while a summary table is rebuilding.
+2. For missing or stale results after a rebuild, compare totals against the source for each affected role and time zone. Keep an unavailable result separate from a measured zero. See [Empty stores and interrupted refresh](standalone-acceptance#empty-stores-and-interrupted-refresh).
+3. For elevated latency, open **Monitor → Performance** as a Developer or Admin. Compare query volume, errors, median, p95 and pre-aggregation rate. Check the [retained period](../guide/query-performance) before interpreting gaps or zeros. Open slow requests in [Query history](../guide/query-history) to inspect recorded details. Missing records or measurements leave the activity or duration uncertain.
+4. If symptoms followed an upgrade or model change, review the [upgrade runbook](version-upgrade) and [semantic model guide](../guide/semantic-model#changing-the-model) for the relevant checks.
+
 After fixing a fault, rerun the report and use `./scripts/verify.sh` with the correct slot and environment for a deeper check.

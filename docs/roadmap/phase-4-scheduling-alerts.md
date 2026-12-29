@@ -85,7 +85,7 @@ trusted or ignored.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update | M | all | ☐ |
+| 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update. [Standalone delivery and worker](/guide/jobs), [alert checks](/guide/report-alerts), [SMTP setup](/runbooks/standalone#test-scheduled-mail-locally) and [architecture](/design/platform#standalone-scheduling) for the supported profile. | M | all | ✅ |
 | 4.8.2 | `scripts/verify.sh`: a delivery to the mail catcher arrives with a PDF; a synthetic alert fires exactly once | S | all | ☐ |
 | 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 

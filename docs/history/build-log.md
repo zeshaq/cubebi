@@ -11433,3 +11433,12 @@ The browser now retries the initial model read within the same limits as tile qu
 A delayed failure can no longer clear a newer model from the browser cache.
 Simulated responses covered recovery, permission refusals and session changes.
 The [production assessment](/runbooks/standalone-acceptance) still applies to the earlier candidate.
+
+## 2026-12-29 · Standalone operating guides
+
+The architecture still described planned services as active. The [worker guide](/guide/jobs) and
+[queue decision](/decisions/0072-worker-queue) now distinguish verified-address links, private schedule answers,
+failure notices and manual alerts. The [AI design](/design/platform#ai-design) describes data sent to a provider
+and the limits of offline evaluation. The [status guide](/runbooks/service-status) links readiness to data checks
+and query history. These guides cover the standalone profile at [the previous merge](https://github.com/zeshaq/cubebi/pull/164).
+Shared integration guides and live model evaluation remain open.
