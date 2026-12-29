@@ -11460,3 +11460,12 @@ must save again after access returns. A temporary directory failure follows the 
 The worker exercise covers both account checks and confirms a single firing when two alert checks see
 the same threshold crossing. The isolated mail catcher received no link before a new save and one after it.
 This extends the [offline checks](https://github.com/zeshaq/cubebi/pull/166) for standalone operation.
+
+## 2026-12-29 · Recover an isolated dashboard read sooner
+
+One [limited read](/guide/dashboards) could add up to five seconds of random waiting to the server delay.
+After an eight-second quiet period, the first retry on the page now adds at most 1.5 seconds.
+Simultaneous reads and second retries retain their wider windows. Tests cover the time boundary,
+the retry limits and the desktop and narrow dashboard views. Browser tests now mix temporary startup
+failures with rate limits in both orders and verify that a subsequent refusal stops retries on that tile.
+The full browser workload remains the basis for sizing.

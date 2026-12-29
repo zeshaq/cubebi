@@ -8,6 +8,48 @@ const get = { method: 'GET' };
 const current = () => true;
 const cold = () => Response.json({ error: 'Error: No pre-aggregation partitions were built yet for the pre-aggregation serving this query' }, { status: 400 });
 
+test('simultaneous reads share one short retry window until eight quiet seconds pass', async t => {
+  const { readWithBackoff: read } = await import('../../web/client/src/readBackoff.js?burst');
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  t.mock.method(Math, 'random', () => 0.5);
+
+  async function firstRetry(path) {
+    const replies = [limit('2'), new Response()];
+    const waits = [];
+    await read(path, get, undefined, current, () => replies.shift(), ms => waits.push(ms));
+    return waits;
+  }
+
+  assert.deepEqual(await Promise.all([firstRetry(url), firstRetry('/api/dashboards')]), [[2750], [4500]]);
+  for (let i = 0; i < 3; i++) {
+    now += 7999;
+    assert.deepEqual(await firstRetry(url), [4500]);
+  }
+  now += 8000;
+  assert.deepEqual(await firstRetry(url), [2750]);
+});
+
+test('a second retry keeps its three-second spread and restarts the quiet period', async t => {
+  const { readWithBackoff: read } = await import('../../web/client/src/readBackoff.js?second');
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  t.mock.method(Math, 'random', () => 0.5);
+  const waits = [];
+  const wait = ms => waits.push(ms);
+  const replies = [limit(), limit('3'), new Response(), limit(), new Response()];
+  const send = () => {
+    // A slow response can put the second limit beyond the quiet threshold.
+    if (replies.length === 4) now = 8000;
+    return replies.shift();
+  };
+  await read(url, get, undefined, current, send, wait);
+  assert.deepEqual(waits, [1750, 4500]);
+  now = 15999;
+  await read(url, get, undefined, current, send, wait);
+  assert.deepEqual(waits, [1750, 4500, 3500]);
+});
+
 test('only known read routes resume after the server delay, with bounded jitter', async () => {
   for (const [path, method] of [[url, 'GET'], ['/cubejs-api/v1/load', 'POST'], ['/cubejs-api/v1/cubesql', 'POST'],
     ['/api/dashboards', 'GET'], ['/api/dashboards/a-b', 'GET']]) {

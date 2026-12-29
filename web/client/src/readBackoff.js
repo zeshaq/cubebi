@@ -34,6 +34,8 @@ function pause(ms, signal) {
 const startupDelays = [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000];
 // Spread retries from clients sharing the same proxy over its refill period.
 const retrySpreads = [5000, 3000];
+// Every eligible retry restarts the page's quiet period, including second retries.
+let lastLimitAt = -Infinity;
 
 export async function readWithBackoff(url, init, signal, stillCurrent, send, wait = pause) {
   let response = await send();
@@ -48,7 +50,11 @@ export async function readWithBackoff(url, init, signal, stillCurrent, send, wai
     if (response.status === 429) {
       const seconds = response.headers.get('Retry-After');
       if (limited >= retrySpreads.length || !/^[1-3]$/.test(seconds)) break;
-      delay = Number(seconds) * 1000 + Math.floor(Math.random() * retrySpreads[limited++]);
+      const now = performance.now();
+      const spread = limited === 0 && now - lastLimitAt >= 8000 ? 1500 : retrySpreads[limited];
+      lastLimitAt = now;
+      limited++;
+      delay = Number(seconds) * 1000 + Math.floor(Math.random() * spread);
     } else {
       if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(url, response))) break;
       delay = startupDelays[startup++];

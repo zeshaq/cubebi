@@ -72,7 +72,7 @@ Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
 [bounded retries](/guide/dashboards) after short traffic-limit refusals.
 As of 2026-12-29, a traffic limit during Cube startup no longer ends recovery early. The client keeps a separate count for each kind of retry.
 The initial model field request now also recovers from traffic limits and temporary gateway errors before tiles load.
-Server budgets are unchanged. See the [measured workload](/runbooks/standalone-acceptance#workload) before changing the eight-user planning assumption.
+After eight quiet seconds, one read per page can retry with a shorter random delay. Concurrent reads retain the wider delay. Server budgets are unchanged. See the [measured workload](/runbooks/standalone-acceptance#workload) before changing the eight-user planning assumption.
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
 Development regression tests cover all eight tasks. The [standalone acceptance](/runbooks/standalone-acceptance) record distinguishes the four blocker checks on the isolated copy from deployment acceptance.
