@@ -9,7 +9,7 @@ eight hours at sixteen sessions before considering a larger target. Include rapi
 synchronised opens as a separate stress case. Report browser p95 alongside
 queue, database and rendering observations. Do not count an absent timing as zero.
 
-See the [single-host workload measurements](standalone-acceptance#workload) for the isolated candidate. Repeat them on the intended host before changing the planning assumption.
+See the [single-host workload measurements](standalone-v1-assessment#workload) for the isolated candidate. Repeat them on the intended host before changing the planning assumption.
 
 ## Provisional starting hosts
 
