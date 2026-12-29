@@ -52,6 +52,12 @@ function pause(ms, signal) {
   });
 }
 
+// A token refresh can leave the page mounted. Its query hook silently ignores
+// AbortError, so let a live caller show a retry instead of waiting forever.
+function requireCurrent(current) {
+  if (!current()) throw new Error('Your session changed. Try again.');
+}
+
 // As with the existing retry window, keep only timing information in this tab.
 let pacedUntil = -Infinity;
 
@@ -71,9 +77,11 @@ export function dashboardNavigation(wait = pause) {
     const delay = due - performance.now() - (detail ? 1000 : 0);
     if (delay > 0) await wait(delay, signal);
     signal?.throwIfAborted();
-    if (!current() || id !== latest) throw new DOMException('Dashboard navigation changed', 'AbortError');
+    if (id !== latest) throw new DOMException('Dashboard navigation changed', 'AbortError');
+    requireCurrent(current);
     const started = performance.now();
-    if (delay >= 1500) pacedUntil = started + 1000;
+    // Include the initial response of the final tile staged at the deadline.
+    if (delay >= 1500) pacedUntil = Math.max(started, due) + 1000;
     const response = await read();
     if (current() && !signal?.aborted && id === latest) {
       // Don't restart a burst just because one spaced read found more room.
@@ -95,7 +103,8 @@ export function dashboardNavigation(wait = pause) {
     if (at > now) await wait(at - now, signal);
     signal?.throwIfAborted();
     group.signal?.throwIfAborted();
-    if (!current() || tiles !== group) throw new DOMException('Dashboard tile changed', 'AbortError');
+    if (tiles !== group) throw new DOMException('Dashboard tile changed', 'AbortError');
+    requireCurrent(current);
     return read();
   }
   return { navigate, tile };

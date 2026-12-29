@@ -261,7 +261,9 @@ test('a cancelled, superseded or changed session sends no delayed navigation rea
     if (reason === 'session') same = false;
     if (reason === 'supersede') second = navigate(busy, undefined, current);
     for (const done of pending) done();
-    await assert.rejects(first, { name: 'AbortError' });
+    await assert.rejects(first, reason === 'session'
+      ? { name: 'Error', message: 'Your session changed. Try again.' }
+      : { name: 'AbortError' });
     if (second) assert.ok((await second).ok);
   }
 });
@@ -278,25 +280,32 @@ test('an older dashboard response cannot overwrite a newer pacing decision', asy
   assert.deepEqual(waits, []);
 });
 
-test('a busy navigation followed by one limited tile honors Retry-After and bounds only extra jitter', async t => {
-  const isolated = await import('../../web/client/src/readBackoff.js?combined');
-  let now = 0;
+test('a first or last tile limited after pacing honors Retry-After with bounded extra jitter', async t => {
+  let now;
   t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
   t.mock.method(Math, 'random', () => 0.999);
-  const waits = [];
-  const wait = ms => { waits.push(ms); now += ms; };
-  const { navigate } = isolated.dashboardNavigation(wait);
-  await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
-  now += 100;
-  await navigate(() => new Response(), undefined, current, true);
-  const replies = [limit(), new Response()];
-  await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
-  assert.deepEqual(waits, [2300, 1249]);
-  assert.equal(now, 3649);
-  now += 2000;
-  replies.push(limit('3'), new Response());
-  await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
-  assert.equal(waits.at(-1), 4498);
+  for (const index of [0, 6]) {
+    const isolated = await import(`../../web/client/src/readBackoff.js?combined=${index}`);
+    now = 0;
+    const waits = [];
+    const wait = ms => { waits.push(ms); now += ms; };
+    const { navigate, tile } = isolated.dashboardNavigation(wait);
+    await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
+    now += 100;
+    await navigate(() => new Response(), undefined, current, true);
+    assert.deepEqual(waits, [2300]);
+    now += 200; // descriptor response and tile setup
+    for (let i = 0; i < index; i++) await tile(() => new Response(), undefined, current);
+    const replies = [limit(), new Response()];
+    const send = () => { now += 100; return replies.shift(); };
+    await tile(() => isolated.readWithBackoff(url, get, undefined, current, send, wait), undefined, current);
+    assert.equal(waits.at(-1), 1249);
+    assert.equal(now, index === 0 ? 4049 : 4849);
+    now += 2000;
+    replies.push(limit('3'), new Response());
+    await isolated.readWithBackoff(url, get, undefined, current, send, wait);
+    assert.equal(waits.at(-1), 4498);
+  }
 });
 
 test('finish abandoned response streams but preserve the terminal error and the last reply of an old session', async () => {
@@ -385,6 +394,8 @@ test('a waiting tile checks the page, the request and the session again before s
       await navigate(() => new Response(), undefined, current);
     }
     finish();
-    await assert.rejects(pending, { name: 'AbortError' });
+    await assert.rejects(pending, reason === 'session'
+      ? { name: 'Error', message: 'Your session changed. Try again.' }
+      : { name: 'AbortError' });
   }
 });
