@@ -8,7 +8,7 @@ const get = { method: 'GET' };
 const current = () => true;
 const cold = () => Response.json({ error: 'Error: No pre-aggregation partitions were built yet for the pre-aggregation serving this query' }, { status: 400 });
 
-test('simultaneous reads share one short retry window until eight quiet seconds pass', async t => {
+test('simultaneous reads share one short retry and sustained limits postpone it until two quiet seconds', async t => {
   const { readWithBackoff: read } = await import('../../web/client/src/readBackoff.js?burst');
   let now = 0;
   t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
@@ -23,11 +23,44 @@ test('simultaneous reads share one short retry window until eight quiet seconds 
 
   assert.deepEqual(await Promise.all([firstRetry(url), firstRetry('/api/dashboards')]), [[2750], [4500]]);
   for (let i = 0; i < 3; i++) {
-    now += 7999;
+    now += 1999;
     assert.deepEqual(await firstRetry(url), [4500]);
   }
-  now += 8000;
-  assert.deepEqual(await firstRetry(url), [2750]);
+  now += 2000;
+  assert.deepEqual(await Promise.all([firstRetry(url), firstRetry('/api/dashboards')]), [[2750], [4500]]);
+});
+
+test('cancelling an overlapping wait leaves a long traffic wait counted until it settles', async t => {
+  const { readWithBackoff: read } = await import('../../web/client/src/readBackoff.js?overlap');
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  t.mock.method(Math, 'random', () => 0.5);
+
+  function retry(wait, signal, after = '1') {
+    const replies = [limit(after), new Response()];
+    return read(url, get, signal, current, () => replies.shift(), wait);
+  }
+
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const waits = [];
+  const long = retry(ms => { waits.push(ms); return held; }, undefined, '3');
+  const controller = new AbortController();
+  const cancelled = retry(undefined, controller.signal);
+  await Promise.resolve();
+  assert.deepEqual(waits, [3750]);
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+
+  now = 2500;
+  await retry(ms => waits.push(ms));
+  assert.deepEqual(waits, [3750, 3500]);
+  now = 3750;
+  release();
+  await long;
+  now = 4500;
+  await retry(ms => waits.push(ms));
+  assert.deepEqual(waits, [3750, 3500, 1750]);
 });
 
 test('a second retry keeps its three-second spread and restarts the quiet period', async t => {
@@ -40,12 +73,12 @@ test('a second retry keeps its three-second spread and restarts the quiet period
   const replies = [limit(), limit('3'), new Response(), limit(), new Response()];
   const send = () => {
     // A slow response can put the second limit beyond the quiet threshold.
-    if (replies.length === 4) now = 8000;
+    if (replies.length === 4) now = 2500;
     return replies.shift();
   };
   await read(url, get, undefined, current, send, wait);
   assert.deepEqual(waits, [1750, 4500]);
-  now = 15999;
+  now = 4499;
   await read(url, get, undefined, current, send, wait);
   assert.deepEqual(waits, [1750, 4500, 3500]);
 });

@@ -44,8 +44,9 @@ viewer while keeping the draft. The draft bar shows the state — for example
   When many people share a connection, a traffic
   limit can delay loading. The standalone browser client retries dashboard
   reads, model field requests and tile queries up to twice when the server
-  asks it to wait 1–3 seconds. After eight seconds without a traffic retry,
-  the first affected read on the page adds up to 1.5 seconds of random delay.
+  asks it to wait 1–3 seconds. After two seconds without a new limit,
+  the first affected read can use a shorter delay if no other read on the page
+  is waiting for a traffic retry. It adds up to 1.5 seconds of random delay.
   Other reads in the burst can add up to five seconds on their first retry.
   Second retries add up to three seconds. If Cube is restarting,
   the browser can spend up to 90 seconds waiting to retry the model

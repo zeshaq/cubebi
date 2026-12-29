@@ -508,7 +508,6 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   useEffect(() => {
     alive.current = true;
     load();
-    if (!paper && roleWrites) api.get('/api/reports').then(setReports).catch(() => {});
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
@@ -517,6 +516,17 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    selectReport('');
+    setReports([]);
+    if (!isEditing) return;
+    const controller = new AbortController();
+    api.get('/api/reports', { signal: controller.signal }).then(list => {
+      if (!controller.signal.aborted) setReports(list);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [id, isEditing]);
 
   // For the app around the page: a change in the queue, or one that failed and was not settled, is not loaded away (a change
   // that was saved and only not read again is). Left with changes still in the queue, it says so until they have ended.

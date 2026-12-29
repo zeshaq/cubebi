@@ -36,6 +36,7 @@ const startupDelays = [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000
 const retrySpreads = [5000, 3000];
 // Every eligible retry restarts the page's quiet period, including second retries.
 let lastLimitAt = -Infinity;
+let trafficWaits = 0;
 
 export async function readWithBackoff(url, init, signal, stillCurrent, send, wait = pause) {
   let response = await send();
@@ -46,20 +47,25 @@ export async function readWithBackoff(url, init, signal, stillCurrent, send, wai
   let startup = 0;
   let limited = 0;
   while (stillCurrent()) {
-    let delay;
     if (response.status === 429) {
       const seconds = response.headers.get('Retry-After');
       if (limited >= retrySpreads.length || !/^[1-3]$/.test(seconds)) break;
       const now = performance.now();
-      const spread = limited === 0 && now - lastLimitAt >= 8000 ? 1500 : retrySpreads[limited];
+      const quiet = trafficWaits === 0 && now - lastLimitAt >= 2000;
+      const spread = limited === 0 && quiet ? 1500 : retrySpreads[limited];
       lastLimitAt = now;
       limited++;
-      delay = Number(seconds) * 1000 + Math.floor(Math.random() * spread);
+      const delay = Number(seconds) * 1000 + Math.floor(Math.random() * spread);
+      trafficWaits++;
+      try {
+        await wait(delay, signal);
+      } finally {
+        trafficWaits--;
+      }
     } else {
       if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(url, response))) break;
-      delay = startupDelays[startup++];
+      await wait(startupDelays[startup++], signal);
     }
-    await wait(delay, signal);
     signal?.throwIfAborted();
     if (!stillCurrent()) break;
     response = await send();
