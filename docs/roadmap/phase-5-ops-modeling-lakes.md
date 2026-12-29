@@ -60,7 +60,7 @@ The [status collector](/runbooks/service-status) checks the configured TLS origi
 | 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. | L | 5.4.2 | ☐ |
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
-| 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break | M | 5.5.2 | ☐ |
+| 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break. Standalone combines the in-app impact preview with [offline certified example checks](/guide/semantic-model#review-a-downloaded-view). SQL and external consumers still need review. | M | 5.5.2 | ☐ |
 | 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used **Reworked 2026-12-08 (O10):** CubeBI's own layer only (measures, views, where used); tables and lineage link to DataMesh's catalogue. | M | | ✅ |
 
 ## Track 5C: Data-lake integrations (2–3 weeks for the first engine)

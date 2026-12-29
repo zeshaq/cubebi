@@ -31,7 +31,7 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
 # this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
 # (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
-# docs/ and Markdown files, then restore the runbook, agent rules and selected reference pages.
+# docs/ and Markdown files, then restore the runbook, agent rules, certified examples and selected reference pages.
 # docs/guide/security.md is included because the static check verifies every
 # file and line it cites (tests/web/security-refs.test.mjs), so a change to that page alone must run it.
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
@@ -42,6 +42,7 @@ on:
       - '**'
       - '!docs/**'
       - '!**.md'
+      - 'agents/certified_queries/**'
       - 'docs/runbooks/backup-restore.md'
       - 'AGENTS.md'
       - '**/AGENTS.override.md'
@@ -59,6 +60,7 @@ on:
       - '**'
       - '!docs/**'
       - '!**.md'
+      - 'agents/certified_queries/**'
       - 'docs/runbooks/backup-restore.md'
       - 'AGENTS.md'
       - '**/AGENTS.override.md'
@@ -107,6 +109,13 @@ jobs:
       - name: Optional agent tests (offline fixtures)
         working-directory: agent
         run: npm ci --no-audit --no-fund && npm test
+
+      # The preflight checks the built registry locally. It makes no HTTP requests.
+      - name: Rehearse offline evaluation and check tool access without a provider
+        working-directory: .
+        run: |
+          ./scripts/run-evals.sh
+          CUBEBI_URL=http://127.0.0.1:18600 ./scripts/run-evals.sh --preflight
 
       - name: Builder and test pool isolation
         run: |

@@ -50,4 +50,10 @@ A skill named `compare-periods` is available as `/compare-periods` when its cond
 
 Run `npm ci && npm test` in `agent/` to validate the repository configuration before deployment. Use regular UTF-8 files up to 16 KiB each, 100 files including settings, and 40 KiB total text for always rules. Avoid symlinks, aliases, custom tags and duplicate YAML keys.
 
+The tests read the two standalone view files in `cube/model/views/` without starting the agent or calling a provider.
+They check public names in measures, dimensions and time dimensions of eligible examples, including examples with conditions.
+An alias replaces the source name. For example, a missing `sales.city` in `revenue-by-city` means the view or the example
+needs review. The name check covers explicit, unprefixed includes. Run the API suite on a copy to check compilation,
+and [compare results](/guide/semantic-model#review-a-downloaded-view) to check meaning and access.
+
 If the enabled agent cannot start, its log names the faulty files. Correct them on the host and restart the agent. The platform and dashboards can run independently. When AI is disabled the agent skips the folder entirely.

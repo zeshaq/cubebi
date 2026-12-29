@@ -60,6 +60,13 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Review a downloaded view
+
+1. Create a review branch from the version used for the draft. Replace the matching file under `cube/model/views/` with the saved YAML and inspect the diff. Check join paths, aliases, policies, masking and the full list of consumers flagged by **Validate**.
+2. Run `npm ci && npm test` in `agent/` with Node 22. The [offline check](/guide/agent-config#check-a-change) reports eligible certified examples that refer to missing public names. Update affected examples on the same branch. The in-app preview cannot read the agent's configuration directory.
+3. Rebuild on an isolated copy. Run the Cube dry runs in the API suite and compare results with source totals for each affected role and time zone. Confirm restricted rows are still absent and protected measures remain masked. Review alerts, controls and SQL separately. A successful name check cannot tell whether a calculation still returns the right result.
+4. Have the reviewer compare the YAML diff, affected content and copy results before merging. Keep the previous revision for [recovery](/runbooks/version-upgrade). Deployment requires separate approval.
+
 ## Who sees what
 
 Each view decides this from two things in the person's token: their groups and their country. How they get there is in
