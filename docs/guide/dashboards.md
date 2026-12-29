@@ -42,10 +42,11 @@ viewer while keeping the draft. The draft bar shows the state — for example
   a hidden tab returns can start up to five seconds later to spread the
   load. An in-progress refresh must finish before the next interval starts.
   When many people share a connection, a traffic limit can delay loading.
-  On a busy standalone HTTPS server, the browser spaces consecutive visits
-  to the dashboard list or a dashboard at least 3.4 seconds apart. Loading
-  and reading the previous page count toward the wait. Each visit still
-  checks access and requests current data.
+  When a standalone HTTPS server reports high demand, the browser uses
+  3.4-second intervals for up to two more quick dashboard visits.
+  Loading and reading the previous page count toward the wait. During the
+  final second, a dashboard can start loading its tiles in stages. Each
+  visit still checks access and requests current data.
   The standalone browser client retries dashboard
   reads, model field requests and tile queries up to twice when the server
   asks it to wait 1–3 seconds. After two seconds without a new limit,

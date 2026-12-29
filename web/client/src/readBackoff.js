@@ -55,29 +55,50 @@ function pause(ms, signal) {
 // As with the existing retry window, keep only timing information in this tab.
 let pacedUntil = -Infinity;
 
-// Space successive list and detail navigations in this tab only when the
-// last authorized response reported pressure. Measure from the request start
-// so time spent loading or reading a page already counts toward the interval.
-// Each navigation still performs a fresh read with the normal retry limits.
+// A successful dashboard read can advise spacing the next two navigations.
+// Allow the descriptor to arrive during the last second of the interval so
+// tiles can make progress instead of all starting together when it ends.
+// Keep these timestamps local to one session. Never retain a result.
 export function dashboardNavigation(wait = pause) {
   let next = 0;
   let latest = 0;
-  return async (read, signal, current) => {
+  let busy = false;
+  let tiles = null;
+  async function navigate(read, signal, current, detail = false) {
     const id = ++latest;
-    const delay = next - performance.now();
+    tiles = null;
+    const due = next;
+    const delay = due - performance.now() - (detail ? 1000 : 0);
     if (delay > 0) await wait(delay, signal);
     signal?.throwIfAborted();
     if (!current() || id !== latest) throw new DOMException('Dashboard navigation changed', 'AbortError');
     const started = performance.now();
-    // After a substantial wait, reserve the next second for a possible
-    // rate-limited list, detail or tile. Only the extra random delay changes.
     if (delay >= 1500) pacedUntil = started + 1000;
     const response = await read();
     if (current() && !signal?.aborted && id === latest) {
-      next = response.ok && response.headers.get('X-CubeBI-Read-Pressure') === 'busy' ? started + 3400 : 0;
+      // Don't restart a burst just because one spaced read found more room.
+      const cooling = busy && delay > 0;
+      busy = response.ok && response.headers.get('X-CubeBI-Read-Pressure') === 'busy';
+      next = response.ok && (busy || cooling) ? Math.max(started, due) + 3400 : 0;
+      const now = performance.now();
+      if (detail && response.ok && now < due) tiles = { at: now, due, signal };
     }
     return response;
-  };
+  }
+
+  async function tile(read, signal, current) {
+    const group = tiles;
+    const now = performance.now();
+    if (!group || now >= group.due || group.signal?.aborted) return read();
+    const at = Math.max(now, Math.min(group.at, group.due));
+    group.at = at + 150;
+    if (at > now) await wait(at - now, signal);
+    signal?.throwIfAborted();
+    group.signal?.throwIfAborted();
+    if (!current() || tiles !== group) throw new DOMException('Dashboard tile changed', 'AbortError');
+    return read();
+  }
+  return { navigate, tile };
 }
 
 const startupDelays = [1000, 2000, 4000, 8000, 15000, 15000, 15000, 15000, 15000];

@@ -231,20 +231,20 @@ test('dashboard navigation spaces fresh reads only for the remainder of a busy i
   let now = 100;
   t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
   const waits = [], calls = [];
-  const navigate = dashboardNavigation(ms => { waits.push(ms); now += ms; });
+  const { navigate } = dashboardNavigation(ms => { waits.push(ms); now += ms; });
   const read = async (hint, status = 200) => {
     calls.push(now);
     now += 300;
     return new Response(null, { status, headers: { 'X-CubeBI-Read-Pressure': hint } });
   };
   for (const hint of ['no', 'busy', 'unexpected', 'busy']) await navigate(() => read(hint), undefined, current);
-  assert.deepEqual(calls, [100, 400, 3800, 4100]);
-  assert.deepEqual(waits, [3100]);
+  assert.deepEqual(calls, [100, 400, 3800, 7200]);
+  assert.deepEqual(waits, [3100, 3100]);
   now += 5000;
   assert.equal((await navigate(() => read('busy', 403), undefined, current)).status, 403);
   await navigate(() => read('busy'), undefined, current);
-  await dashboardNavigation(ms => waits.push(ms))(() => read('busy'), undefined, current);
-  assert.deepEqual(waits, [3100]);
+  await dashboardNavigation(ms => waits.push(ms)).navigate(() => read('busy'), undefined, current);
+  assert.deepEqual(waits, [3100, 3100]);
 });
 
 test('a cancelled, superseded or changed session sends no delayed navigation read', async () => {
@@ -252,7 +252,7 @@ test('a cancelled, superseded or changed session sends no delayed navigation rea
   for (const reason of ['cancel', 'session', 'supersede']) {
     const controller = new AbortController();
     const pending = [];
-    const navigate = dashboardNavigation(() => new Promise(done => pending.push(done)));
+    const { navigate } = dashboardNavigation(() => new Promise(done => pending.push(done)));
     let same = true;
     await navigate(busy, undefined, current);
     const first = navigate(() => assert.fail('stale request'), controller.signal, () => same);
@@ -268,7 +268,7 @@ test('a cancelled, superseded or changed session sends no delayed navigation rea
 
 test('an older dashboard response cannot overwrite a newer pacing decision', async () => {
   const waits = [];
-  const navigate = dashboardNavigation(ms => waits.push(ms));
+  const { navigate } = dashboardNavigation(ms => waits.push(ms));
   let finish;
   const stale = navigate(() => new Promise(done => { finish = done; }), undefined, current);
   await navigate(() => new Response(), undefined, current);
@@ -285,14 +285,14 @@ test('a busy navigation followed by one limited tile honors Retry-After and boun
   t.mock.method(Math, 'random', () => 0.999);
   const waits = [];
   const wait = ms => { waits.push(ms); now += ms; };
-  const navigate = isolated.dashboardNavigation(wait);
+  const { navigate } = isolated.dashboardNavigation(wait);
   await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
   now += 100;
-  await navigate(() => new Response(), undefined, current);
+  await navigate(() => new Response(), undefined, current, true);
   const replies = [limit(), new Response()];
   await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
-  assert.deepEqual(waits, [3300, 1249]);
-  assert.equal(now, 4649);
+  assert.deepEqual(waits, [2300, 1249]);
+  assert.equal(now, 3649);
   now += 2000;
   replies.push(limit('3'), new Response());
   await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
@@ -335,5 +335,56 @@ test('stop draining a discarded response at the size or time bound', async t => 
     assert.equal(cancelled, size > 0);
     t.mock.timers.tick(2000);
     assert.equal(cancelled, true);
+  }
+});
+
+test('an advised detail uses the last second for tiles, preserving the next deadline and leaving idle pages alone', async t => {
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  const delays = [];
+  const { navigate, tile } = dashboardNavigation(ms => delays.push(ms));
+  await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
+  now = 200;
+  await navigate(() => { now = 2500; return new Response(); }, undefined, current, true);
+  assert.deepEqual(delays, [2200]);
+  let calls = 0;
+  await Promise.all(Array.from({ length: 10 }, () => tile(() => ++calls, undefined, current)));
+  assert.equal(calls, 10);
+  assert.deepEqual(delays.splice(1), [150, 300, 450, 600, 750, 900, 900, 900, 900]);
+  now = 3400;
+  await tile(() => ++calls, undefined, current);
+  assert.equal(calls, 11);
+  now = 4500;
+  await navigate(() => { now = 6900; return new Response(); }, undefined, current);
+  await navigate(() => new Response(), undefined, current);
+  assert.deepEqual(delays, [2200, 2300]);
+});
+
+test('a waiting tile checks the page, the request and the session again before sending', async t => {
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  for (const reason of ['page', 'tile', 'session', 'next']) {
+    now = 0;
+    const page = new AbortController();
+    const query = new AbortController();
+    let waiting = false, finish, active = true;
+    const { navigate, tile } = dashboardNavigation(ms => {
+      if (waiting) return new Promise(resolve => { finish = resolve; });
+      now += ms;
+    });
+    await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
+    await navigate(() => new Response(), page.signal, current, true);
+    await tile(() => new Response(), undefined, current);
+    waiting = true;
+    const pending = tile(() => assert.fail('outdated tile'), query.signal, () => active);
+    if (reason === 'page') page.abort();
+    if (reason === 'tile') query.abort();
+    if (reason === 'session') active = false;
+    if (reason === 'next') {
+      now += 10000;
+      await navigate(() => new Response(), undefined, current);
+    }
+    finish();
+    await assert.rejects(pending, { name: 'AbortError' });
   }
 });

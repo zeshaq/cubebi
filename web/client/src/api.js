@@ -32,14 +32,14 @@ export function can(permission) {
 }
 
 let currentUser = null;
-let navigateDashboard = dashboardNavigation();
+let dashboardReads = dashboardNavigation();
 
 export function currentMe() {
   return currentUser;
 }
 
 export function setSession(user) {
-  navigateDashboard = dashboardNavigation();
+  dashboardReads = dashboardNavigation();
   metaPromise = undefined;
   currentUser = user ? { governed: user.governed === true, downloads: user.downloads === true, sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
   csrfToken = user?.csrfToken || '';
@@ -184,9 +184,15 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   const signal = init.signal ?? options.signal;
   const standalone = session && !session.governed;
   const read = () => standalone ? readWithBackoff(url, init, signal, current, send) : send();
-  const res = standalone && options.dashboardNavigation && init.method === 'GET'
-    ? await navigateDashboard(read, signal, current)
-    : await read();
+  let res;
+  if (standalone && options.dashboardNavigation && init.method === 'GET') {
+    res = await dashboardReads.navigate(read, signal, current, url !== '/api/dashboards');
+  } else if (standalone && (init.method === 'GET' || init.method === 'POST')
+      && /^\/cubejs-api\/v1\/(?:load|cubesql)(?:\?|$)/.test(url)) {
+    res = await dashboardReads.tile(read, signal, current);
+  } else {
+    res = await read();
+  }
   if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
   if (res.status === 403) {
     // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).
