@@ -1,14 +1,17 @@
 // Only standalone dashboard and Cube reads. Long Cube queries use POST even for reads.
+const modelPath = '/cubejs-api/v1/meta';
+
 function eligible(url, method) {
+  if (method === 'GET' && url === modelPath) return true;
   if (method === 'GET' && /^\/api\/dashboards(?:\/[\w-]+)?$/.test(url)) return true;
   return (method === 'GET' || method === 'POST') && /^\/cubejs-api\/v1\/(?:load|cubesql)(?:\?|$)/.test(url);
 }
 
 // Cube reports an empty store as a query error until the first complete
 // rollup is published. Leave other 400 responses readable by the caller.
-async function coldCube(response) {
+async function coldCube(url, response) {
   if (response.status === 502) return true;
-  if (response.status !== 400) return false;
+  if (url === modelPath || response.status !== 400) return false;
   const body = await response.clone().json().catch(() => null);
   return typeof body?.error === 'string' && body.error.includes('No pre-aggregation partitions were built yet');
 }
@@ -47,7 +50,7 @@ export async function readWithBackoff(url, init, signal, stillCurrent, send, wai
       if (limited >= retrySpreads.length || !/^[1-3]$/.test(seconds)) break;
       delay = Number(seconds) * 1000 + Math.floor(Math.random() * retrySpreads[limited++]);
     } else {
-      if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(response))) break;
+      if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(url, response))) break;
       delay = startupDelays[startup++];
     }
     await wait(delay, signal);

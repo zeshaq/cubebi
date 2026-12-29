@@ -353,7 +353,8 @@ export function loadMeta(force = false) {
     })));
     if (currentUser?.governed) return read;
     metaPromise = read;
-    metaPromise.catch(() => { metaPromise = undefined; });
+    // An older retry can fail after a refresh or a new session has loaded its own model.
+    read.catch(() => { if (metaPromise === read) metaPromise = undefined; });
   }
   return metaPromise;
 }

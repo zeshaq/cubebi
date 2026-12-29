@@ -11425,3 +11425,11 @@ After a traffic limit, a tile could stop loading at the first gateway error or u
 The client now handles those responses in either order. Tests reproduce the interruption and check
 that neither retry count resets. Permission refusals still stop the read. This change follows the
 [assessed candidate](/runbooks/standalone-acceptance) and leaves the capacity decision open.
+
+## 2026-12-29 · Standalone model loading during Cube startup
+
+A fresh dashboard stopped at the first traffic limit or gateway error while loading model fields.
+The browser now retries the initial model read within the same limits as tile queries.
+A delayed failure can no longer clear a newer model from the browser cache.
+Simulated responses covered recovery, permission refusals and session changes.
+The [production assessment](/runbooks/standalone-acceptance) still applies to the earlier candidate.
