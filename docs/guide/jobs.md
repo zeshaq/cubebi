@@ -2,6 +2,12 @@
 
 The optional worker provides dispatch, retry and recovery for CubeBI jobs. The worker alone leaves unregistered schedules untouched. Enable the [standalone delivery overlays](/runbooks/standalone) to run daily report schedules with local Keycloak and PostgreSQL.
 
+## Where to check for a notification
+
+- **SMTP email** goes only to the schedule owner's verified address. It contains a sign-in link to the live report, which shows current data when opened.
+- The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
+- [Report alerts](/guide/report-alerts) have no schedule or notifications. Choose **Check now** to see the result yourself.
+
 ## Schedule a report
 
 1. Sign in as yourself, end **View as**, then choose **Reports → Schedule** beside a saved Cube query you can view. Semantic SQL reports are excluded.
@@ -12,7 +18,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 A manual run expires if it has waited **more than six hours** since acceptance, including time before the worker started or while the run was queued. At exactly six hours it can still start. A daily run keeps its own due time and can be skipped if it overlaps the extra run. A paused or stopped schedule shows its reason. It has no upcoming run until reactivated.
 
-The schedule belongs to the person who saved it. The worker checks the current account and report permissions at run time. Email goes only to that person's verified address and contains a sign-in link to the live report. The report shows current data when opened. A delivery attempt can have sent a message even if the worker subsequently loses its connection, so check the mailbox before requesting another run. Delivery jobs have no automatic retry.
+The schedule belongs to the person who saved it. The worker checks the current account and report permissions at run time. Delivery jobs have no automatic retry.
 
 When you select both channels, the worker checks the email configuration and address first. It runs the AI analysis and saves the answer before sending the link. A failed analysis prevents the email. A mail failure can leave the answer available in the app.
 
@@ -41,7 +47,9 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d --wait w
 docker compose -f docker-compose.yml -f docker-compose.worker.yml ps worker
 ```
 
-A healthy worker has ticked or checked its standby lock within the last minute. Only one worker owns the database lock. It checks every 20 seconds. Two jobs can run at once, with a limit of one per person. After downtime, only the latest due time within six hours runs. A missed count is capped at 1,000. Repeatable failures retry after one and five minutes, with at most three attempts. The deadline per attempt is five minutes. Five consecutive failures stop a schedule.
+A healthy worker has ticked or checked its standby lock within the last minute. Only the worker holding the database lock dispatches jobs. It checks for up to two jobs about every 20 seconds once the previous batch finishes. At most two jobs run at once and only one per person. Busy queues can delay starts by several ticks. Stagger daily times when prompt delivery matters.
+
+For repeatable jobs, the worker retries after one and five minutes, with at most three attempts. Delivery jobs get one attempt. Each attempt has a five-minute deadline. Five consecutive failures stop a schedule.
 
 For an existing schedule, an operator with local container access can pause or resume future runs. Replace 42 with its numeric ID. Pause leaves work already dispatched alone. Resume calculates the next time from the current database clock. A stopped schedule cannot be resumed this way.
 
@@ -50,7 +58,15 @@ docker compose exec platform node dist/schedule-main.js pause 42
 docker compose exec platform node dist/schedule-main.js resume 42
 ```
 
-Stop the worker before [restoring data](/runbooks/backup-restore). The worker rebuilds dispatch entries from stored runs on restart. To test worker operations with synthetic jobs in an isolated PostgreSQL container, build the platform with Node 22 and run `./scripts/test-worker.sh`.
+To test worker operations with synthetic jobs in an isolated PostgreSQL container, build the platform with Node 22 and run `./scripts/test-worker.sh`.
+
+## Check delivery after a restart or restore
+
+Stop the worker before [restoring data](/runbooks/backup-restore). Reconcile outstanding sends before restarting it. Backups omit the queue. On restart the worker rebuilds dispatch entries from stored runs. After downtime only the latest due time within six hours is eligible for catch-up. The missed count is capped at 1,000.
+
+1. Check worker health and confirm the [delivery overlays](/runbooks/standalone#check-a-missing-delivery) are active. In [Jobs](#view-jobs), open **Schedules** and check the next time, last result and runs. A paused or stopped schedule has no next run.
+2. Match the daily due time to its run, accounting for the browser and schedule time zones. Have the owner choose **Refresh** in **Reports → Schedule** to check the manual request separately. A daily run marked missed with `still_running` can overlap a successful **Run now** request, as seen in [standalone acceptance testing](/runbooks/standalone-acceptance).
+3. Have the owner check the mailbox before requesting another run. A connection loss can follow a successful send, and restored records cannot establish what was sent after the backup.
 
 ## Preview in the browser
 

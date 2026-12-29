@@ -50,4 +50,4 @@ CubeBI stores questions, answers, tool calls and their capped results in Postgre
 
 For Chat with Anthropic, CubeBI marks the static instructions and tools for ephemeral caching. DeepSeek [caches matching prefixes automatically](https://api-docs.deepseek.com/guides/kv_cache/). Check your provider agreement for retention and data-use terms. Local deletion does not remove provider copies.
 
-To stop sending requests, set `AI_ENABLED=false` and recreate the platform, agent and any scheduled AI worker. Keep the development overlay off in production pending outbound access controls.
+To stop sending requests, set `AI_ENABLED=false` and recreate the platform, agent and any scheduled AI worker. Keep AI off in production. On a development copy, review the [relay and host network controls](/guide/network-isolation#the-optional-agent-path) before enabling it.

@@ -24,6 +24,10 @@ customer's host. Optional features can contact a configured AI provider and SMTP
 
 ## Architecture
 
+This diagram includes planned services. The [standalone profile](/runbooks/standalone) uses local PostgreSQL
+and Keycloak. Its worker, agent, document renderer and mail relay are optional. The installation can run
+without an external model provider or a model repository service.
+
 ```
  users ──► cubebi-proxy ──── React UI (built files): Explore · Workbooks · Dashboards · Chat · Admin
            (Caddy, single entry; TLS from task 6.1.5)
@@ -50,13 +54,22 @@ customer's host. Optional features can contact a configured AI provider and SMTP
 | `cubebi-platform` | Users, roles, content, sharing, audit, settings | Backend-for-frontend. The browser never holds a Cube token. **Reports** are the central object (dashboard tiles, deliveries and alerts reference them). Folder permissions are view/edit/full; for each person, group and everyone the closest folder wins, and a person gets the highest of these ([ADR 0041](/decisions/0041-content-permissions)), capped by role. |
 | `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. Production mode, its own database `keycloak` (set up by the one-shot `cubebi-db-setup`), `master` reconciled by the one-shot `cubebi-realm`; no published port: the sign-in pages are reached at `/auth` on 18450 and the admin console on a second proxy listener, `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). |
 | `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API and Postgres also publish ports on `127.0.0.1` for operators and tools; Cube's SQL API no longer does, since task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform and Keycloak's sign-in pages under `/auth` (a path guard and an allow-list), serves Keycloak's admin console on its second listener (`127.0.0.1:18456`, `Host: 127.0.0.1:18456` only), refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
-| `cubebi-agent` | Analytics Chat, Dashboard Agent, rules, certified queries, skills, evals, MCP | See [AI design](#ai-design). |
-| `cubebi-worker` | Deliveries, alerts, scheduled tasks, warm-up | Postgres-backed queue. Uses Cube's Orchestration API. Alert rules follow Cloud's documented semantics. |
+| `cubebi-agent` | Analytics Chat, dashboard analysis, scheduled AI summaries | Optional local agent with read-only Chat tools. See [AI design](#ai-design). |
+| `cubebi-worker` | Scheduled tasks | The [optional worker](/guide/jobs) dispatches daily and manual report runs from a [PostgreSQL queue](/decisions/0072-worker-queue). [Alert checks](/guide/report-alerts) run on demand. |
 | `cubebi-renderer` | PNG/PDF downloads and exports | Headless Chromium on the web app's print routes. |
-| `cubebi-gitea` | Data model IDE, dev branches | `repositoryFactory` + `schemaVersion`, one compiled model per branch. |
+| `cubebi-gitea` (planned) | Model repository and branches | Standalone supports [local view drafts](/guide/semantic-model#edit-a-view-draft). Download a draft for review and build the model into the image. |
 
 The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-proxy`:
 [ADR 0018](/decisions/0018-platform-service) and [ADR 0021](/decisions/0021-caddy-single-entry).
+
+### Standalone scheduling
+
+The platform saves the schedule and its owner. The worker checks the current account and report access
+before delivery. The SMTP channel sends only a report link to the owner's verified address. Opening the
+link requires sign-in and a fresh access check. An optional AI answer stays in the owner's schedule.
+An interrupted delivery can have reached the mailbox even when its result is missing. The worker does
+not retry that delivery. [Check both the run and the mailbox](/guide/jobs#check-delivery-after-a-restart-or-restore)
+before requesting another one.
 
 ## Identity and data security
 
@@ -131,35 +144,54 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 
 ## AI design
 
-- **Agent loop:** hosted in `cubebi-agent` with the Anthropic TypeScript SDK, using the Messages API tool runner.
-  - **Why not Managed Agents:** it would host the loop, a sandbox and the session history at Anthropic. Keeping the
-    loop local means only model requests cross the boundary.
-- **Model selection** uses [one provider per installation](/decisions/0077-ai-provider). DeepSeek Flash uses streaming with thinking disabled. The default Anthropic model is `claude-opus-5-5` and uses the following settings.
-  - Adaptive thinking, streaming, and explicit `effort` per route: `medium` for chat, higher for analysis.
-  - Server-side refusal fallbacks are enabled.
-  - Whether to use a cheaper model for small tasks (titles, suggested questions, date parsing) is a cost decision
-    for later, made with measurements.
-- **Tools** (strict schemas). Every tool runs with the *end user's* Cube JWT:
-  - `list_views`: from `/v1/meta`, including descriptions and `meta.ai_context`.
-  - `query`: Semantic SQL via `/v1/cubesql`, or a Cube JSON query. Results are capped (row limit, aggregated by
-    default).
-  - `to_chart`: `/v1/convert-query`, turning agent SQL into an editable chart.
-  - `save_report`, and later folder, schedule and dashboard-state tools.
-- **Grounding:**
-  - `agents/` folder in the repo, same layout as Cube Cloud: `config.yml`, `rules/`, `certified_queries/`,
-    `skills/`.
-  - Rule conditions use the same groups and attributes as access policies. Conditions only select which prompts
-    are sent; they are not security.
-- **Cost and latency:**
-  - The tool list, system prompt and model catalog form a stable, cached prefix (prompt caching).
-  - Long chats use compaction.
-- **Protocol:** streaming NDJSON in the shape of Cube's Chat API, so a client written for one can be pointed at the
-  other.
-- **Quality:** an eval set (exact-match grader plus a Claude judge, following Cube's documented method) runs in CI
-  before any prompt or model change ships.
-- **Data leaving the host:** the user's question, the model catalog (names and descriptions) and the query results
-  the agent reads. Never credentials, never more rows than the cap. Every LLM call is written to the audit log with
-  user, tokens and cost. A single switch (`AI_ENABLED=false`) turns all of it off.
+AI is off by default. Keep it off in production. On an isolated [development copy](/guide/ai-check#development-setup),
+a [relay](/guide/network-isolation#the-optional-agent-path) limits HTTPS requests to the selected provider.
+To stop requests, set `AI_ENABLED=false` and recreate the platform,
+agent and any [scheduled AI worker](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy).
+
+### From Chat to the provider
+
+[Chat](/guide/chat-history) shows the installation's [selected provider](/decisions/0077-ai-provider)
+before submission. The platform and local agent both verify the selection. The agent calls the Messages API
+over HTTPS using Anthropic by default or DeepSeek Flash with thinking disabled. Fallbacks stay with the
+selected provider. Continuing a chat after a switch can send earlier messages to the new provider.
+
+Requests can include the question, up to 48 KiB of recent text history, guidance, tool definitions, visible
+catalogue metadata, Semantic SQL and tool results. Sharing dashboard titles, fields and control values
+requires opt-in. Scheduled summaries can send instructions and results while the owner is signed out.
+The provider key goes in a header. Cube tokens, platform secrets and sign-in cookies stay out of the prompt.
+See [AI and your data](/guide/ai-and-your-data) for transfer and retention details.
+
+For Anthropic Chat, the agent marks static instructions and tools for ephemeral caching. DeepSeek
+automatically caches matching prefixes. PostgreSQL stores conversations and capped tool results locally.
+Administrators can review [AI usage](/guide/ai-usage) by user and UTC date.
+
+### Tool access
+
+The local [tool dispatcher](/guide/agent-tools) checks the caller's effective role on every invocation.
+Cube applies data policies using the caller's short-lived signed token. All roles can use `list_views`
+for visible metadata. Only Developers and Admins can run Semantic SQL SELECTs with `query` or convert
+SQL to an editable chart query with `to_chart`. [Rules, skills and certified examples](/guide/agent-config)
+guide the model. They grant no access.
+
+Chat has no report tools. A host must bind them to a platform session, and the report API rechecks
+permissions. Saving a report or applying a dashboard proposal requires confirmation.
+[Check AI](/guide/ai-check) sends a fixed prompt and visible catalogue metadata without query rows.
+
+### Known limits
+
+Each question allows up to four model calls with up to four tools each. The [row cap](/guide/ai-and-your-data#row-limits)
+applies per query result sent to the model (1–100 rows, default 100). A 64 KiB budget can shorten each
+result further. At the default cap, 16 queries can return 1,600 rows in total. Later calls can resend results.
+Treat truncated results as samples and check converted charts because conversion supports only a subset
+of single-view queries.
+
+### Evaluation
+
+The offline runner previews cost and tests exact grading and structured judge responses against fixtures.
+The offline preflight checks the expected tool sets for ten personas. Passing these checks cannot establish model
+quality. Live Chat and judge runs on an isolated copy, a baseline, a pass threshold and a CI check for
+score regressions remain goals.
 
 ## Phases
 
