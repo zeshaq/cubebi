@@ -1,3 +1,4 @@
+import { startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
@@ -49,9 +50,11 @@ const modelYaml = 'views:\n  - name: sales\n';
 const exportYaml = '# Sales view\nviews:\n  - name: "sales"\n';
 let modelRevision = 0;
 let validatedYaml = modelYaml;
+let startupReply;
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (startupReply?.(url, res)) return;
   if (path === '/api/admin/model-drafts/sales') {
     if (req.method === 'PUT') modelRevision++;
     return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
@@ -173,6 +176,11 @@ try {
   console.log(await browser.start());
   page = await browser.newPage({ theme: 'light', width: 'desktop' });
   if (process.argv.includes('--release')) {
+    await startupChecks(page, loads, handler => { startupReply = handler; });
+    await browser.closePage(page);
+    startupReply = undefined;
+    loads.length = 0;
+    page = await browser.newPage({ theme: 'light', width: 'desktop' });
     for (const theme of ['light', 'dark']) for (const width of ['desktop', 'narrow']) {
       await page.setWidth(width);
       await page.setTheme(theme);
