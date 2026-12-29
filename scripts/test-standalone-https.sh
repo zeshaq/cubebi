@@ -12,6 +12,21 @@ elif [[ $# != 0 && ( $# != 1 || $1 != --browsers ) ]]; then
   echo 'Usage: scripts/test-standalone-https.sh [--isolated | --browsers]' >&2
   exit 2
 fi
+# Each real-time idle test holds its own private network for over half an hour.
+# Keep the short rehearsal available while the three engines wait independently.
+test_subnet=10.246.215.0/25
+if [[ -v CUBEBI_TEST_IDLE_BROWSER ]]; then
+  if [[ ${1:-} != --browsers ]]; then
+    echo 'CUBEBI_TEST_IDLE_BROWSER requires --browsers' >&2
+    exit 2
+  fi
+  case "$CUBEBI_TEST_IDLE_BROWSER" in
+    chromium) test_subnet=10.246.216.0/27 ;;
+    firefox)  test_subnet=10.246.216.32/27 ;;
+    webkit)   test_subnet=10.246.216.64/27 ;;
+    *) echo 'CUBEBI_TEST_IDLE_BROWSER must be chromium, firefox or webkit' >&2; exit 2 ;;
+  esac
+fi
 tmp=$(mktemp -d)
 project=cubebi-https-$(openssl rand -hex 8)
 compose=(env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$tmp/.env" -p "$project")
@@ -69,7 +84,7 @@ if [[ ${1:-} == --browsers ]]; then
 fi
 cp "$tmp/keycloak/cert.pem" "$tmp/ca.pem"
 chmod 444 "$tmp/ca.pem"
-network=$(docker network create --internal --subnet 10.246.215.0/25 "$project")
+network=$(docker network create --internal --subnet "$test_subnet" "$project")
 subnet=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$network")
 "${compose[@]}" -f docker-compose.yml -f docker-compose.worker.yml -f docker-compose.deliveries.yml \
   -f docker-compose.standalone-https.yml "${overlays[@]}" config --format json > "$tmp/rendered.json"

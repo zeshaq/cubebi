@@ -2,6 +2,7 @@ import { chromium, firefox, webkit } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { NETWORK_CHANGED, startForwarder } from './driver.mjs';
 
 const origin = 'https://reports.example.test:18450';
@@ -63,13 +64,17 @@ async function checkSession(context, passwords) {
   })).status);
   const landing = url => url.origin === origin && url.pathname === '/';
 
-  async function login(username) {
-    check((await sessions()).length === 0, 'Unexpected initial session');
+  async function openLogin() {
     stage = 'trusted sign-in page';
     const response = await page.goto(origin + '/api/auth/login', { waitUntil: 'domcontentloaded' });
     check(response?.status() === 200 && new URL(page.url()).origin === origin, 'Sign-in page failed');
     // WebKit does not expose every intermediate redirect header. The curl flow checks each hop.
     check(response.headers()['strict-transport-security'] === 'max-age=31536000', 'Missing sign-in HSTS');
+  }
+
+  async function login(username) {
+    check((await sessions()).length === 0, 'Unexpected initial session');
+    await openLogin();
     stage = 'sign-in cookies and anonymous identity';
     const signin = (await context.cookies()).filter(c => /^cubebi_signin_[0-9a-f]{8}$/.test(c.name));
     check(signin.length === 1 && secure(signin[0], '/api/auth', 'Lax'), 'Invalid sign-in cookie');
@@ -104,6 +109,45 @@ async function checkSession(context, passwords) {
     check(matches, 'Expected the signed-in ' + username);
   }
 
+  async function checkIdleExpiry() {
+    // Navigate directly in the trusted browser so no application code refreshes the session.
+    async function status(path) {
+      const response = await page.goto(origin + path, { waitUntil: 'commit' });
+      check(response?.url() === origin + path && !response.request().redirectedFrom(),
+        'Unexpected idle check redirect');
+      return response.status();
+    }
+
+    stage = 'settling signed-in requests';
+    await page.waitForLoadState('networkidle');
+    await page.goto('about:blank');
+    await delay(2000);
+    stage = 'identity before inactivity';
+    check(await status('/api/me') === 200, 'Missing session before inactivity');
+    await page.goto('about:blank');
+
+    stage = 'waiting for idle expiry';
+    const duration = 31 * 60 * 1000;
+    const start = performance.now();
+    await delay(duration + 1000);
+    const elapsed = performance.now() - start;
+    check(elapsed >= duration, 'Idle wait ended early');
+    console.log(idleBrowser, 'idle wait in seconds:', Math.floor(elapsed / 1000));
+
+    stage = 'protected reads after inactivity';
+    check(await status('/api/me') === 401, 'Identity accepted after inactivity');
+    check(await status('/api/reports') === 401, 'Reports accepted after inactivity');
+    await openLogin();
+    stage = 'sign-in after inactivity';
+    const form = page.locator('#kc-form-login');
+    await form.or(account).first().waitFor();
+    check(new URL(page.url()).origin === origin, 'Unexpected sign-in origin after inactivity');
+    if (await form.isVisible()) return 'sign-in form';
+    check(landing(new URL(page.url())), 'Unexpected SSO landing page');
+    await checkIdentity('owner', 'admin');
+    return 'owner account via SSO';
+  }
+
   async function logout() {
     stage = 'sign out through the account menu';
     await account.click();
@@ -130,6 +174,10 @@ async function checkSession(context, passwords) {
     });
 
     await login('owner');
+    if (idleBrowser) {
+      await checkIdentity('owner', 'admin');
+      return await checkIdleExpiry();
+    }
     stage = 'CSRF refusal';
     const refusal = await page.evaluate(async () => (await fetch('/api/auth/logout', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -177,6 +225,10 @@ async function checkSession(context, passwords) {
   }
 }
 
+const idleBrowser = process.argv[2];
+const engines = [chromium, firefox, webkit].filter(engine =>
+  idleBrowser === undefined || engine.name() === idleBrowser);
+check(process.argv.length <= 3 && engines.length > 0, 'Invalid idle browser selection');
 const passwords = JSON.parse(readFileSync(0, 'utf8'));
 // Use the same NSS version to create and read each disposable profile.
 // No host trust store, service keys or shared browser state are mounted.
@@ -190,12 +242,18 @@ for (const dir of ['/tmp/.pki/nssdb', '/tmp/.local/share/pki/nssdb', '/tmp/firef
   check(cert('-L', '-n', 'cubebi-test', '-r').equals(expected), 'Wrong HTTPS test issuer');
 }
 const server = await startForwarder(18450, 'proxy', 8443);
-for (const engine of [chromium, firefox, webkit]) {
+for (const engine of engines) {
   let context;
   try {
     stage = 'browser startup';
     context = await engine.launchPersistentContext('/tmp/' + engine.name(), { headless: true });
     console.log(engine.name(), context.browser().version());
+    if (idleBrowser) {
+      stage = 'initial idle browser session';
+      const recovery = await checkSession(context, passwords);
+      console.log(engine.name(), 'HTTPS identity and reports returned 401 after inactivity, then', recovery);
+      continue;
+    }
     stage = 'HTTPS sign-in recovery';
     await checkRecovery(context);
     stage = 'initial browser session';
