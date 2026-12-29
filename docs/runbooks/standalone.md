@@ -86,6 +86,14 @@ To test the same copy in browsers, run `./scripts/test-standalone-https.sh --bro
 
 Each browser checks that the sign-in recovery screens name the HTTPS site, follows the local Keycloak sign-in, checks HSTS and the sign-in and session cookie attributes, and verifies the owner identity. A logout without the CSRF token must fail and leave the session usable. Choosing **Sign out** from the account menu must remove the session cookie, set the signed-out marker and leave the identity endpoint inaccessible. The same browser then signs in as a Viewer, signs out and signs in again. After the test removes the first-party cookies, the open tab must get a 401 for a protected report read and show the login form. Cookie removal simulates session loss. Check idle expiry separately. These first-party checks leave native Safari and the [partitioned cookie case](/decisions/0025-sign-in-and-sessions) open for release acceptance.
 
+For real idle expiry, select one engine per run. Each run uses its own disposable HTTPS copy and takes at least 31 minutes.
+
+```sh
+CUBEBI_TEST_IDLE_BROWSER=chromium ./scripts/test-standalone-https.sh --browsers
+```
+
+Repeat with `firefox` and `webkit`. Each engine uses a different internal network in `10.246.216.0/25`, so the three idle runs can proceed in parallel. The test signs in, verifies the account, leaves the application and waits with the browser open. After the idle interval, both the identity and reports endpoints must return 401. The browser must then reach the trusted sign-in form or complete a fresh single sign-on for the same owner. Keep the default three-engine run for account switching and explicit sign-out.
+
 For a separate fresh test host, prepare a new private `.env` with `./scripts/init-env.sh` before starting any services. Do not apply this overlay to an existing installation. A new origin changes the issuer used for sessions and scheduled work. Neither the base installer nor the restore procedure migrates an issuer.
 
 1. Set `CUBEBI_PUBLIC_URL` to one dedicated HTTPS origin such as `https://reports.example.test:18450`. Resolve the name to loopback on the test host. Leave `CUBEBI_ALLOWED_HOSTS` empty or use the one hostname without a port. Leave external provider settings unset.

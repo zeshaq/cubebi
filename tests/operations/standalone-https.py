@@ -21,6 +21,12 @@ def check(ok, message):
         sys.exit(message)
 
 
+idle_browser = os.environ.get('CUBEBI_TEST_IDLE_BROWSER') if sys.argv[3:] == ['--browsers'] else None
+if idle_browser is not None:
+    check(idle_browser in ('chromium', 'firefox', 'webkit'),
+          'CUBEBI_TEST_IDLE_BROWSER must be chromium, firefox or webkit')
+
+
 if entry == 'https-entry':
     # Project labels and network metadata only. Never inspect container environments.
     def inspect(*args):
@@ -160,6 +166,7 @@ unset KC_CLI_PASSWORD
         '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:rw,mode=1777,size=1g',
         '--shm-size', '512m', '--memory', '2g', '--pids-limit', '512',
         *(arg for path, target in mounts.items() for arg in ('-v', f'{path}:{target}:ro')),
-        project + '-browser:local', 'timeout', '180', 'node', 'browser-session.mjs',
+        project + '-browser:local', 'timeout', '2150' if idle_browser else '180', 'node', 'browser-session.mjs',
+        *([idle_browser] if idle_browser else []),
     ], input=json.dumps({'owner': new, 'viewer': viewer}), text=True)
     check(browser.returncode == 0, 'Browser sign-in checks failed')
