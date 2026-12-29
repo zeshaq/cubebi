@@ -75,6 +75,13 @@ function verifiedEmail(user: Row): string | null {
   return email;
 }
 
+/** Internal distinction for the worker. Keep the public error identical. */
+export class DisabledOwnerError extends Error {
+  constructor() {
+    super('Owner unavailable');
+  }
+}
+
 /** Resolve a standalone Keycloak job owner afresh, using only the directory service account. */
 export async function resolveOwner(
   config: Pick<Config, 'keycloakUrl' | 'directoryClientSecret'>,
@@ -82,6 +89,7 @@ export async function resolveOwner(
   signal: AbortSignal,
   send: DirectoryFetch = fetch,
 ): Promise<{ userSub: string; claims: Record<string, unknown>; viewAs: null; email: string | null }> {
+  let disabled = false;
   try {
     check(typeof sub === 'string' && UUID.test(sub));
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
@@ -104,9 +112,12 @@ export async function resolveOwner(
     const get = (suffix: string) => read(send, url + suffix, { method: 'GET', headers }, deadline);
 
     const user = object(await get(''));
-    check(user.id === sub && user.enabled === true && user.serviceAccountClientId == null);
+    check(user.id === sub && user.serviceAccountClientId == null);
     const country = countryOf(user);
     const email = verifiedEmail(user);
+    deadline.throwIfAborted();
+    disabled = user.enabled === false;
+    check(user.enabled === true);
 
     // Fetch one extra membership so a truncated page can never become a job identity.
     const memberships = await get('/groups?first=0&max=' + (MAX_GROUPS + 1) + '&briefRepresentation=false');
@@ -137,6 +148,7 @@ export async function resolveOwner(
     };
   } catch {
     // Fetch errors, abort reasons and parse failures may contain private directory data.
+    if (disabled) throw new DisabledOwnerError();
     throw new Error('Owner unavailable');
   }
 }

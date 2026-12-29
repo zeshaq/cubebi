@@ -43,8 +43,10 @@ const localFetch=globalThis.fetch;
 const mail=[];
 nodemailer.createTransport=()=>({sendMail:async message=>mail.push(message),close(){}});
 let enabled=true,changed=false,turns=0;
+let directoryUnavailable=false,disableDuringSummary=false;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
+  if(url.endsWith(owner)&&directoryUnavailable)return new Response(null,{status:503});
   if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:true,email:'subscriber@example.test'});
   if(url.includes('/groups?'))return Response.json([]);
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
@@ -55,6 +57,7 @@ globalThis.fetch=async (url,init)=>{
   assert.equal(url,'http://agent:8080/turn');
   assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
   if(++turns===2)changed=true;
+  if(disableDuringSummary)enabled=false;
   return new Response([
     {t:'usage',usage:{stopReason:'end_turn',durationMs:20,attempts:[{model:'deepseek-flash',inputTokens:40,outputTokens:6,cacheReadTokens:0,cacheWriteTokens:0,hourWriteTokens:0}]}},
     {t:'turn',content:[{type:'text',text:'Private result'}],results:[]}
@@ -187,21 +190,63 @@ try{
   assert.equal(turns,2);
   assert.equal(loads.length,2);
   assert.equal(mail.length,1);
-  enabled=false;
-  await request('PUT',{...body,prompt:''});
+  const assertStopped=async()=>{
+    assert.deepEqual((await pool.query(
+      "SELECT state,reason FROM schedules WHERE kind='delivery' AND owner_sub=$1",[owner]
+    )).rows,[{state:'stopped',reason:'no_access'}]);
+  };
+  const assertDisabled=async()=>{
+    const delivery=(await request('GET')).delivery;
+    assert.equal(delivery.lastStatus,'failed');
+    assert.equal(delivery.state,'stopped');
+    await assertStopped();
+    assert.equal(mail.length,1);
+  };
+  // The second owner read must stop the schedule before saving or sending the answer.
+  handlers.set('delivery',deliveryHandler(pool,process.env));
+  await request('PUT',body);
+  disableDuringSummary=true;
   await due();
-  assert.equal((await request('GET')).delivery.lastStatus,'failed');
+  disableDuringSummary=false;
+  assert.equal(turns,3);
+  await assertDisabled();
+  assert.equal((await request('GET')).delivery.answer,null);
+
+  // A temporary directory failure fails only this run.
   enabled=true;
-  await request('PUT',{...body,prompt:''});
+  const emailOnly={...body,prompt:''};
+  await request('PUT',emailOnly);
+  directoryUnavailable=true;
+  await due();
+  directoryUnavailable=false;
+  const temporary=(await request('GET')).delivery;
+  assert.equal(temporary.lastStatus,'failed');
+  assert.equal(temporary.state,'active');
+  assert.equal(mail.length,1);
+
+  // A disabled owner on the first read needs an explicit save even after re-enabling.
+  await request('PUT',emailOnly);
+  enabled=false;
+  await due();
+  await assertDisabled();
+  enabled=true;
+  await due();
+  await assertDisabled();
+  await request('PUT',emailOnly);
+  await due();
+  assert.equal((await request('GET')).delivery.lastStatus,'ok');
+  assert.equal(mail.length,2);
+  assert.equal(mail[1].to,'subscriber@example.test');
+
+  await request('PUT',emailOnly);
   await pool.query('DELETE FROM content_grants WHERE report_id=$1',[id]);
   await due();
-  assert.equal(mail.length,1);
-  assert.equal((await pool.query("SELECT state FROM schedules WHERE owner_sub=$1",[owner])).rows[0].state,'stopped');
+  assert.equal(mail.length,2);
+  await assertStopped();
   await pool.query('DELETE FROM reports WHERE id=$1',[id]);
   assert.equal((await pool.query('SELECT id FROM schedules WHERE owner_sub=$1',[owner])).rowCount,0);
   // Exercise both sides of the worker handoff. A new report per case keeps
   // the one-minute acceptance throttle intact without editing the audit log.
-  const emailOnly={...body,prompt:''};
   for (const queued of [false,true]) for (const outcome of ['expire','cancel','overlap']) {
     const report=(await pool.query(`INSERT INTO reports(name,query,owner_sub)
       VALUES ('manual','{"measures":["sales.revenue"]}',$1) RETURNING id`,[owner])).rows[0].id;

@@ -11451,3 +11451,12 @@ the example and missing member. The [model guide](/guide/semantic-model#review-a
 covers the separate checks for data and permissions. CI also runs the offline grading rehearsal and checks
 the built tool registry. The disposable worker exercise verifies disabled Chat and Admin requests leave
 chat, usage and audit counts unchanged and make no calls to the agent. Provider quality remains unmeasured.
+
+## 2026-12-29 · Disabled schedule owners and concurrent alert checks
+
+A disabled account could start receiving daily links again after reactivation. The worker now stops the
+matching [schedule](/guide/jobs#schedule-a-report) on confirmation from the local directory. The owner
+must save again after access returns. A temporary directory failure follows the existing failure policy.
+The worker exercise covers both account checks and confirms a single firing when two alert checks see
+the same threshold crossing. The isolated mail catcher received no link before a new save and one after it.
+This extends the [offline checks](https://github.com/zeshaq/cubebi/pull/166) for standalone operation.

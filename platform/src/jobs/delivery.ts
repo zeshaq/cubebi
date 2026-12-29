@@ -6,7 +6,7 @@ import { knownClaims } from '../directory.js';
 import { inSnapshot } from '../db.js';
 import { identityFor } from '../viewAs.js';
 import { sendReportMail, mailConfigured } from './mail.js';
-import { resolveOwner } from './owner.js';
+import { DisabledOwnerError, resolveOwner } from './owner.js';
 import { scheduledSummary } from './summary.js';
 import type { Handler } from './runner.js';
 
@@ -31,8 +31,19 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
     async run(job, signal) {
       if (!job.schedule_id || job.issuer !== provider.issuer || job.kind !== 'delivery')
         throw Error('Unknown schedule');
+      const stopForNoAccess = async () => {
+        if (signal.aborted) return;
+        await pool.query(
+          `UPDATE schedules SET state='stopped',reason='no_access',updated_at=now()
+           WHERE id=$1 AND state='active' AND kind='delivery' AND owner_sub=$2 AND target_id=$3 AND issuer=$4`,
+          [job.schedule_id, job.person_sub, job.target_id, job.issuer],
+        );
+      };
       const read = async () => {
-        const owner = await resolveOwner(directory, job.person_sub, signal, send);
+        const owner = await resolveOwner(directory, job.person_sub, signal, send).catch(async (error: unknown) => {
+          if (error instanceof DisabledOwnerError) await stopForNoAccess();
+          throw error;
+        });
         const { role, groups, country } = identityFor(owner);
         const context = JSON.stringify({ role, groups: [...groups].sort(), country });
         const target = await inSnapshot(pool, async (db) => {
@@ -52,10 +63,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
         });
         signal.throwIfAborted();
         if (!target) {
-          await pool.query(
-            "UPDATE schedules SET state='stopped',reason='no_access',updated_at=now() WHERE id=$1 AND state='active'",
-            [job.schedule_id],
-          );
+          await stopForNoAccess();
           throw Error('Access unavailable');
         }
         if (target.email && (!owner.email || env.CUBEBI_MAIL_ENABLED !== 'true' || !mailConfigured()))
