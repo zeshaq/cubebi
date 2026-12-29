@@ -15,7 +15,7 @@ export function unreadRefresh(refresh) {
   }
   function navigate(hash) {
     if (!/^#\/dashboards(?:[/?]|$)/.test(hash)) return now();
-    const left = last + 5000 - performance.now();
+    const left = last + 10000 - performance.now();
     if (left <= 0) now();
     else timer ??= setTimeout(now, left);
   }

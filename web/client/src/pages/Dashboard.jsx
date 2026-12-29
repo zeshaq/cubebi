@@ -411,7 +411,9 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   const writes = !paper && roleWrites && mayEdit(d);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [selectedReport, selectReport] = useState('');
-  const [reports, setReports] = useState([]);
+  const [reports, setReports] = useState(null);
+  const [reportError, setReportError] = useState(null);
+  const [reportAttempt, setReportAttempt] = useState(0);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
   const [transition, setTransition] = useState(false);
@@ -505,17 +507,22 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
       throw e;
     }
   };
-  const load = (signal = access.signal) => readAgain({ signal, dashboardNavigation: !editing })
-    .catch(e => { if (!signal.aborted) setLoadError(e.message); });
+  const navigation = useRef(null);
+  const load = () => {
+    navigation.current?.abort();
+    navigation.current = new AbortController();
+    const signal = AbortSignal.any([navigation.current.signal, access.signal]);
+    readAgain({ signal, dashboardNavigation: !editing })
+      .catch(e => { if (!signal.aborted) setLoadError(e.message); });
+  };
   useEffect(() => {
     alive.current = true;
-    const controller = new AbortController();
-    load(AbortSignal.any([controller.signal, access.signal]));
+    load();
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
       alive.current = false;
-      controller.abort();
+      navigation.current?.abort();
       delAbort.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -523,14 +530,18 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
 
   useEffect(() => {
     selectReport('');
-    setReports([]);
+    setReports(null);
+    setReportError(null);
     if (!isEditing) return;
     const controller = new AbortController();
-    api.get('/api/reports', { signal: controller.signal }).then(list => {
-      if (!controller.signal.aborted) setReports(list);
-    }).catch(() => {});
+    const signal = AbortSignal.any([controller.signal, access.signal]);
+    api.get('/api/reports', { signal }).then(list => {
+      if (!signal.aborted) setReports(list);
+    }).catch(error => {
+      if (!signal.aborted) setReportError(error.message);
+    });
     return () => controller.abort();
-  }, [id, isEditing]);
+  }, [id, isEditing, reportAttempt, access]);
 
   // For the app around the page: a change in the queue, or one that failed and was not settled, is not loaded away (a change
   // that was saved and only not read again is). Left with changes still in the queue, it says so until they have ended.
@@ -644,7 +655,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
       const tile = current.current.items.find((item) => 'tile-' + item.id === change.widgetId);
       return tile ? nameOf(tile) : '';
     }
-    if (change.kind === 'add') return reports.find((c) => c.id === change.reportId)?.name || '';
+    if (change.kind === 'add') return reports?.find((c) => c.id === change.reportId)?.name || '';
     const item = current.current?.items.find((i) => i.id === change.itemId);
     return item ? nameOf(item) : '';
   };
@@ -1118,17 +1129,22 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
             value={fieldValue('description')}
             onLeave={leaveField('description')}
           />
+          {reportError && (isRoleRefusal(reportError) ? <NoAccess compact /> :
+            <ErrorState what="Saved reports could not be loaded" message={reportError}
+              onRetry={() => setReportAttempt(n => n + 1)} />)}
           <select
             ref={addRef}
+            disabled={!reports}
+            aria-busy={!reports && !reportError}
             aria-label={strings.addReportLabel}
             value={selectedReport}
             onChange={e => selectReport(e.target.value)}
           >
-            <option value="">{strings.addReport}</option>
-            {reports.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="">{!reports && !reportError ? 'Loading saved reports…' : strings.addReport}</option>
+            {reports?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <Button disabled={!selectedReport} onClick={() => {
-            const report = reports.find(x => String(x.id) === selectedReport);
+          <Button disabled={!reports || !selectedReport} onClick={() => {
+            const report = reports?.find(x => String(x.id) === selectedReport);
             if (report) save({ kind: 'add', reportId: report.id, width: addWidth(report) });
             selectReport('');
             addRef.current?.focus();

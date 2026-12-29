@@ -238,13 +238,13 @@ test('dashboard navigation spaces fresh reads only for the remainder of a busy i
     return new Response(null, { status, headers: { 'X-CubeBI-Read-Pressure': hint } });
   };
   for (const hint of ['no', 'busy', 'unexpected', 'busy']) await navigate(() => read(hint), undefined, current);
-  assert.deepEqual(calls, [100, 400, 3900, 4200]);
-  assert.deepEqual(waits, [3200]);
+  assert.deepEqual(calls, [100, 400, 3800, 4100]);
+  assert.deepEqual(waits, [3100]);
   now += 5000;
   assert.equal((await navigate(() => read('busy', 403), undefined, current)).status, 403);
   await navigate(() => read('busy'), undefined, current);
   await dashboardNavigation(ms => waits.push(ms))(() => read('busy'), undefined, current);
-  assert.deepEqual(waits, [3200]);
+  assert.deepEqual(waits, [3100]);
 });
 
 test('a cancelled, superseded or changed session sends no delayed navigation read', async () => {
@@ -276,4 +276,64 @@ test('an older dashboard response cannot overwrite a newer pacing decision', asy
   await stale;
   await navigate(() => new Response(), undefined, current);
   assert.deepEqual(waits, []);
+});
+
+test('a busy navigation followed by one limited tile honors Retry-After and bounds only extra jitter', async t => {
+  const isolated = await import('../../web/client/src/readBackoff.js?combined');
+  let now = 0;
+  t.mock.getter(globalThis, 'performance', () => ({ now: () => now }));
+  t.mock.method(Math, 'random', () => 0.999);
+  const waits = [];
+  const wait = ms => { waits.push(ms); now += ms; };
+  const navigate = isolated.dashboardNavigation(wait);
+  await navigate(() => new Response(null, { headers: { 'X-CubeBI-Read-Pressure': 'busy' } }), undefined, current);
+  now += 100;
+  await navigate(() => new Response(), undefined, current);
+  const replies = [limit(), new Response()];
+  await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
+  assert.deepEqual(waits, [3300, 1249]);
+  assert.equal(now, 4649);
+  now += 2000;
+  replies.push(limit('3'), new Response());
+  await isolated.readWithBackoff(url, get, undefined, current, () => replies.shift(), wait);
+  assert.equal(waits.at(-1), 4498);
+});
+
+test('finish abandoned response streams but preserve the terminal error and the last reply of an old session', async () => {
+  const limited = () => new Response('slow down', { status: 429, headers: { 'Retry-After': '1' } });
+  const replaced = limited();
+  const terminal = new Response('role refusal', { status: 403 });
+  const replies = [replaced, terminal];
+  const result = await readWithBackoff(url, get, undefined, current, () => replies.shift(), () => {});
+  assert.equal(replaced.bodyUsed, true);
+  assert.equal(result.status, 403);
+  assert.equal(await result.text(), 'role refusal');
+
+  let active = true;
+  const old = limited();
+  const last = await readWithBackoff(url, get, undefined, () => active, () => old, () => { active = false; });
+  assert.equal(await last.text(), 'slow down');
+
+  const dropped = limited();
+  const controller = new AbortController();
+  await assert.rejects(readWithBackoff(url, get, controller.signal, current, () => dropped, () => controller.abort()),
+    { name: 'AbortError' });
+  assert.equal(dropped.bodyUsed, true);
+});
+
+test('stop draining a discarded response at the size or time bound', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const size of [8192, 0]) {
+    let cancelled = false;
+    const body = new ReadableStream({
+      start(c) { if (size) c.enqueue(new Uint8Array(size)); },
+      cancel() { cancelled = true; },
+    });
+    const replies = [new Response(body, { status: 502 }), new Response()];
+    const result = await readWithBackoff(url, get, undefined, current, () => replies.shift(), () => {});
+    assert.equal(result.status, 200);
+    assert.equal(cancelled, size > 0);
+    t.mock.timers.tick(2000);
+    assert.equal(cancelled, true);
+  }
 });

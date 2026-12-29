@@ -62,15 +62,15 @@ test('quick dashboard visits share the next count, with no polling or moving dea
   navigate('#/dashboards');
   tick(30);
   navigate('#/dashboards/7?view=one');
-  tick(4969);
+  tick(9969);
   navigate('#/dashboards');
   assert.deepEqual(calls, [0]);
   tick(1);
-  assert.deepEqual(calls, [0, 5000]);
-  tick(6000);
-  assert.deepEqual(calls, [0, 5000]);
+  assert.deepEqual(calls, [0, 10000]);
+  tick(11000);
+  assert.deepEqual(calls, [0, 10000]);
   navigate('#/dashboards/8');
-  assert.deepEqual(calls, [0, 5000, 11000]);
+  assert.deepEqual(calls, [0, 10000, 21000]);
 });
 
 test('inbox navigation, tab focus or an inbox change refresh immediately and cancel the pending count', t => {
@@ -82,11 +82,11 @@ test('inbox navigation, tab focus or an inbox change refresh immediately and can
   navigate('#/dashboards/1');
   tick(20);
   now();
-  tick(6000);
+  tick(11000);
   assert.deepEqual(calls, [0, 10, 30]);
   now();
   navigate('#/dashboards');
   cancel();
-  tick(6000);
-  assert.deepEqual(calls, [0, 10, 30, 6030]);
+  tick(11000);
+  assert.deepEqual(calls, [0, 10, 30, 11030]);
 });

@@ -20,16 +20,19 @@ export default function Dashboards({ navigate }) {
   const [accessChoice, setAccessChoice] = useState('private');
   const [error, setError] = useState(null);
   const [failed, setFailed] = useState(null);
-  const load = (signal) => {
+  const navigation = useRef(null);
+  const load = () => {
+    navigation.current?.abort();
+    navigation.current = new AbortController();
+    const { signal } = navigation.current;
     setFailed(null);
     api.get('/api/dashboards', { dashboardNavigation: true, signal })
       .then(list => { if (!signal?.aborted) setList(list); })
       .catch(e => { if (!signal?.aborted) setFailed(e.message); });
   };
   useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
-    return () => controller.abort();
+    load();
+    return () => navigation.current?.abort();
   }, []);
   const submit = async () => {
     // A second submit can arrive before React disables the form. Keep the
@@ -65,7 +68,7 @@ export default function Dashboards({ navigate }) {
       />
       {can('content.write') && <ImportContent onImported={id => navigate('#/dashboards/' + id)} />}
       {error && (isRoleRefusal(error) ? <NoAccess compact /> : <ErrorState what="The dashboard could not be created" message={error} onRetry={submit} />)}
-      {failed && (isRoleRefusal(failed) ? <NoAccess compact /> : <ErrorState what="The dashboards could not be loaded" message={failed} onRetry={() => load()} />)}
+      {failed && (isRoleRefusal(failed) ? <NoAccess compact /> : <ErrorState what="The dashboards could not be loaded" message={failed} onRetry={load} />)}
       {!list && !failed && <Skeleton lines={3} block />}
       {list?.length === 0 && <EmptyState message="No dashboards yet." />}
       <div className="grid-cards">

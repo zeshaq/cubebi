@@ -16,6 +16,27 @@ async function coldCube(url, response) {
   return typeof body?.error === 'string' && body.error.includes('No pre-aggregation partitions were built yet');
 }
 
+// A response replaced by a retry still holds its fetch stream. Finish small
+// gateway replies without waiting on them in the read path. Stop reading a
+// larger body. The caller still receives every terminal response untouched.
+async function discardReply(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  const timeout = setTimeout(() => { void reader.cancel().catch(() => {}); }, 2000);
+  try {
+    let bytes = 0;
+    while (bytes < 4096) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      bytes += value.byteLength;
+    }
+    await reader.cancel();
+  } finally {
+    clearTimeout(timeout);
+    reader.releaseLock();
+  }
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
@@ -31,6 +52,9 @@ function pause(ms, signal) {
   });
 }
 
+// As with the existing retry window, keep only timing information in this tab.
+let pacedUntil = -Infinity;
+
 // Space successive list and detail navigations in this tab only when the
 // last authorized response reported pressure. Measure from the request start
 // so time spent loading or reading a page already counts toward the interval.
@@ -45,9 +69,12 @@ export function dashboardNavigation(wait = pause) {
     signal?.throwIfAborted();
     if (!current() || id !== latest) throw new DOMException('Dashboard navigation changed', 'AbortError');
     const started = performance.now();
+    // After a substantial wait, reserve the next second for a possible
+    // rate-limited list, detail or tile. Only the extra random delay changes.
+    if (delay >= 1500) pacedUntil = started + 1000;
     const response = await read();
     if (current() && !signal?.aborted && id === latest) {
-      next = response.ok && response.headers.get('X-CubeBI-Read-Pressure') === 'busy' ? started + 3500 : 0;
+      next = response.ok && response.headers.get('X-CubeBI-Read-Pressure') === 'busy' ? started + 3400 : 0;
     }
     return response;
   };
@@ -69,27 +96,34 @@ export async function readWithBackoff(url, init, signal, stillCurrent, send, wai
   let startup = 0;
   let limited = 0;
   while (stillCurrent()) {
-    if (response.status === 429) {
+    let delay;
+    const traffic = response.status === 429;
+    if (traffic) {
       const seconds = response.headers.get('Retry-After');
       if (limited >= retrySpreads.length || !/^[1-3]$/.test(seconds)) break;
       const now = performance.now();
       const quiet = trafficWaits === 0 && now - lastLimitAt >= 2000;
-      const spread = limited === 0 && quiet ? 1500 : retrySpreads[limited];
+      const quietSpread = now < pacedUntil ? 250 : 1500;
+      const spread = limited === 0 && quiet ? quietSpread : retrySpreads[limited];
       lastLimitAt = now;
       limited++;
-      const delay = Number(seconds) * 1000 + Math.floor(Math.random() * spread);
+      delay = Number(seconds) * 1000 + Math.floor(Math.random() * spread);
       trafficWaits++;
-      try {
-        await wait(delay, signal);
-      } finally {
-        trafficWaits--;
-      }
     } else {
       if (!url.startsWith('/cubejs-api/') || startup >= startupDelays.length || !(await coldCube(url, response))) break;
-      await wait(startupDelays[startup++], signal);
+      delay = startupDelays[startup++];
     }
-    signal?.throwIfAborted();
+    try {
+      await wait(delay, signal);
+      signal?.throwIfAborted();
+    } catch (error) {
+      void discardReply(response).catch(() => {});
+      throw error;
+    } finally {
+      if (traffic) trafficWaits--;
+    }
     if (!stillCurrent()) break;
+    void discardReply(response).catch(() => {});
     response = await send();
   }
   return response;

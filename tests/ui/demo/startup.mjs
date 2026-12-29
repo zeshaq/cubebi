@@ -75,3 +75,78 @@ export async function startupChecks(page, loads, intercept) {
     console.log(label, 'dashboard startup checks passed');
   }
 }
+
+// A user can leave an error page during a manual retry. The scheduled retry
+// must belong to that page, even if the next page is another dashboard.
+export async function navigationChecks(page, intercept, me) {
+  const list = '/api/dashboards';
+  const detail = list + '/1';
+  const requests = new Map([[list, 0], [detail, 0]]);
+  intercept((url, res) => {
+    if (!requests.has(url.pathname)) return false;
+    const n = requests.get(url.pathname) + 1;
+    requests.set(url.pathname, n);
+    if (n > 2) return false;
+    const status = n === 1 ? 503 : 429;
+    if (status === 429) res.setHeader('Retry-After', '1');
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: 'Please try later' }));
+    return true;
+  });
+  for (const path of requests.keys()) {
+    page.allowStatus(path, 503);
+    page.allowStatus(path, 429);
+  }
+  await page.goto('#/dashboards');
+  for (const [path, next] of [[list, '#/dashboards/1'], [detail, '#/inbox']]) {
+    await page.waitFor(() => document.querySelector('.error-state button'), 'manual retry available');
+    await page.click('.error-state button', 'Try again');
+    const seen = () => page.requests.some(r => r.path === path && r.status === 429);
+    for (let i = 0; !seen() && i < 120; i++) await new Promise(done => setTimeout(done, 25));
+    assert.ok(seen(), path + ' manual retry received a traffic limit');
+    await page.follow(next);
+  }
+  // One second plus the maximum five-second spread on a busy tab.
+  await new Promise(done => setTimeout(done, 6200));
+  assert.deepEqual([...requests.values()], [2, 2]);
+  console.log('dashboard list and detail retry cancellation passed');
+
+  const reports = '/api/reports';
+  const editable = { ...dashboard, access: 'edit', items: [], item_count: 0, layout: null, revision: 1, published_version: 1 };
+  let reads = 0;
+  intercept((url, res) => {
+    if (url.pathname === reports) {
+      reads++;
+      if (reads !== 2) return false;
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '1' });
+      res.end(JSON.stringify({ error: errors[429] }));
+      return true;
+    }
+    if (![detail, detail + '/draft'].includes(url.pathname)) return false;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(editable));
+    return true;
+  });
+  me.permissions.push('content.write');
+  try {
+    page.allowStatus(reports, 429);
+    await page.goto('#/dashboards/1');
+    assert.equal(reads, 0);
+    await page.click('.page-actions button', 'Edit');
+    await page.waitFor(() => document.querySelector('.toolbar select option:nth-child(2)'), 'report picker initially ready');
+    await page.click('.page-actions button', 'Done');
+    await page.waitFor(() => !document.querySelector('.toolbar select'), 'report picker closed');
+    await page.click('.page-actions button', 'Edit');
+    await page.waitFor(() => document.querySelector('.toolbar .error-state button'), 'failed picker offers a retry');
+    assert.equal(await page.count('.toolbar select option:nth-child(2)'), 0);
+    await page.click('.toolbar .error-state button', 'Try again');
+    await page.waitFor(() => document.querySelector('.toolbar select option:nth-child(2)'), 'second edit recovered');
+    assert.equal(reads, 3);
+    assert.equal(await page.count('.toolbar .error-state'), 0);
+    assert.deepEqual(page.problems, []);
+    console.log('dashboard saved report picker retry passed');
+  } finally {
+    me.permissions.pop();
+    intercept(undefined);
+  }
+}
