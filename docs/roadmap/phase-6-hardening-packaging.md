@@ -72,10 +72,10 @@ Standalone follow-up, 2026-12-28. Dashboard reads and Cube queries now use
 [bounded retries](/guide/dashboards) after short traffic-limit refusals.
 As of 2026-12-29, a traffic limit during Cube startup no longer ends recovery early. The client keeps a separate count for each kind of retry.
 The initial model field request now also recovers from traffic limits and temporary gateway errors before tiles load.
-After eight quiet seconds, one read per page can retry with a shorter random delay. Concurrent reads retain the wider delay. Server budgets are unchanged. See the [measured workload](/runbooks/standalone-acceptance#workload) before changing the eight-user planning assumption.
+After eight quiet seconds, one read per page can retry with a shorter random delay. Concurrent reads retain the wider delay. Server budgets are unchanged. See the [measured workload](/runbooks/standalone-v1-assessment#workload) before changing the eight-user planning assumption.
 
 The 2026-12-25 review identified **four release blockers** (6.7.1–6.7.4) and **four follow-ups** (6.7.5–6.7.8).
-Development regression tests cover all eight tasks. The [standalone acceptance](/runbooks/standalone-acceptance) record distinguishes the four blocker checks on the isolated copy from deployment acceptance.
+Development regression tests cover all eight tasks. The [standalone acceptance](/runbooks/standalone-v1-assessment) record distinguishes the four blocker checks on the isolated copy from deployment acceptance.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
@@ -145,3 +145,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2026-12-28: Completed 6.1.3 with a separate CI job for the nine built images and both digest-pinned upstream images. Missing images and scanner errors fail the job. Trivy findings remain report-only. Independent review and resolution of high-severity findings remain open under 6.1.7.
 - 2026-12-28 · For 6.7.4, fit printed charts between the two 12 mm margins on landscape A4. Give compact dashboard charts enough height for the eight category labels in the regression case. Check the rightmost value in both dashboard and single-tile exports.
 - 2026-12-29 · Recorded the [standalone acceptance](/runbooks/standalone-acceptance) decision on [`7f921e5`](https://github.com/zeshaq/cubebi/commit/7f921e541cf049fd490ccebf4fc071376b52e5f0). The deployment profile, independent review, trusted signing and publication decisions remain open.
+- 2026-12-29 · The [standalone v1.0 assessment](/runbooks/standalone-v1-assessment) covers [`fcdd7ab`](https://github.com/zeshaq/cubebi/commit/fcdd7abd217a245c4979cbd7eefdc7b658873223). The production hold remains. Keep 6.1.5, 6.1.7, 6.3.2 and 6.6.5 open for deployment-specific acceptance, independent clearance, publisher verification and release approval.

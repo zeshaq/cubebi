@@ -11469,3 +11469,19 @@ Simultaneous reads and second retries retain their wider windows. Tests cover th
 the retry limits and the desktop and narrow dashboard views. Browser tests now mix temporary startup
 failures with rate limits in both orders and verify that a subsequent refusal stops retries on that tile.
 The full browser workload remains the basis for sizing.
+
+## 2026-12-29 · Standalone PostgreSQL qualification
+
+The [v1.0 assessment](/runbooks/standalone-v1-assessment) records a **NO-GO for production** on [`fcdd7ab`](https://github.com/zeshaq/cubebi/commit/fcdd7abd217a245c4979cbd7eefdc7b658873223).
+The private nine-image build included the [guide updates](https://github.com/zeshaq/cubebi/pull/165),
+[model and AI-off checks](https://github.com/zeshaq/cubebi/pull/166),
+[disabled schedule owner fix](https://github.com/zeshaq/cubebi/pull/167)
+and [browser retry change](https://github.com/zeshaq/cubebi/pull/168).
+The [21 roadmap decisions](/runbooks/standalone-v1-assessment#the-21-roadmap-decisions) separate
+the two completed documentation tasks from open work.
+
+Upgrade and rollback passed on isolated storage. The eight-hour test with 16 users completed
+without errors. In the separate stress test, dashboard p95 was 1,133 ms
+for eight paced users and 6,066 ms for eight rapid users. Keep the pilot unchanged
+and review [the workload results](/runbooks/standalone-v1-assessment#workload) before sizing a target host.
+The development package remains private. Release signing, transfer and publication require separate approval.

@@ -1,5 +1,7 @@
 # Standalone production assessment
 
+> This is the historical assessment of `7f921e5`. See the [latest standalone assessment](standalone-v1-assessment) for the current decision.
+
 **29 December 2026 · NO-GO for production.** Keep the existing pilot unchanged, keep AI disabled and continue rehearsals on isolated copies. Use eight active users with time between actions as the planning assumption. Test on the intended host before promising capacity.
 
 **20 of 25 findings passed on the isolated candidate.** Three passed in part and two remain open. The [finding table](#the-25-review-findings) gives the evidence for each decision.

@@ -4,7 +4,7 @@ The base stack includes PostgreSQL, Cube, Keycloak and the app. You can build an
 
 ## Test candidate and release acceptance
 
-**Production hold.** See the [current standalone acceptance record](standalone-acceptance) for the tested commit, remaining decisions and rollback limits. Keep the existing pilot unchanged.
+**Production hold.** See the [current standalone acceptance record](standalone-v1-assessment) for the tested commit, remaining decisions and rollback limits. Keep the existing pilot unchanged.
 
 ### Earlier transfer rehearsal
 
