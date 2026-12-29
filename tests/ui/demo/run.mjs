@@ -1,4 +1,4 @@
-import { startupChecks } from './startup.mjs';
+import { navigationChecks, startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
@@ -177,6 +177,7 @@ try {
   page = await browser.newPage({ theme: 'light', width: 'desktop' });
   if (process.argv.includes('--release')) {
     await startupChecks(page, loads, handler => { startupReply = handler; });
+    await navigationChecks(page, handler => { startupReply = handler; }, me);
     await browser.closePage(page);
     startupReply = undefined;
     loads.length = 0;

@@ -20,11 +20,20 @@ export default function Dashboards({ navigate }) {
   const [accessChoice, setAccessChoice] = useState('private');
   const [error, setError] = useState(null);
   const [failed, setFailed] = useState(null);
+  const navigation = useRef(null);
   const load = () => {
+    navigation.current?.abort();
+    navigation.current = new AbortController();
+    const { signal } = navigation.current;
     setFailed(null);
-    api.get('/api/dashboards').then(setList).catch((e) => setFailed(e.message));
+    api.get('/api/dashboards', { dashboardNavigation: true, signal })
+      .then(list => { if (!signal?.aborted) setList(list); })
+      .catch(e => { if (!signal?.aborted) setFailed(e.message); });
   };
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    return () => navigation.current?.abort();
+  }, []);
   const submit = async () => {
     // A second submit can arrive before React disables the form. Keep the
     // lock through navigation after success, but let the user retry a failure.

@@ -78,7 +78,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // unchanged; this guard stays for requests from inside the network.
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts), config.publicUrl, config.port));
   if (process.env.CUBEBI_OBSERVABILITY === 'true') app.use(observeRequest);
-  if (config.publicUrl.startsWith('https:')) app.use(requestLimits());
+  if (config.publicUrl.startsWith('https:')) app.use(requestLimits(undefined, !config.governed));
 
   // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of the identity provider at start. Its
   // settings, the client secret and the cookies' prefix come from the configuration (plan 1.4 package 4, ADR 0035).

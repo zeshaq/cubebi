@@ -41,11 +41,20 @@ viewer while keeping the draft. The draft bar shows the state — for example
   **Off** to disable it. The first automatic read and a catch-up after
   a hidden tab returns can start up to five seconds later to spread the
   load. An in-progress refresh must finish before the next interval starts.
-  When many people share a connection, a traffic
-  limit can delay loading. The standalone browser client retries dashboard
+  When many people share a connection, a traffic limit can delay loading.
+  When a standalone HTTPS server reports high demand, the browser uses
+  3.4-second intervals for up to two more quick dashboard visits.
+  Loading and reading the previous page count toward the wait. During the
+  final second, a dashboard can start loading its tiles in stages. Each
+  visit still checks access and requests current data.
+  The standalone browser client retries dashboard
   reads, model field requests and tile queries up to twice when the server
-  asks it to wait 1–3 seconds. After eight seconds without a traffic retry,
-  the first affected read on the page adds up to 1.5 seconds of random delay.
+  asks it to wait 1–3 seconds. After two seconds without a new limit,
+  the first affected read can use a shorter delay if no other read on the page
+  is waiting for a traffic retry. It adds up to 1.5 seconds of random delay.
+  If the browser already waited at least 1.5 seconds before navigating,
+  a first short retry in the following second adds at most 250 ms of random
+  delay. The full server wait still applies.
   Other reads in the burst can add up to five seconds on their first retry.
   Second retries add up to three seconds. If Cube is restarting,
   the browser can spend up to 90 seconds waiting to retry the model

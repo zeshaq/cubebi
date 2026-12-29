@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { requestLimits } from '../src/requestLimits.js';
 
-function service() {
+function service(suggestPacing = false) {
   let clock = 0;
-  const limits = requestLimits(() => clock);
-  function ask(path: string, peer = '192.0.2.1', forwarded = '') {
+  const limits = requestLimits(() => clock, suggestPacing);
+  function ask(path: string, peer = '192.0.2.1', forwarded = '', method = 'GET') {
     const headers: Record<string, string> = {};
     let status = 0;
     const response = {
+      locals: {} as { dashboardPressure?: boolean },
       set(key: string, value: string) {
         headers[key] = value;
         return this;
@@ -22,6 +23,7 @@ function service() {
       },
     };
     const request = {
+      method,
       path,
       socket: { remoteAddress: '127.0.0.1' },
       get(name: string) {
@@ -32,7 +34,7 @@ function service() {
       status = 200;
     };
     limits(request as unknown as Request, response as unknown as Response, next);
-    return { status, headers };
+    return { status, headers, ...response.locals };
   }
   return {
     ask,
@@ -57,6 +59,26 @@ describe('HTTPS request budgets', () => {
     advance(1000);
     expect(ask('/api/auth/callback').status).toBe(200);
     expect(ask('/api/auth/login').status).toBe(429);
+  });
+
+  it('suggests pacing only on admitted GETs under pressure without changing the shared budget', () => {
+    const { ask, advance } = service(true);
+    const path = '/api/dashboards';
+    for (let i = 0; i < 100; i++) expect(ask(path).dashboardPressure).toBeUndefined();
+    expect(ask(path)).toEqual({ status: 200, headers: {}, dashboardPressure: true });
+    expect(ask(path, undefined, '', 'POST').dashboardPressure).toBeUndefined();
+    expect(ask('/api/auth/login').dashboardPressure).toBeUndefined();
+    expect(ask(path, '192.0.2.2').dashboardPressure).toBeUndefined();
+    for (let i = 102; i < 300; i++) expect(ask('/cubejs-api/v1/load').status).toBe(200);
+    expect(ask(path)).toEqual({ status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1' } });
+    advance(50);
+    expect(ask(path).dashboardPressure).toBe(true);
+    expect(ask(path).status).toBe(429);
+    advance(15000);
+    expect(ask(path)).toEqual({ status: 200, headers: {} });
+
+    const quiet = service();
+    for (let i = 0; i < 130; i++) expect(quiet.ask(path).dashboardPressure).toBeUndefined();
   });
 
   it('shares the API budget across dashboard and Cube routes, ignoring arbitrary forwarded identities', () => {

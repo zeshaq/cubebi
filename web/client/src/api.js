@@ -1,5 +1,5 @@
 import { RETURN_KEY, toKeep } from './components/returnRoute.js';
-import { readWithBackoff } from './readBackoff.js';
+import { dashboardNavigation, readWithBackoff } from './readBackoff.js';
 import cube from '@cubejs-client/core';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -32,12 +32,14 @@ export function can(permission) {
 }
 
 let currentUser = null;
+let dashboardReads = dashboardNavigation();
 
 export function currentMe() {
   return currentUser;
 }
 
 export function setSession(user) {
+  dashboardReads = dashboardNavigation();
   metaPromise = undefined;
   currentUser = user ? { governed: user.governed === true, downloads: user.downloads === true, sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
   csrfToken = user?.csrfToken || '';
@@ -178,10 +180,19 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   const token = csrfToken;
   const governedRead = session?.governed && url.startsWith('/cubejs-api/');
   const send = () => fetch(url, governedRead ? { ...init, cache: 'no-store' } : init);
-  const res = session && !session.governed
-    ? await readWithBackoff(url, init, init.signal ?? options.signal,
-      () => currentUser === session && token === csrfToken, send)
-    : await send();
+  const current = () => currentUser === session && token === csrfToken;
+  const signal = init.signal ?? options.signal;
+  const standalone = session && !session.governed;
+  const read = () => standalone ? readWithBackoff(url, init, signal, current, send) : send();
+  let res;
+  if (standalone && options.dashboardNavigation && init.method === 'GET') {
+    res = await dashboardReads.navigate(read, signal, current, url !== '/api/dashboards');
+  } else if (standalone && (init.method === 'GET' || init.method === 'POST')
+      && /^\/cubejs-api\/v1\/(?:load|cubesql)(?:\?|$)/.test(url)) {
+    res = await dashboardReads.tile(read, signal, current);
+  } else {
+    res = await read();
+  }
   if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
   if (res.status === 403) {
     // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).
@@ -251,7 +262,10 @@ async function req(method, url, body, options = {}) {
     credentials: 'same-origin',
     ...(options.stream || options.cancelOnAbort ? { signal: options.signal, redirect: 'error' } : {}),
     body: options.rawFile ? body : body !== undefined ? JSON.stringify(body) : undefined,
-  }, { redirect401: options.redirect401, signal: options.signal, onWait: options.onWait });
+  }, {
+    redirect401: options.redirect401, signal: options.signal, onWait: options.onWait,
+    dashboardNavigation: options.dashboardNavigation,
+  });
   if (res.status === 204) return null;
   if (options.stream && res.ok) return res.body;
   if (options.binary && res.ok) return res.blob();

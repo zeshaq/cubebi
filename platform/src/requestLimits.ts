@@ -40,14 +40,15 @@ function limiter(burst: number, perSecond: number) {
     }
     budget.remaining = Math.min(burst, budget.remaining + (now - budget.at) / period);
     budget.at = now;
-    if (budget.remaining < 1) return Math.ceil(((1 - budget.remaining) * period) / 1000);
+    if (budget.remaining < 1) return { wait: Math.ceil(((1 - budget.remaining) * period) / 1000), busy: true };
     budget.remaining--;
-    return 0;
+    // Leave headroom for subsequent tile reads. This advisory does not change admission.
+    return { wait: 0, busy: budget.remaining < (burst * 2) / 3 };
   };
 }
 
 /** Install on the private platform behind the HTTPS proxy, before the session lookup. */
-export function requestLimits(now = () => performance.now()): RequestHandler {
+export function requestLimits(now = () => performance.now(), suggestPacing = false): RequestHandler {
   const login = limiter(30, 0.5);
   const api = limiter(300, 20);
   return (req, res, next) => {
@@ -55,8 +56,11 @@ export function requestLimits(now = () => performance.now()): RequestHandler {
     const ip = req.get('X-CubeBI-Client-IP');
     const address = ip && isIP(ip) ? ip : (req.socket.remoteAddress ?? 'unknown');
     const take = req.path === '/api/auth/login' || req.path === '/api/auth/callback' ? login : api;
-    const wait = take(clientKey(address), now());
-    if (!wait) return next();
+    const { wait, busy } = take(clientKey(address), now());
+    if (!wait) {
+      if (suggestPacing && take === api && busy && req.method === 'GET') res.locals.dashboardPressure = true;
+      return next();
+    }
     res
       .set('Cache-Control', 'no-store')
       .set('Retry-After', String(wait))
