@@ -42,7 +42,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ✅ |
 | 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ✅ |
 | 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ✅ |
-| 3.3.4 | Prompt caching: cache stable tools and system instructions, keeping the user-specific catalogue outside the prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
+| 3.3.4 | Prompt caching: cache stable tools and system instructions, keeping the user-specific catalogue outside the prefix; verify cache hits in the usage records. Offline tests cover the prefix and stored usage. Actual provider hits remain unverified. | S | 3.3.2, 3.1.3 | ☐ |
 
 **3.3.4 is partly complete.** Static tools and instructions request ephemeral caching. Synthetic streams verify usage and cost accounting. A real provider cache hit in the usage records is still required.
 
@@ -72,7 +72,7 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ✅ |
 | 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run. The offline runner previews spend and tests exact grading and structured judge responses. An unpaid preflight refuses the live address and a paid run. Live chat and judge evaluation on a copy remain open. | M | 3.6.1 | ☐ |
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
-| 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
+| 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score. CI and manual dispatch run the offline rehearsal and tool preflight. Provider comparison is still open. | S | 3.6.3 | ☐ |
 
 The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The proposed class criteria in `tests/evals/README.md` require three repetitions of every question (R18). An approved provider run, cost reconciliation and O5 decision remain open. Offline fixtures cannot establish model quality.
 
@@ -105,7 +105,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update. [Chat](/guide/chat-history), [configuration](/guide/agent-config), [limits](/guide/ai-usage), [off switch](/guide/ai-check) and [architecture](/design/platform#ai-design) for the supported profile. | M | all | ✅ |
-| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer | S | all | ☐ |
+| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer. The isolated worker suite checks disabled Chat and Admin routes without sending requests or writing records. A live answer remains unverified. | S | all | ☐ |
 | 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

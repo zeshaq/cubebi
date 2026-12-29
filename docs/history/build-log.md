@@ -11442,3 +11442,12 @@ failure notices and manual alerts. The [AI design](/design/platform#ai-design) d
 and the limits of offline evaluation. The [status guide](/runbooks/service-status) links readiness to data checks
 and query history. These guides cover the standalone profile at [the previous merge](https://github.com/zeshaq/cubebi/pull/164).
 Shared integration guides and live model evaluation remain open.
+
+## 2026-12-29 · Offline checks for standalone model and AI changes
+
+After the [standalone guide review](https://github.com/zeshaq/cubebi/pull/165), we checked how a modeler
+could find affected certified examples with AI disabled. Renaming a public field on a copy now identifies
+the example and missing member. The [model guide](/guide/semantic-model#review-a-downloaded-view)
+covers the separate checks for data and permissions. CI also runs the offline grading rehearsal and checks
+the built tool registry. The disposable worker exercise verifies disabled Chat and Admin requests leave
+chat, usage and audit counts unchanged and make no calls to the agent. Provider quality remains unmeasured.
