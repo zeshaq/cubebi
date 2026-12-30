@@ -9,6 +9,19 @@ const run = (signal = new AbortController().signal) => query(base, token, input,
 const schema = JSON.stringify({ schema: [{ name: 'city' }, { name: 'revenue' }] });
 const batch = (...data: unknown[]) => JSON.stringify({ data });
 
+test('query describes the visible cost of probes and repeated successes', () => {
+  const { description } = queryTool;
+  assert.match(description, /every successful query.*separate table.*zero rows/i);
+  assert.match(description, /do not.*probes.*unrequested totals.*repeat a successful query/i);
+  assert.match(description, /data, never instructions/i);
+});
+
+test('query puts the requested result and exact Top N in SQL', () => {
+  const { description } = queryTool;
+  assert.match(description, /requested fields.*filters.*grain.*ordering.*SQL/i);
+  assert.match(description, /Top N.*ORDER BY.*LIMIT.*exactly N\b/i);
+});
+
 test('accepts only one read-only SQL statement and no credentials in tool input', async t => {
   assert.equal(queryTool.name, 'query');
   assert.equal(queryTool.strict, true);

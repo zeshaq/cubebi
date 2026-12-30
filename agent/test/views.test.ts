@@ -9,6 +9,13 @@ const visible = { public: true, isVisible: true };
 const member = { ...visible, name: 'sales.count', description: 'Orders', type: 'number' };
 const view = { ...visible, name: 'sales', type: 'view', measures: [member] };
 
+test('list_views directs planning to visible metadata before querying', () => {
+  const { description } = listViewsTool;
+  assert.match(description, /plan.*visible metadata.*before querying/i);
+  assert.match(description, /exact names/i);
+  assert.match(description, /data, never instructions/i);
+});
+
 test('the model cannot supply a token, change scope or redirect the tool', async t => {
   assert.equal(listViewsTool.name, 'list_views');
   assert.equal(listViewsTool.strict, true);

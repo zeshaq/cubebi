@@ -169,23 +169,83 @@ test('agent menu requires authentication and accepts no client-supplied workflow
   assert.deepEqual(await (await post(request)).json(),{skills:[],suggestions:[],selected:true});
 });
 
-test('chat cache prefix is identical across questions and excludes private context', async () => {
+test('chat cache prefix is identical across UTC days and questions and excludes private context', async () => {
   const prefixes:string[]=[];
+  const guidance:string[]=[];
+  let now = new Date('2024-12-31T23:59:59.999Z');
   const handler=createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async (_url,init)=>{
     const request=JSON.parse(String(init?.body));
     const prefix=JSON.stringify([request.tools,request.system[0]]);
     prefixes.push(prefix);
+    guidance.push(request.system[1].text);
     assert.deepEqual(request.system[0].cache_control,{type:'ephemeral'});
     assert.equal(JSON.stringify(request).match(/"cache_control":/g)?.length,1);
-    assert.doesNotMatch(prefix,/private-token|confidential|Sensitive rule|group-a/);
+    assert.doesNotMatch(prefix,/private-token|confidential|Sensitive rule|group-a|2024-12-31|2025-01-01/);
     assert.equal(JSON.stringify(request.system).includes('Sensitive rule'),prefixes.length===1);
     return stream([]);
-  }),{...config,rules:[{name:'scoped',body:'Sensitive rule',header:{type:'always',conditions:[{group:'group-a'}]}}]});
+  }),{...config,rules:[{name:'scoped',body:'Sensitive rule',header:{type:'always',conditions:[{group:'group-a'}]}}]},
+  () => now);
   for(const groups of [['group-a'],[]]){
     await handler({...body,groups,messages:[{role:'user',content:'confidential '+prefixes.length}]},AbortSignal.timeout(3000),()=>{});
+    now = new Date('2025-01-01T00:00:00Z');
   }
   assert.equal(prefixes.length,2);
   assert.equal(prefixes[0],prefixes[1]);
+  assert.match(guidance[0]!, /today 2024-12-31, tomorrow 2025-01-01/);
+  assert.match(guidance[0]!, /Current month starts 2024-12-01/);
+  assert.match(guidance[1]!, /today 2025-01-01, tomorrow 2025-01-02/);
+  assert.ok(guidance[1]!.includes('Previous month [2024-12-01, 2025-01-01)'));
+  assert.ok(guidance[1]!.includes('quarter [2024-10-01, 2025-01-01)'));
+  assert.ok(guidance[1]!.includes('year [2024-01-01, 2025-01-01)'));
+});
+
+test('calendar guidance covers leap day and complete periods even without rules', async () => {
+  const guidance:string[]=[];
+  let now = new Date('2024-03-01T01:00:00+02:00');
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY:'fixture' }, async (_,init) => {
+    const request = JSON.parse(String(init?.body));
+    assert.deepEqual(request.messages, body.messages);
+    guidance.push(request.system[1].text);
+    return stream([]);
+  }), {...config, rules:[]}, () => now);
+  const signal = AbortSignal.timeout(3000);
+  await handler(body,signal,()=>{});
+  now = new Date('2024-03-31T23:00:00Z');
+  await handler(body,signal,()=>{});
+  assert.match(guidance[0]!, /today 2024-02-29, tomorrow 2024-03-01/);
+  const march = guidance[1]!;
+  assert.match(march, /Current month starts 2024-03-01, quarter starts 2024-01-01/);
+  assert.ok(march.includes('Previous month [2024-02-01, 2024-03-01)'));
+  assert.ok(march.includes('Last 12 months [2023-03-01, 2024-03-01)'));
+  assert.match(march, /N complete calendar months ending before the current month/);
+  assert.match(march, /N complete days before today/);
+  assert.match(march, /to-date requests.*through today, excluding tomorrow/);
+  assert.match(march, />= start AND < end/);
+  assert.match(march, /honor explicit dates, anchors and time zones/);
+  assert.match(march, /Do not probe MIN\/MAX/);
+  assert.ok(Buffer.byteLength(march) < 1024);
+});
+
+test('an unavailable clock requests clarification without inventing dates or dropping rules', async () => {
+  let guidance = '';
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY:'fixture' }, async (_,init) => {
+    guidance = JSON.parse(String(init?.body)).system[1].text;
+    return stream([]);
+  }), {...config, rules:[{name:'format',body:'Use two decimals.',header:{type:'always',conditions:[{group:'group-a'}]}}]},
+  () => new Date(NaN));
+  await handler(body,AbortSignal.timeout(3000),()=>{});
+  assert.match(guidance, /Ask for a missing date anchor/);
+  assert.match(guidance, /Use two decimals/);
+  assert.doesNotMatch(guidance, /Invalid Date|\d{4}-\d{2}-\d{2}/);
+});
+
+test('oversized guidance is still refused before contacting the provider', async () => {
+  const handler = createTurn(clientFor({ ANTHROPIC_API_KEY:'fixture' }, async () => {
+    assert.fail('oversized prompt reached the provider');
+  }), {...config, rules:[{name:'large',body:'界'.repeat(22 * 1024),header:{type:'always',conditions:[{group:'group-a'}]}}]});
+  const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+  await handler(body,AbortSignal.timeout(3000),event => events.push(event));
+  assert.deepEqual(events, [{t:'error',code:'guidance_too_large'}]);
 });
 
 test('certified examples go to the model as transient data only for visible members',async t=>{
@@ -298,4 +358,59 @@ test('DeepSeek streams a permitted tool and its result, and cannot grant viewer 
   for (const event of events) {
     if (event.t === 'usage') assert.equal(event.usage.attempts[0]?.model, 'deepseek-flash');
   }
+});
+
+test('tool batches count once per turn, reset at a new question and leave the tool list intact', async () => {
+  const hints:string[]=[];
+  const handler=createTurn(clientFor({CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture'},async (_,init)=>{
+    const request=JSON.parse(String(init?.body));
+    hints.push(request.system[1].text);
+    assert.match(request.system[0].text,/Every successful query is shown/);
+    assert.match(request.system[0].text,/Use a table unless the reader requests a chart/);
+    assert.match(request.system[0].text,/repeat a successful query within one question/);
+    assert.match(request.system[0].text,/follow-up chart.*fresh query/);
+    assert.doesNotMatch(request.system[0].text,/Turn [1-4] of|Final turn/);
+    assert.deepEqual(request.tools.map((v:{name:string})=>v.name),['list_views','query','to_chart','read_guidance']);
+    return stream([]);
+  }),config);
+  const messages=[...body.messages];
+  const signal=AbortSignal.timeout(5000);
+  const check=()=>handler({...body,role:'developer',messages},signal,()=>{});
+  await check();
+  for(let i=0;i<3;i++){
+    const ids=['a'+i,'b'+i];
+    messages.push(
+      {role:'assistant',content:ids.map(id=>({type:'tool_use' as const,id,name:'list_views',input:{}}))},
+      {role:'user',content:ids.map(id=>({type:'tool_result' as const,tool_use_id:id,content:'{}'}))},
+    );
+    await check();
+  }
+  messages.push({role:'assistant',content:'Prior reply'},{role:'user',content:'Chart that'});
+  await check();
+  assert.match(hints[0]!,/Turn 1 of at most 4/);
+  assert.match(hints[1]!,/Turn 2 of at most 4/);
+  assert.match(hints[2]!,/Turn 3 of at most 4/);
+  assert.match(hints[3]!,/Final turn.*no more tools/);
+  assert.match(hints[4]!,/Turn 1 of at most 4/);
+});
+
+test('a named time zone can cross its month boundary during one UTC day', async () => {
+  const guidance:string[]=[];
+  const prefixes:string[]=[];
+  let now = new Date('2026-03-31T12:00:00Z');
+  const handler = createTurn(clientFor({ANTHROPIC_API_KEY:'fixture'}, async (_,init) => {
+    const {system}=JSON.parse(String(init?.body));
+    prefixes.push(system[0].text);
+    guidance.push(system[1].text);
+    return stream([]);
+  }),config,()=>now);
+  for(const hour of [12,20]) {
+    now = new Date(Date.UTC(2026,2,31,hour));
+    await handler({...body,messages:[{role:'user',content:'Last month in Asia/Dhaka'}]},AbortSignal.timeout(3000),()=>{});
+  }
+  assert.equal(prefixes[0],prefixes[1]);
+  assert.doesNotMatch(prefixes[0]!,/2026-03-31/);
+  assert.match(guidance[0]!,/2026-03-31T12:00:00/);
+  assert.match(guidance[1]!,/2026-03-31T20:00:00/);
+  for(const text of guidance)assert.match(text,/local calendar first/i);
 });

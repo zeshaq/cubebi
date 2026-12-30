@@ -6,6 +6,10 @@ Before sending, check that your organization permits sharing the question and re
 
 All roles can ask about visible views. Developers and administrators can also ask for queries and preview tables and charts. Check the displayed series and source rows before using a chart. The preview chooses numeric values automatically. Saving a report or changing a dashboard draft requires a separate confirmation.
 
+For a relative period, Chat gives the model the current UTC date and time. For a named time zone, Chat asks the model to use the local calendar first. For example, “last 12 months” means the 12 complete calendar months before this one. Specify exact dates and a time zone when your reporting calendar differs. When **Show SQL** is available, check the date filter before relying on the answer.
+
+Each successful query can add a result table, even when it finds no rows. Ask for a chart explicitly if you want one. When an answer contains several tables, check that the figures use the intended scope and period. An empty result or a masked value does not establish a zero total.
+
 The platform processes questions in order within each conversation. It allows up to four model calls per question. A [budget limit](/guide/ai-usage) can stop a question before the next call. Start a new chat if your role, groups or country change. Old answers are unavailable under a different access context.
 
 ## Ask about a dashboard
