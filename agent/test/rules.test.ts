@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { selectRules, readRule, systemRules, withGuidance } from '../src/rules.js';
+import { guidanceTool, selectRules, readRule, systemRules, withGuidance } from '../src/rules.js';
 
 function makeRule(name: string, type: string, conditions?: unknown[]) {
   return {
@@ -20,6 +20,20 @@ function configWith(rules: ReturnType<typeof makeRule>[]) {
 }
 
 const names = (rules: ReturnType<typeof makeRule>[]) => rules.map(r => r.name);
+
+test('read_guidance points only to exact names advertised in the system prompt', () => {
+  const rule = makeRule('on-request', 'agent_requested');
+  const selection = selectRules(configWith([rule]), {});
+  const { description } = guidanceTool;
+  assert.match(description, /only if.*description.*relevant/i);
+  assert.match(description, /kind.*"rule".*exact name.*system prompt/i);
+  assert.match(description, /never guess.*skip.*no entry matches/i);
+  const entry = 'Available rule <name>: <description>';
+  assert.ok(description.includes(entry));
+  assert.equal(systemRules(selection), entry.replace('<name>', rule.name)
+    .replace('<description>', String(rule.header.description)));
+  assert.equal(readRule(selection.requested, { kind: 'rule', name: rule.name }), rule);
+});
 
 test('unconditional rules are partitioned by type, in config order, as the same objects', () => {
   const requested = makeRule('on-request', 'agent_requested');

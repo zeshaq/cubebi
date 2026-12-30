@@ -45,7 +45,7 @@ export function selectRules(config: Pick<Config, 'rules'>, identity: Identity) {
 
 export const guidanceTool = {
   name: 'read_guidance',
-  description: 'Load a named rule from the available guidance list when its description is relevant.',
+  description: 'Load a rule only if its description is relevant. Set kind to "rule" and copy the exact name from an "Available rule <name>: <description>" entry in the system prompt. Never guess names. Skip this tool if no entry matches.',
   strict: true,
   input_schema: {
     type: 'object', properties: { kind: { type: 'string', enum: ['rule'] }, name: { type: 'string' } },

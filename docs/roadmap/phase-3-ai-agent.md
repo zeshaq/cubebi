@@ -127,3 +127,4 @@ See the [backlog](backlog).
 - 2026-12-02: Page created.
 - 2026-12-26: Added opt-in DeepSeek Flash for standalone installations, provider-specific costs and schedule confirmation. Full network isolation and measured model quality remain open.
 - 2026-12-27: Completed 3.1.2 on the private standalone pilot. Verified the isolated bridges, routes, host firewall and separate TLS paths for the model provider and both mail clients. Repeat the checks when the installation or network changes.
+- 2026-12-30 · For 3.6.3, added [calendar and result guidance](/guide/chat-history) after live tests found incorrect time windows, extra tables and incomplete answers. The four-call limit and access rules remain in place. Repeat the 52 questions on a single build before accepting a baseline.
