@@ -8,6 +8,8 @@ All roles can ask about visible views. Developers and administrators can also as
 
 For a relative period, Chat gives the model the current UTC date and time. For a named time zone, Chat asks the model to use the local calendar first. For example, “last 12 months” means the 12 complete calendar months before this one. Specify exact dates and a time zone when your reporting calendar differs. When **Show SQL** is available, check the date filter before relying on the answer.
 
+Name the breakdown you want. For example, “Show total sales for the North and South regions by month” requests one total per month across both regions. To compare them, ask for sales by month and region. Check that the table has one row per requested group and that the date column covers the intended period.
+
 Each successful query can add a result table, even when it finds no rows. Ask for a chart explicitly if you want one. When an answer contains several tables, check that the figures use the intended scope and period. An empty result or a masked value does not establish a zero total.
 
 The platform processes questions in order within each conversation. It allows up to four model calls per question. A [budget limit](/guide/ai-usage) can stop a question before the next call. Start a new chat if your role, groups or country change. Old answers are unavailable under a different access context.

@@ -22,6 +22,19 @@ test('query puts the requested result and exact Top N in SQL', () => {
   assert.match(description, /Top N.*ORDER BY.*LIMIT.*exactly N\b/i);
 });
 
+test('query selects only requested fields and keeps multi-value filters together by default', () => {
+  const { description } = queryTool;
+  assert.match(description, /select only requested dimensions and measures/i);
+  assert.match(description, /GROUP BY only for requested breakdowns/i);
+  assert.match(description, /multi-value filters in WHERE[^.]*aggregate across[^.]*unless a split by that field is requested/i);
+});
+
+test('query preserves the time bucket type unless the reader requests another format', () => {
+  const { description } = queryTool;
+  assert.match(description, /time groupings[^.]*select and group by the same DATE_TRUNC bucket/i);
+  assert.match(description, /keep its date or timestamp type unless another format is requested/i);
+});
+
 test('accepts only one read-only SQL statement and no credentials in tool input', async t => {
   assert.equal(queryTool.name, 'query');
   assert.equal(queryTool.strict, true);

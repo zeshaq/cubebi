@@ -366,6 +366,8 @@ test('tool batches count once per turn, reset at a new question and leave the to
     const request=JSON.parse(String(init?.body));
     hints.push(request.system[1].text);
     assert.match(request.system[0].text,/Every successful query is shown/);
+    assert.match(request.system[0].text,/empty result means no matching visible data/i);
+    assert.match(request.system[0].text,/never broaden the query or list other values to explain an empty result/i);
     assert.match(request.system[0].text,/Use a table unless the reader requests a chart/);
     assert.match(request.system[0].text,/repeat a successful query within one question/);
     assert.match(request.system[0].text,/follow-up chart.*fresh query/);
