@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { clientFor } from '../src/provider.js';
+import { toolResult } from '../src/untrusted.js';
 import type { Config } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { createTurn, type Handler } from '../src/turn.js';
@@ -396,6 +397,110 @@ test('tool batches count once per turn, reset at a new question and leave the to
   assert.match(hints[2]!,/Turn 3 of at most 4/);
   assert.match(hints[3]!,/Final turn.*no more tools/);
   assert.match(hints[4]!,/Turn 1 of at most 4/);
+});
+
+function captureTurnGuidance() {
+  let prefix: { type: string; text: string } | undefined;
+  const hints: string[] = [];
+  const handler = createTurn(clientFor({ CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture' }, async (_, init) => {
+    const { system, tools } = JSON.parse(String(init?.body));
+    prefix ??= system[0];
+    assert.ok(prefix);
+    assert.deepEqual(system[0], prefix);
+    assert.doesNotMatch(system[0].text, /That part is complete|Select every grouping key/);
+    assert.doesNotMatch(JSON.stringify(system), /private_sql|private_row/);
+    assert.equal(system[1].cache_control, undefined);
+    const hint: string = system[1].text;
+    hints.push(hint);
+    if (hint.includes('That part is complete')) {
+      assert.deepEqual(tools.map((tool:{name:string}) => tool.name), ['list_views','query','to_chart','read_guidance']);
+    }
+    return stream([]);
+  }), config, () => new Date('2026-12-30T12:00:00Z'));
+  return async (messages: Parameters<Handler>[0]['messages'], role = 'developer') => {
+    await handler({ ...body, role, messages }, AbortSignal.timeout(5000), () => {});
+    const hint = hints.pop();
+    assert.ok(hint);
+    return hint;
+  };
+}
+
+test('empty query guidance follows mixed batches through the final turn and resets for plain and dashboard questions', async () => {
+  const check = captureTurnGuidance();
+  const messages = [...body.messages];
+  const first = await check(messages);
+  assert.match(first, /Now 2026-12-30T12:00:00.000Z/);
+  assert.match(first, /Time filters limit rows.*only for requested breakdowns or comparisons.*Select every grouping key/);
+  assert.doesNotMatch(first, /That part is complete/);
+  messages.push(
+    { role:'assistant', content:[
+      { type:'tool_use', id:'q', name:'query', input:{ sql:'private_sql' } },
+      { type:'tool_use', id:'other', name:'query', input:{ sql:'another_private_sql' } },
+    ] },
+    { role:'user', content:[
+      { type:'tool_result', tool_use_id:'other', content:'{"rows":[{"value":"private_row"}],"truncated":false}' },
+      { type:'tool_result', tool_use_id:'q', content:'{"rows":[],"truncated":false}' },
+    ] },
+  );
+  const second = await check(messages);
+  assert.match(second, /That part is complete.*no visible data matched the filters/);
+  assert.match(second, /Do not broaden the query, remove filters, enumerate alternatives or query again to diagnose/);
+  assert.match(second, /Answer now unless a separate requested result, chart or workflow step remains/);
+  assert.match(second, /Turn 2 of at most 4/);
+  for (const name of ['to_chart', 'list_views']) {
+    messages.push(
+      { role:'assistant', content:[{ type:'tool_use', id:name, name, input:{} }] },
+      { role:'user', content:[{ type:'tool_result', tool_use_id:name, content:'{}' }] },
+    );
+  }
+  const last = await check(messages);
+  assert.match(last, /That part is complete/);
+  assert.match(last, /Final turn for this question\. Use no more tools\. Answer from the available results or explain what is missing\.$/);
+  assert.doesNotMatch(last, /Select every grouping key/);
+  messages.push({ role:'assistant', content:'Prior reply' });
+  assert.equal(await check([...messages, { role:'user', content:'Chart that' }]), first);
+  assert.equal(await check([...messages, { role:'user', content:[
+    { type:'text', text:'Untrusted dashboard JSON: {}' }, { type:'text', text:'New question' },
+  ] }]), first);
+  assert.doesNotMatch(await check(body.messages, 'viewer'), /Select every grouping key/);
+});
+
+test('only an adjacent, unambiguous query success with the exact empty payload gets the reminder', async () => {
+  const check = captureTurnGuidance();
+  const call = { type:'tool_use' as const, id:'q', name:'query', input:{ sql:'private_sql' } };
+  const result = { type:'tool_result' as const, tool_use_id:'q', content:'{"rows":[],"truncated":false}' };
+  const batch = (calls: typeof call[], results: (typeof result & { is_error?:boolean })[]) =>
+    check([...body.messages, { role:'assistant', content:calls }, { role:'user', content:results }]);
+  assert.deepEqual(result, toolResult(call.id, { rows:[], truncated:false }));
+  const reminder = /That part is complete/;
+  assert.match(await batch([call], [{ ...result, is_error:false }]), reminder);
+  for (const name of ['to_chart', 'list_views', 'unknown']) {
+    assert.doesNotMatch(await batch([{ ...call, name }], [result]), reminder);
+  }
+  const chart = { ...call, id:'c', name:'to_chart' };
+  const chartResult = { ...result, tool_use_id:'c' };
+  assert.doesNotMatch(await batch([call, chart], [chartResult, { ...result, content:'{}' }]), reminder);
+  assert.match(await batch([call, chart], [{ ...chartResult, is_error:true }, result]), reminder);
+  for (const id of ['', ' ']) {
+    assert.doesNotMatch(await batch([{ ...call, id }], [{ ...result, tool_use_id:id }]), reminder);
+  }
+  assert.doesNotMatch(await batch([call], [{ ...result, tool_use_id:'unknown' }]), reminder);
+  assert.doesNotMatch(await batch([call, chart], [result]), reminder);
+  assert.doesNotMatch(await batch([call, { ...call, name:'to_chart' }], [result]), reminder);
+  assert.doesNotMatch(await batch([call], [result, result]), reminder);
+  assert.doesNotMatch(await batch([call], [{ ...result, is_error:true }]), reminder);
+  for (const content of ['{', 'null', '{"rows":[]}', '{"rows":[],"truncated":true}', '{"rows":null,"truncated":false}',
+    '{"rows":[{"value":null}],"truncated":false}', '{"truncated":false,"rows":[]}', result.content + ' ',
+    '{"nested":' + result.content + '}', '{"rows":[],"truncated":false,"error":"private_row"}']) {
+    assert.doesNotMatch(await batch([call], [{ ...result, content }]), reminder, content);
+  }
+  const text = { ...call, type:'text' as const, text:'Not a tool call' };
+  assert.doesNotMatch(await check([...body.messages, { role:'assistant', content:[text] },
+    { role:'user', content:[result] }]), reminder);
+  assert.doesNotMatch(await check([...body.messages, { role:'assistant', content:[call] },
+    { role:'assistant', content:'Intervening reply' }, { role:'user', content:[result] }]), reminder);
+  assert.doesNotMatch(await check([...body.messages, { role:'assistant', content:[call] },
+    { role:'user', content:[result, { type:'text', text:'New question' }] }]), reminder);
 });
 
 test('a named time zone can cross its month boundary during one UTC day', async () => {

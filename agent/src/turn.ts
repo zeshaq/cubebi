@@ -70,21 +70,53 @@ const instructions = [
   'Distinguish fresh analysis from exact tile results. Explain gaps, never infer causes solely from correlation. Proposals require manual approval. Never claim a change was applied. Use plain text.',
 ].join(' ');
 
+// Match the exact query payload serialized by toolResult. Never quote result data in guidance.
+const emptyQueryResult = JSON.stringify({ rows: [], truncated: false });
+
+function hasEmptyQuery(previous: BetaMessageParam | undefined, results: BetaToolResultBlockParam[]) {
+  if (previous?.role !== 'assistant' || !Array.isArray(previous.content)) return false;
+  const pending = new Map<string, string>();
+  for (const block of previous.content) {
+    if (block.type !== 'tool_use') continue;
+    if (typeof block.id !== 'string' || !block.id.trim() || pending.has(block.id) ||
+        typeof block.name !== 'string' || !block.name.trim() || !object(block.input)) return false;
+    pending.set(block.id, block.name);
+  }
+  let empty = false;
+  for (const result of results) {
+    const name = pending.get(result.tool_use_id);
+    if (!pending.delete(result.tool_use_id)) return false;
+    if (name === 'query' && (result.is_error === undefined || result.is_error === false) &&
+        result.content === emptyQueryResult) empty = true;
+  }
+  return empty && pending.size === 0;
+}
+
 // The platform appends one group of tool results per model call in this run.
-// A new user question, including a dashboard question, resets the count.
-function turnGuidance(messages: BetaMessageParam[]) {
+// A new user question, including a dashboard question, resets both reminders.
+function turnGuidance(messages: BetaMessageParam[], canQuery: boolean) {
   let completed = 0;
+  let empty = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!;
     if (message.role !== 'user') continue;
     if (!Array.isArray(message.content) || !message.content.length ||
         !message.content.every(block => block.type === 'tool_result')) break;
     completed++;
+    if (canQuery && !empty) empty = hasEmptyQuery(messages[i - 1], message.content);
+  }
+  const hints: string[] = [];
+  if (canQuery && completed < 3) {
+    hints.push('Time filters limit rows. Add time buckets only for requested breakdowns or comparisons. Select every grouping key.');
+  }
+  if (empty) {
+    hints.push('A query returned no rows. That part is complete. Explain that no visible data matched the filters. Do not broaden the query, remove filters, enumerate alternatives or query again to diagnose. Answer now unless a separate requested result, chart or workflow step remains.');
   }
   // This is a reminder. The platform enforces its own four-call limit.
-  return completed >= 3
+  hints.push(completed >= 3
     ? 'Final turn for this question. Use no more tools. Answer from the available results or explain what is missing.'
-    : `Turn ${completed + 1} of at most 4 for this question. Reserve the final turn for a plain text answer. Finish sooner if possible.`;
+    : `Turn ${completed + 1} of at most 4 for this question. Reserve the final turn for a plain text answer. Finish sooner if possible.`);
+  return hints.join('\n');
 }
 
 function calendarGuidance(now: Date) {
@@ -126,7 +158,8 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
     const prompt = {
       tools,
       system: instructions,
-      guidance: [calendarGuidance(clock()), turnGuidance(messages), systemRules(selection), skill && 'Selected workflow:\n' + skill.body]
+      guidance: [calendarGuidance(clock()), systemRules(selection), skill && 'Selected workflow:\n' + skill.body,
+        turnGuidance(messages, tools.some(tool => tool.name === 'query'))]
         .filter(Boolean).join('\n'),
       messages: withGuidance(grounded, selection.requested),
     };
