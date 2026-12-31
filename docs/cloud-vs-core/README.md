@@ -5,7 +5,7 @@ Prepared to plan building Cube Cloud features ourselves on open-source Cube Core
 - **Docs snapshot:** docs.cube.dev, downloaded 2026-12-02. 337 pages plus 4 OpenAPI specs (core-data, chat,
   platform api: 226 operations, scim). Kept in `source/` (git-ignored: it is Cube's content, for local reference).
   Paths such as `pages/docs/...` in the findings files are relative to `source/`.
-- **Core baseline:** `cubejs/cube:v1.8.35`, the image cubebi runs. Every Core/Cloud call was checked against the
+- **Core baseline:** `cubejs/cube:v1.8.35` at the time of the research. See the [bill of materials](/reference/versions) for current pins. Every Core/Cloud call was checked against the
   code in that image (`/cube/node_modules/@cubejs-backend/*`) and the Core config reference, because the docs mark
   availability inconsistently. Most pages carry no plan badge.
 - **Detail:** `findings/01…08` hold one section per feature: behaviour a re-implementer needs, availability with

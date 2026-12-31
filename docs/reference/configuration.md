@@ -1087,8 +1087,8 @@ JWT, is signed with another secret or has expired.
 (`DELETE running-query/:id`) asserts no scope. Scopes cannot separate routes that share one: a plain `cubesql`
 statement, `cubesql/params` and `dry-run` share `data` with `load`, and `meta?extended`, `graphql-to-json` and
 `pre-aggregations/can-use` share `meta` with plain `meta`; for those the line between roles stays the platform's gate
-(above). The route and scope table is read from Cube 1.8.35's code, not a documented contract of Cube: a Cube upgrade
-re-checks it (item 11 of "What must never change" in the [security page](/guide/security)).
+(above). The route and scope table came from Cube 1.8.35. The route registrations and API scope checks matched on 1.8.36.
+These are internal details. Recheck them on every upgrade under item 11 of [What must never change](/guide/security#what-must-never-change).
 
 ### Access policies of the views
 

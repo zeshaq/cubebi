@@ -168,7 +168,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
 | Public-host acceptance and final independent security review remain open. | Keep the install on loopback only. See [Security](/guide/security). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.1.5 and 6.1.7 |
-| The private candidate has local signatures and an unpublished inventory. Upstream verification is pending for both pinned Cube images. | [Verify the private transfer](/runbooks/offline-bundle#verify-a-signed-test-candidate). For releases, [require the vendor identity](/runbooks/offline-bundle#verify-cube-images-before-a-release-build). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
+| The [v1.8.36 upstream images](/runbooks/standalone-v1-assessment#signed-cube-images) passed publisher verification. Earlier v1.8.35 packages have no such evidence. Independent clearance of the finished images remains pending. | [Verify the private transfer](/runbooks/offline-bundle#verify-a-signed-test-candidate). For releases, [require the vendor identity](/runbooks/offline-bundle#verify-cube-images-before-a-release-build). | [Phase 6](/roadmap/phase-6-hardening-packaging) | 6.3.2 |
 
 ## Resolved
 

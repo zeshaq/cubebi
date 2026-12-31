@@ -26,14 +26,22 @@ To enable AI after installation, follow [AI setup](/guide/ai-check#development-s
 
 ### Verify Cube images before a release build
 
-Ordinary builds are for development. For release preparation, obtain Cube’s official signing public key or exact issuer and signing identity through a trusted vendor channel. Use Cosign on the connected build host. Choose **one** command below with a new output directory.
+For the pinned images, install Cosign 3 or later on the connected build host. Use [Cube’s documented signing policy](https://github.com/cube-js/cube/blob/d3600045fa941a29c5c03dccdde987b49781f661/docs-mintlify/cube-core/verifying-images.mdx) with a new output directory. Ordinary development builds skip publisher verification.
+
+```sh
+./scripts/build-bundle.sh --with-ai --release --cube-provenance "$bundle"
+```
+
+Both image references must name the same full release tag. For v1.8.36 the required OIDC issuer is `https://token.actions.githubusercontent.com` and the exact certificate subject is `https://github.com/cube-js/cube/.github/workflows/publish.yml@refs/tags/v1.8.36`. Cosign verifies the signed SLSA v1 provenance for **each committed index digest**. A missing attestation, a different tag or a failed check stops the build before any pull or build. Keep the log with the [verification record](standalone-v1-assessment#signed-cube-images). This option checks vendor signatures. It does not sign, publish or deploy a CubeBI release.
+
+The older commands below apply only to plain image signatures with a separately trusted public key or certificate identity. Never switch to them to bypass a failed provenance check.
 
 ```sh
 ./scripts/build-bundle.sh --with-ai --release --cube-key "$CUBE_VENDOR_PUBLIC_KEY" "$bundle"
 ./scripts/build-bundle.sh --with-ai --release --cube-identity "$CUBE_VENDOR_ISSUER" "$CUBE_VENDOR_SUBJECT" "$bundle"
 ```
 
-The build checks both committed image digests before pulling, building or saving images. A missing identity or failed verification stops a release build. Preserve the verification log with the release evidence. If the vendor identity is unavailable, keep the candidate private and record the check as pending. A local CubeBI signature authenticates the transfer only. [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/) explains the signature and identity checks.
+If verification fails, keep the candidate private. A local CubeBI signature authenticates the transfer only. See [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/) for identity checks.
 
 ### Transfer and install
 
