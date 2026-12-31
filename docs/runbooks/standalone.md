@@ -6,13 +6,15 @@ The base stack includes PostgreSQL, Cube, Keycloak and the app. You can build an
 
 **Production hold.** See the [current standalone acceptance record](standalone-v1-assessment) for the tested commit, remaining decisions and rollback limits. Keep the existing pilot unchanged.
 
+**Supported browsers for standalone v1.0.** Use first-party HTTPS with default settings on Linux Chromium 161.0.8219.4, Firefox 162.0.1 or WebKit 27.2. The [browser acceptance record](standalone-v1-assessment#browser-checks-with-the-private-pilot-certificate) covers these profiles on `705ecb3`. Native Safari and embedded sign-in are outside scope.
+
 ### Earlier transfer rehearsal
 
 The private test candidate for [`664b109`](https://github.com/zeshaq/cubebi/commit/664b109c3df1ac1a9181b40933316b0daa6e31bf) is for **isolated testing only**. The checks below apply to that revision. Keep a separate record for the final build.
 
 | Area | Local evidence | Still needed before release |
 | --- | --- | --- |
-| HTTPS and delivery (6.1.5) | Local Keycloak and Firefox used a temporary trusted issuer with certificate checks enabled. Sign-in, directory lookup, CSRF refusal and sign-out passed. | Check the target hostname, certificate, network, browser cookies including Safari and partitioning, and approved SMTP relay. |
+| HTTPS and delivery (6.1.5) | Local Keycloak and Firefox used a temporary trusted issuer with certificate checks enabled. Sign-in, directory lookup, CSRF refusal and sign-out passed. | Check the target hostname, certificate, network, supported browser profiles and approved SMTP relay. |
 | Controls (6.1.7) | Codex checked control regressions and a second Codex reviewer checked the evidence. | Obtain independent review of the finished release and resolve any high-severity findings. |
 | Offline transfer (6.3.2) | A one-time test key signed the file list, bundle manifest and inventory covering nine images. Follow [offline verification](/runbooks/offline-bundle#verify-a-signed-test-candidate). | Establish the trusted upstream Cube image identity, verify its signatures and obtain approval for release signing and inventory publication. |
 | Dashboards (6.7) | The network-isolated Chromium release suite passed with synthetic data in light and dark themes at desktop and narrow widths. | Repeat the [four blocker checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) on the final candidate, including permissions, concurrent edits and rendered output. |
@@ -23,7 +25,7 @@ Local mail capture and simulated AI runs leave external delivery and paid model 
 
 The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The recipient confirmed inbox delivery of the single approved test message containing a synthetic report link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
 
-The browser checks ended at the login form. Native Safari and cookie partitioning remain open. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
+Those browser checks ended at the login form and did not cover native Safari or cookie partitioning. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
 
 ### Private standalone candidate
 
@@ -84,7 +86,7 @@ Run `./scripts/test-standalone-https.sh` from a source checkout with Docker Comp
 
 To test the same copy in browsers, run `./scripts/test-standalone-https.sh --browsers` instead. The script adds NSS tools to a disposable test image built from the pinned Playwright renderer. Each browser creates its trust database inside the test container. Chromium, Firefox and Linux WebKit run on the internal network with temporary profiles. They trust the copy’s test issuer without changing host trust settings.
 
-Each browser checks that the sign-in recovery screens name the HTTPS site, follows the local Keycloak sign-in, checks HSTS and the sign-in and session cookie attributes, and verifies the owner identity. A logout without the CSRF token must fail and leave the session usable. Choosing **Sign out** from the account menu must remove the session cookie, set the signed-out marker and leave the identity endpoint inaccessible. The same browser then signs in as a Viewer, signs out and signs in again. After the test removes the first-party cookies, the open tab must get a 401 for a protected report read and show the login form. Cookie removal simulates session loss. Check idle expiry separately. These first-party checks leave native Safari and the [partitioned cookie case](/decisions/0025-sign-in-and-sessions) open for release acceptance.
+Each browser checks that the sign-in recovery screens name the HTTPS site, follows the local Keycloak sign-in, checks HSTS and the sign-in and session cookie attributes, and verifies the owner identity. A logout without the CSRF token must fail and leave the session usable. Choosing **Sign out** from the account menu must remove the session cookie, set the signed-out marker and leave the identity endpoint inaccessible. The same browser then signs in as a Viewer, signs out and signs in again. After the test removes the first-party cookies, the open tab must get a 401 for a protected report read and show the login form. Cookie removal simulates session loss. Check idle expiry separately. The script omits the separate [partitioned cookie case](/decisions/0025-sign-in-and-sessions). See the [display preference observations](standalone-v1-assessment#browser-checks-with-the-private-pilot-certificate).
 
 For real idle expiry, select one engine per run. Each run uses its own disposable HTTPS copy and takes at least 31 minutes.
 
