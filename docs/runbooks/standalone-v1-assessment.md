@@ -2,10 +2,12 @@
 
 **31 December 2026 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
+**The full assessment covers `9758788`.** The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. Production remains on hold.
+
 **Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two remain open.** The [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed the dashboard latency target. This build met it in every tested group. Four decisions still block acceptance.
 
 - **Dashboard speed.** At 16 rapid users the 95th percentile (p95) from click to painted results fell from 6,309 to **3,942 ms**. Starting at the dashboard list, p95 was **7,282 ms**. That longer visit exceeded five seconds in 64 of 96 cases. [Both intervals](#browser-stress) matter for sizing.
-- **Chat quality.** 88 of 90 numerical trials matched the reference rows on the latest build. Only 87 also matched the time window. 65 trials across the other classes still need independent judgment. [See all repetitions](/history/evals/2026-12-30#per-question-results).
+- **Chat quality.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build.
 - **Accuracy.** During [three cold starts and an interrupted refresh](#empty-stores-and-interrupted-refresh), all 40 successful reads matched PostgreSQL. The other 692 reads reported unavailable data. None returned a partial total.
 - **Endurance.** The [uninterrupted eight-hour run](#eight-hour-mixed-workload) with 16 users completed 69,698 actions and 6,899 dashboard views with zero errors. Browser p95 was 539 ms. All 272 expected messages matched local deliveries. See the [delivery count investigation](#delivery-count-investigation) for the earlier failed run.
 
@@ -13,18 +15,52 @@
 
 | Finding | Evidence still needed |
 | --- | --- |
-| **R18** · AI quality | Resolve the [failed live trials](#live-evaluation). Arrange independent grading for unresolved answers and repeat the full evaluation on any changed candidate. |
-| **R19** · Independent review | Have an independent reviewer assess the [exact code, images and inventory](#candidate-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
+| **R18** · AI quality | Independently grade the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
+| **R19** · Independent review | Have an independent reviewer assess the [exact code, images and inventory](#review-packages-and-publisher-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
 | **R20** · Upstream identity | Obtain a trusted Cube publisher key or exact certificate issuer and subject from the vendor. [Verify both image signatures](#upstream-image-verification) using that identity. |
-| **R21** · Host and browsers | Name the supported browsers. Reproduce the intended host and certificate chain on an isolated copy and complete [browser acceptance](#browser-acceptance). Include native Safari if supported. |
+| **R21** · Host and browsers | Confirm the target and supported browser policies against the [private certificate checks](#browser-checks-with-the-private-pilot-certificate). Test any remaining profiles, including native Safari if supported. |
 
 Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on the warehouse recovery point and how to reconcile accepted work. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
-Only the isolated chat evaluation used paid AI, with synthetic data. The pilot and production remained unchanged. The lab sent no external mail. The development package stayed private.
+Only the isolated chat evaluation used paid AI, with synthetic data. The pilot and production remained unchanged. The lab sent no external mail. All development packages stayed private.
+
+## Follow-up on the four blockers
+
+Two changes followed the full assessment of `9758788`. [PR 177](https://github.com/zeshaq/cubebi/pull/177) reserved the last model call for text and required evidence of date boundaries. [PR 178](https://github.com/zeshaq/cubebi/pull/178) corrected conflicting chart instructions and supplied a complete 24-month window. All 40 PR checks and six post-merge workflows passed. The follow-up covered chat quality, package identity, publisher evidence and browser behavior. The eight-hour workload, recovery and upgrade results remain specific to `9758788`.
+
+### Chat quality on the revised builds
+
+**R18 remains open.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build. Keep AI disabled. Each new candidate needs a complete run on its own code and images.
+
+### Review packages and publisher identity
+
+| Object | First follow-up | Second follow-up |
+| --- | --- | --- |
+| Commit | `92ceb37627d6a3f7668856e6479bc779ba94667d` | `705ecb32e8824979a29a24240828cd5cfb00fd35` |
+| Bundle manifest | `6080e3966bc3935fbbf54cebacfbc33c13b8be8e266855173c0d24fcdc58abae` | `fd211669522af197a08a6d76cd42de0d8218e0e840f690b8fae2b379da2ec7eb` |
+| Image archive | `bf1aa64c90d62f13a7b141e68b2bd1d2049683564db5d6ddd6b017b8ca2fd95c` | `7b33a758e150126686368a2916a097db929cf28165b80e70bad4696868bc1678` |
+| Software inventory | `5cde4a6fb8ae37dc177565f1ba2895ab0c622d4f299c380cbeac530d77746606` | `6f7d7ec30f961fbde83a030ebc3601466a13ab4464b5e7714e5e5b6acf0c7377` |
+| Transfer manifest | `4278e7bac6c21dbbe77ff1035d5df715ddce29258fb86036af55836e5903b8f6` | `a9a3c4e6a6222f65698e180a59f76ad00e39666b8b03c65daa4b7b759b9da319` |
+
+All identifiers below the commit row are SHA-256 digests. Both development packages stayed private.
+
+**R19 remains open.** For each build, a separate Codex reviewer matched the Git tree, 1,079 source files, 1,083 bundle entries and 1,101 package entries. The reviewer checked all 91 archive blobs, the descriptors, configurations and layers of 11 Linux amd64 images, and 23,047 component entries in 11 CycloneDX reports. This establishes package identity and completeness. The [earlier signed review](/runbooks/standalone#private-standalone-candidate) covered controls for private testing. Independent production clearance must cover the finished code and images and document how each high-severity finding was resolved and retested.
+
+**R20 remains open.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. For each follow-up, the lab verified three signatures with a disposable key and rejected a different signer and a different revision. Neither key identifies Cube as the publisher. On 31 December, `cosign download signature` reported no associated signatures for either [pinned index](#upstream-image-verification). Request the vendor’s signature locations and trusted public key or exact certificate issuer and subject before a release build.
+
+### Browser checks with the private pilot certificate
+
+**R21 remains open.** On `92ceb37`, an isolated copy used the private pilot hostname on HTTPS port 443 and its existing Let’s Encrypt chain. Only the copy’s proxy could read the certificate key through a read-only mount. The lab used a different non-root proxy UID for file access. It published no port and used temporary accounts and a database in memory. No public DNS or pilot settings changed.
+
+Chromium 161.0.8219.4, Firefox 162.0.1 and Linux WebKit 27.2 passed trusted sign-in, recovery guidance, account switching, cookie checks, logout and session loss. After 1,861 seconds of inactivity each browser received HTTP 401 for both identity and reports and returned to the sign-in form. The copy also passed password change and directory lookup. It rejected logout without a CSRF token and preserved the session until valid logout.
+
+A separate display-only fixture served the same hostname and chain with two other HTTPS sites. Three fresh profiles per engine reproduced the [earlier preference results](#browser-acceptance). Chromium retained three independent choices, Firefox showed the latest choice everywhere and Linux WebKit showed the direct choice throughout. The fixture never handled login cookies.
+
+Confirm the deployment hostname, supported browser versions and privacy settings. Repeat any applicable checks on those profiles. Native Safari remains untested. Linux WebKit provides no Safari acceptance evidence.
 
 ## Candidate identity
 
-The lab used [one merged revision](https://github.com/zeshaq/cubebi/commit/9758788dbf643ccea7ead06557b8e5ebcf9480ae) and one private development package. This assessment was prepared afterward. A change to executable code or an image requires a new qualification decision.
+The full assessment used [one merged revision](https://github.com/zeshaq/cubebi/commit/9758788dbf643ccea7ead06557b8e5ebcf9480ae) and one private development package. This assessment was prepared afterward. A change to executable code or an image requires a new qualification decision.
 
 | Object | Commit or SHA-256 |
 | --- | --- |
@@ -63,6 +99,8 @@ The [evaluation](https://github.com/zeshaq/cubebi/pull/170), [browser](https://g
 | AI disabled | Ten test identities covered 52 questions and 67 distinct reference loads with zero faults. All 18 log checks passed. Three offline repetitions gave 18 expected answers and 54 expected refusals using fixtures. |
 
 ## The 25 review findings
+
+This table records the full assessment on `9758788`. See [the follow-up](#follow-up-on-the-four-blockers) for later results on R18–R21.
 
 A pass applies to the tested behavior in this profile. The delivery, browser and model checks include both successful and refused operations. The tables distinguish packaged tests from separate source fixtures in [regression coverage](#regression-coverage).
 
@@ -121,13 +159,13 @@ In a separate delivery test, the worker and browser recorded 16 observations and
 
 ### Live evaluation
 
-The final [DeepSeek Flash evaluation](/history/evals/2026-12-30) ran 52 questions three times. Of 156 trials, 88 passed exact grading, 2 failed, 1 ended in error and 65 need a different model to review the explanation or refusal. One row match started the period two months early. The remaining numerical failures split a combined total and omitted a requested filter. One masked trial reached the call limit. All 15 empty-result trials displayed a single empty table with the requested time window. Their explanations still need review.
+The [DeepSeek Flash evaluation](/history/evals/2026-12-30) ran 52 questions three times. Of 156 trials, 88 passed exact grading, 2 failed, 1 ended in error and 65 need a different model to review the explanation or refusal. One row match started the period two months early. The remaining numerical failures split a combined total and omitted a requested filter. One masked trial reached the call limit. All 15 empty-result trials displayed a single empty table with the requested time window. Their explanations still need review.
 
 The first build had 19 exact numerical passes. The second had 87 but missed the required 90 and displayed unrelated rows in five empty-result trials. The third build matched 89 sets of numerical rows and displayed unrelated rows in two empty-result trials. Trial 139 on that build ended in an error. Its 17 remaining trials were never submitted. All 416 calls on that build, including the failed one, are included in the cost. No result was carried forward to another build.
 
 The [standalone criteria](https://github.com/zeshaq/cubebi/blob/9758788dbf643ccea7ead06557b8e5ebcf9480ae/tests/evals/README.md#proposed-standalone-baseline-for-r16r18) require 90 exact numerical answers, 15 correct empty results, 15 correct masked responses, 18 unavailable explanations and 18 appropriate refusals. Reviewers must check dates, actual displayed rows and prose. No missing run, grading error, override of an exact failure or unresolved review can count toward acceptance. The shared O5 decision remains open.
 
-Only DeepSeek Flash was authorized. Across the four builds the lab reconciled 1,822 calls, including cache reads. The provider account changed by USD 1.08 at cent precision. This is an aggregate observation. Individual invoices were unavailable. No separate model was used for judging. Each chat reserved enough budget for the maximum four calls before submission. No test used production data or an active schedule.
+Only DeepSeek Flash was authorized. Across the first four builds the lab reconciled 1,822 calls, including cache reads. The provider account changed by USD 1.08 at cent precision. This is an aggregate observation. Individual invoices were unavailable. No separate model was used for judging. Each chat reserved enough budget for the maximum four calls before submission. No test used production data or an active schedule.
 
 The core package ran with AI off. Two signed-in roles received 503 for disabled chat. The provider check returned 503 for the administrator and 403 for the other user. Neither generated a chat write or model call.
 
@@ -143,7 +181,7 @@ A separate local fixture used a harmless display preference marked `Partitioned`
 | Firefox | All sites displayed the most recent choice. |
 | Linux WebKit | All sites displayed the initial direct choice. |
 
-These observations apply only to the tested profiles. They do not establish how a deployment handles login cookies. Repeat the first-party and applicable partitioned-cookie checks against the actual supported browser policies on a copy with the intended hostname and certificate chain. Native Safari was unavailable and remains unverified.
+These observations apply only to the tested profiles. They do not establish how a deployment handles login cookies. See the [later checks with the pilot chain](#browser-checks-with-the-private-pilot-certificate) for the repeat and remaining scope.
 
 ## Dashboard checks
 
@@ -255,7 +293,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 1.8.3 | The build record links authentication, policies, masking, audit and [content permissions](/decisions/0041-content-permissions) to the regression evidence. | Leave the phase open pending the separate private acceptance under 1.8.11. |
 | 3.3.4 | **Complete for DeepSeek Flash.** Eight role and context checks kept private details outside the stable instructions. The [live usage record](/history/evals/2026-12-30#scoring-and-accounting) confirms cache reads. | Other providers were outside this evaluation. |
 | 3.6.2 | Offline grading and database truth checks passed. The lab used an isolated, budgeted evaluation harness. | Complete the supported live runner and its independent grading path. |
-| 3.6.3 | The [sample evaluation](/history/evals/2026-12-30) records every repetition, the exact grades and a strict threshold. | Resolve failed or ungraded trials and complete the shared O5 decision. |
+| 3.6.3 | The [sample evaluation](/history/evals/2026-12-30) and [follow-up](/history/evals/2026-12-31) record repetitions and scores. | Complete independent grading and resolve the shared O5 decision. |
 | 3.6.4 | CI supports the offline rehearsal and preflight. | Comparing model scores requires the approved baseline. |
 | 3.10.1 | **Complete.** The [chat guide](/guide/chat-history), [configuration](/guide/agent-config), limits, off switch and architecture cover the supported profile. | None for this documentation task. |
 | 3.10.2 | Admin and Viewer checks exercise disabled AI. A separate evaluation used ten synthetic identities. | Complete governed acceptance of the enabled profile. |
@@ -269,7 +307,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 5.5.4 | Use the [impact preview and certified checks](/guide/semantic-model#review-a-downloaded-view) before applying a downloaded view. | Review SQL, matches beyond the preview and external users of the model manually. |
 | 5.9.1 | The [operator runbook](/runbooks/standalone), [status guide](/runbooks/service-status) and [model guide](/guide/semantic-model) cover the local path. | Other integration guides depend on the corresponding tracks. |
 | 5.9.2 | Local verification includes status, retention, rebuilds, model checks and restoration. | Other tracks need their own acceptance. |
-| 6.1.5 | Trusted local HTTPS and three browser engines were exercised. | Resolve R21 on the intended host. |
+| 6.1.5 | Three Linux engines passed first-party tests with the private pilot chain on a copy. | Confirm target policies and finish R21. |
 | 6.1.7 | The exact source, image list and software inventory are identified. | Obtain independent clearance for R19. |
 | 6.3.2 | A private verification exercise checked the archive, inventory and expected identity. | Resolve R20 before signing or transferring a release. |
 | 6.6.5 | Draft notes and this assessment record what changed. | Keep the release log, version tag and publication on hold. |
