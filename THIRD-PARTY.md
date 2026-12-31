@@ -542,8 +542,8 @@ This inventory covers build, development, optional and runtime packages in the f
 
 - `axllent/mailpit:v1.29.0@sha256:0f93f36075f5f6fe428655d94299dda59b9a533d3fe9ce62909a72ac6fe455a9`
 - `caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`
-- `cubejs/cube:v1.8.35@sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f`
-- `cubejs/cubestore:v1.8.35@sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9`
+- `cubejs/cube:v1.8.36@sha256:a6163d16186da6690ec122e4ec7130ecd05feb09bcd69c36aad97d79e4df2ef0`
+- `cubejs/cubestore:v1.8.36@sha256:0a66090be248c2e2777ce01b2d1e29c428f65c10958879788c5cc21720c3a79f`
 - `mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199`
 - `node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a`
 - `postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d`
