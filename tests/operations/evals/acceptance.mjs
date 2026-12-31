@@ -1,8 +1,12 @@
 // Evaluate a complete run log against the pinned questions. A fixture score
 // is useful for grader tests but never qualifies as provider evidence.
+import { JUDGE_MODEL } from '../../evals/lib/judge.mjs';
 import { KINDS, loadSet } from '../../evals/lib/questions.mjs';
 
-export function baselineCoverage({ mode, runs }) {
+export function baselineCoverage({ mode, model, judge, runs }) {
+  // A final verdict alone cannot establish that a different model graded the answer.
+  const independent = judge === JUDGE_MODEL && model !== judge &&
+    ['deepseek-flash', 'claude-opus-5-5', 'claude-opus-5-6'].includes(model);
   if (!Array.isArray(runs)) throw new Error('Expected individual evaluation runs');
   const { questions } = loadSet(new URL('../../../', import.meta.url));
   const expected = new Map(questions.map(q => [q.id, q.expect]));
@@ -19,7 +23,7 @@ export function baselineCoverage({ mode, runs }) {
     group.observed++;
     // Every numerical reference has a time window. Equal rows alone can hide
     // a wider window when the extra months have no data.
-    const verified = expect === 'answer' ? exact === 'pass' && strictDateMatch === true : exact === 'review';
+    const verified = expect === 'answer' ? exact === 'pass' && strictDateMatch === true : independent && exact === 'review';
     if (verdict === 'pass' && verified) group.passed++;
   }
   const complete = Object.values(classes).every(group => group.expected > 0 && group.observed === group.expected);

@@ -11528,3 +11528,14 @@ Two repetitions also missed the monthly boundaries of a quarterly series. The UT
 The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build. Both runs reconciled with the shared spending ledger. No independent judge ran.
 
 The [updated assessment](/runbooks/standalone-v1-assessment#follow-up-on-the-four-blockers) identifies both private packages and the scope of the inventory checks. The private hostname and certificate chain passed first-party sign-in and inactivity on an isolated copy in three Linux engines. Supported browser policies, native Safari scope, independent clearance and upstream publisher signatures remain unresolved. Keep the feature freeze and production hold in place.
+
+## 2026-12-31 · Validate the judge in standalone chat evaluations
+
+The R18 scorer credited synthetic passing reviews even when the build recorded no judge or named the answering model as judge.
+The response parser also accepted a verdict with a missing or different model ID.
+Both checks now require the [configured judge](https://github.com/zeshaq/cubebi/blob/main/tests/evals/lib/judge.mjs).
+The scorer preserves verified numerical results when review evidence is missing.
+
+The [312 recorded trials](/history/evals/2026-12-31) reproduced both published scores offline.
+On `705ecb3`, all 90 numerical trials passed and 66 responses still need independent grading.
+No provider ran. R18 and the production hold remain open.
