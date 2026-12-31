@@ -3,7 +3,7 @@ import { queryTool, readSql } from './query.js';
 
 export const toChartTool = {
   name: 'to_chart' as const,
-  description: 'Convert one Semantic SQL SELECT into editable chart fields. Include any filtered dimensions in the selection. This does not run or save the chart.',
+  description: 'For a requested chart, convert the exact SELECT that produced the table into editable chart fields. Preserve the filters and grouping. Never add a breakdown to make a chart editable. This does not run or save the chart.',
   strict: true,
   input_schema: queryTool.input_schema,
 } satisfies Tool;
@@ -131,7 +131,7 @@ export async function toChart(cubeUrl: string, cubeToken: string, input: unknown
       const result = editableChart(body.query, clauses);
       if (result) return result;
     }
-    return { error: 'Try a simpler SELECT with measures and dimensions from one view. Include filtered dimensions.' };
+    return { error: 'Cannot convert this result to an editable chart. Keep the original table and explain the limitation. Do not change the query.' };
   } catch {
     signal.throwIfAborted();
     return { error: 'Chart conversion unavailable. Check access and try again.' };

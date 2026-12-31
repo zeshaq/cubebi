@@ -68,6 +68,21 @@ test('converted fields round-trip through Explore without losing filters, sort o
   assert.equal(send.mock.callCount(), cases.length);
 });
 
+test('a chart cannot split a combined total just to make a filter editable', async t => {
+  const sql = "SELECT city, MEASURE(revenue) FROM sales WHERE color IN ('red', 'blue') GROUP BY city";
+  const filters = [{ member: 'sales.color', operator: 'equals', values: ['red', 'blue'] }];
+  const send = t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    assert.equal(JSON.parse(String(init.body)).query, sql);
+    return Response.json({ status: 'ok', query: { measures, dimensions, filters } });
+  });
+  assert.match(toChartTool.description, /exact SELECT.*Preserve the filters and grouping/);
+  assert.doesNotMatch(toChartTool.description, /include .*filtered dimensions/i);
+  const result = await toChart(base, token, { sql }, signal);
+  assert.ok('error' in result);
+  assert.match(result.error, /Keep the original table.*Do not change the query/);
+  assert.equal(send.mock.callCount(), 1);
+});
+
 test('unsupported or malformed Cube responses cannot drop constraints or expose upstream details', async t => {
   let next: Response;
   t.mock.method(globalThis, 'fetch', async () => next);
