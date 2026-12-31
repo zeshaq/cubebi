@@ -2,9 +2,9 @@
 
 **31 December 2026 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
-**The full assessment covers `9758788`.** The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. Production remains on hold.
+**Three decisions remain open on [`705ecb3`](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35).** Independent AI grading (R18), independent production clearance (R19) and Cube publisher verification (R20) still block qualification. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) passed for the three approved Linux profiles only.
 
-**Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two remain open.** The [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed the dashboard latency target. This build met it in every tested group. Four decisions still block acceptance.
+**The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
 - **Dashboard speed.** At 16 rapid users the 95th percentile (p95) from click to painted results fell from 6,309 to **3,942 ms**. Starting at the dashboard list, p95 was **7,282 ms**. That longer visit exceeded five seconds in 64 of 96 cases. [Both intervals](#browser-stress) matter for sizing.
 - **Chat quality.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build.
@@ -15,10 +15,11 @@
 
 | Finding | Evidence still needed |
 | --- | --- |
-| **R18** · AI quality | Independently grade the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
-| **R19** · Independent review | Have an independent reviewer assess the [exact code, images and inventory](#review-packages-and-publisher-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
+| **R18** · AI quality | Keep grading pending until the owner authorizes an independent judge for the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
+| **R19** · Independent review | Authorize an independent reviewer to assess the [exact code, images and inventory](#review-packages-and-publisher-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
 | **R20** · Upstream identity | Obtain a trusted Cube publisher key or exact certificate issuer and subject from the vendor. [Verify both image signatures](#upstream-image-verification) using that identity. |
-| **R21** · Host and browsers | Confirm the target and supported browser policies against the [private certificate checks](#browser-checks-with-the-private-pilot-certificate). Test any remaining profiles, including native Safari if supported. |
+
+Once R18–R20 are resolved, freeze one source revision and image set. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
 Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on the warehouse recovery point and how to reconcile accepted work. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
@@ -31,6 +32,8 @@ Two changes followed the full assessment of `9758788`. [PR 177](https://github.c
 ### Chat quality on the revised builds
 
 **R18 remains open.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build. Keep AI disabled. Each new candidate needs a complete run on its own code and images.
+
+[PR 180](https://github.com/zeshaq/cubebi/pull/180) tightened the offline evaluation checks. For a non-numerical response to count, the record must identify the answering model and the approved judge. They must be different models. Replaying existing results did not grade any responses or call a provider.
 
 ### Review packages and publisher identity
 
@@ -46,17 +49,25 @@ All identifiers below the commit row are SHA-256 digests. Both development packa
 
 **R19 remains open.** For each build, a separate Codex reviewer matched the Git tree, 1,079 source files, 1,083 bundle entries and 1,101 package entries. The reviewer checked all 91 archive blobs, the descriptors, configurations and layers of 11 Linux amd64 images, and 23,047 component entries in 11 CycloneDX reports. This establishes package identity and completeness. The [earlier signed review](/runbooks/standalone#private-standalone-candidate) covered controls for private testing. Independent production clearance must cover the finished code and images and document how each high-severity finding was resolved and retested.
 
-**R20 remains open.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. For each follow-up, the lab verified three signatures with a disposable key and rejected a different signer and a different revision. Neither key identifies Cube as the publisher. On 31 December, `cosign download signature` reported no associated signatures for either [pinned index](#upstream-image-verification). Request the vendor’s signature locations and trusted public key or exact certificate issuer and subject before a release build.
+The private review request for `705ecb3` binds the source tree to all 11 image digests, configurations and inventory reports. It awaits an authorized reviewer and a recorded decision. No private material was sent.
+
+**R20 remains open.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. For each follow-up, the lab verified three signatures with a disposable key and rejected a different signer and a different revision. Neither key identifies Cube as the publisher. On 31 December, the repeat checks with `cosign tree` and `cosign download signature` found no associated signatures for either [pinned index](#upstream-image-verification). The [v1.8.35 release](https://github.com/cube-js/cube/releases/tag/v1.8.35) and [publishing workflow](https://github.com/cube-js/cube/blob/7e669f0599136a644b32b4c80a0ad79bcdf7a1bd/.github/workflows/publish.yml) supplied no independently trusted identity for those images. The GitHub attestation lookups returned HTTP 404, which leaves their availability uncertain. Request the vendor’s signature locations and trusted public key or exact certificate issuer and subject before a release build.
 
 ### Browser checks with the private pilot certificate
 
-**R21 remains open.** On `92ceb37`, an isolated copy used the private pilot hostname on HTTPS port 443 and its existing Let’s Encrypt chain. Only the copy’s proxy could read the certificate key through a read-only mount. The lab used a different non-root proxy UID for file access. It published no port and used temporary accounts and a database in memory. No public DNS or pilot settings changed.
+**R21 passed on `705ecb3` for first-party HTTPS with the three approved Linux profiles below.** The owner limited standalone v1.0 support to these versions with default privacy settings. Native Safari, embedded sign-in, other versions and custom privacy policies are outside this scope. Linux WebKit supplies no evidence for native Safari.
 
-Chromium 161.0.8219.4, Firefox 162.0.1 and Linux WebKit 27.2 passed trusted sign-in, recovery guidance, account switching, cookie checks, logout and session loss. After 1,861 seconds of inactivity each browser received HTTP 401 for both identity and reports and returned to the sign-in form. The copy also passed password change and directory lookup. It rejected logout without a CSRF token and preserved the session until valid logout.
+The lab repeated the `92ceb37` checks on an isolated copy at the private pilot hostname on port 443 with its existing Let’s Encrypt chain. All eight service containers matched six image digests from the [second package](#review-packages-and-publisher-identity). A local test harness directed fresh headless browsers to the copy without changing public DNS, host trust or the pilot. Only the copy’s proxy could read the key through a read-only mount. It used a different non-root UID for file access. The copy published no ports and used synthetic accounts and an in-memory database.
 
-A separate display-only fixture served the same hostname and chain with two other HTTPS sites. Three fresh profiles per engine reproduced the [earlier preference results](#browser-acceptance). Chromium retained three independent choices, Firefox showed the latest choice everywhere and Linux WebKit showed the direct choice throughout. The fixture never handled login cookies.
+| Default Linux profile | Identity and reports after 1,861 seconds idle | Separate display preference test |
+| --- | --- | --- |
+| Chromium 161.0.8219.4 | Both returned HTTP 401, then the sign-in form appeared. | Each site retained its own choice. |
+| Firefox 162.0.1 | Both returned HTTP 401, then the sign-in form appeared. | All sites showed the latest choice. |
+| WebKit 27.2 | Both returned HTTP 401, then the sign-in form appeared. | All sites showed the original direct choice. |
 
-Confirm the deployment hostname, supported browser versions and privacy settings. Repeat any applicable checks on those profiles. Native Safari remains untested. Linux WebKit provides no Safari acceptance evidence.
+All three passed trusted sign-in, HSTS, recovery guidance, switching from owner to viewer, sign-out and session loss. Sign-in and session cookies were host-only, Secure, HttpOnly and unpartitioned. The sign-in cookie used SameSite=Lax and the `__Host-cubebi_session` cookie used SameSite=Strict. Logout without a CSRF token failed and left the session usable. Valid logout removed the session cookie. The copy also passed password change, callback and directory lookup.
+
+The display test used a separate fixture with the same hostname and chain, one direct visit and two embedding sites. Three fresh profiles per engine reproduced the [earlier observations](#browser-acceptance) for a harmless `Partitioned` preference. The fixture used no login cookies. Do not depend on cross-site preference isolation. Recheck the release host, certificate and network configuration before rollout.
 
 ## Candidate identity
 
@@ -151,7 +162,7 @@ In a separate delivery test, the worker and browser recorded 16 observations and
 | R18 · Model quality | Open | The [live evaluation](#live-evaluation) missed the threshold. On 88 of 90 numerical trials the rows matched. On 87 the dates matched too. Independent grading remains open. |
 | R19 · Runtime images | Partial | All 11 images match the verified inventory. Independent clearance of the finished code and images remains outstanding. |
 | R20 · Publisher identity | Open | The private test signatures and [build records](#upstream-image-verification) matched. Both upstream images still require signature verification against a trusted publisher identity. |
-| R21 · Browser acceptance | Partial | Three Linux engines passed the [first-party checks](#browser-acceptance) under a test issuer. The intended host, certificate chain and supported browser policies still require acceptance. |
+| R21 · Browser acceptance | Partial | Three Linux engines passed the [first-party checks](#browser-acceptance) under a test issuer. The [later pilot-chain checks](#browser-checks-with-the-private-pilot-certificate) cover the approved profiles on `705ecb3`. |
 | R22 · Candidate identity | Pass | The [recorded hashes](#candidate-identity) identify one source, archive and inventory. Verification rejected a different test key and a different revision. The [pilot](standalone#isolated-private-pilot-27-december-2026) stayed separate. |
 | R23 · Rollback | Pass | The previous images ran on restored storage. Reopening the upgraded volumes preserved both delivery outcomes without a duplicate. The [recovery limits](#upgrade-and-recovery-limits) apply. |
 | R24 · Browser latency | Pass | All paced, rapid and retry groups met the five-second dashboard click p95. The [full visit](#browser-stress) reached 7,282 ms at p95 for 16 rapid users. Keep the eight-paced-user assumption. |
@@ -282,7 +293,36 @@ The failed check stopped the runner before it removed the 16 test schedules. All
 
 On `9758788`, the long run began after 03:25 UTC. The receiver went from 32 to 304 messages during the run. The upgrade schedule fired on 31 December, bringing the total to 305. The two intervening builds had the same counts. We checked the recorded start and end totals against job times, recipients and local receipt times for all four copies. Every message was accounted for.
 
-For future tests, isolate the upgrade schedule before starting the workload. Record the test schedule IDs, reconcile deliveries at the end of the measured interval and report unrelated jobs separately. Remove test schedules even if reconciliation fails.
+### Isolate the next endurance run
+
+Use a fresh synthetic copy with its own local mail catcher, separate from the upgrade and rollback copies. Keep the worker stopped until the preflight passes. Close other writers and verify that the catcher has no external route. In a fresh `psql` session on the disposable application database, run the following before creating workload schedules. Stop on any error and retain the returned job ID privately.
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+DO $check$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.schedules WHERE kind = 'delivery') THEN
+    RAISE EXCEPTION 'Existing delivery schedule on workload copy';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.report_deliveries
+             WHERE run_now OR pending_request_id IS NOT NULL
+                           OR pending_accepted_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'Pending manual delivery on workload copy';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.job_runs WHERE kind = 'delivery'
+             AND status IN ('queued', 'running', 'waiting', 'held')) THEN
+    RAISE EXCEPTION 'Unfinished delivery job on workload copy';
+  END IF;
+END
+$check$;
+SELECT coalesce(max(id), 0) AS before_job_id FROM public.job_runs;
+COMMIT;
+```
+
+1. Capture the receiver count, create the 16 workload schedules and retain their IDs and synthetic owners. Verify exactly those schedules are active before starting the clock. Keep each accepted manual request ID.
+2. At the end, capture the job and receiver boundaries before cleanup. For each delivery job above `before_job_id` within the interval, match the schedule, owner, request and local receipt. Check for missing, duplicate and unmatched receipts. For each of 16 users, require 16 manual deliveries and one scheduled delivery. The total must be 272. Treat unrelated activity inside the run as a failed isolation check. Account for later receipts separately.
+3. On success or failure, stop the test worker and preserve the evidence before removing the test schedules. Deletion clears the schedule reference on historical jobs. Use the normal application flow on the copy to remove only the recorded fixtures. Confirm cleanup before reusing the copy.
 
 ## The 21 roadmap decisions
 
@@ -307,7 +347,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 5.5.4 | Use the [impact preview and certified checks](/guide/semantic-model#review-a-downloaded-view) before applying a downloaded view. | Review SQL, matches beyond the preview and external users of the model manually. |
 | 5.9.1 | The [operator runbook](/runbooks/standalone), [status guide](/runbooks/service-status) and [model guide](/guide/semantic-model) cover the local path. | Other integration guides depend on the corresponding tracks. |
 | 5.9.2 | Local verification includes status, retention, rebuilds, model checks and restoration. | Other tracks need their own acceptance. |
-| 6.1.5 | Three Linux engines passed first-party tests with the private pilot chain on a copy. | Confirm target policies and finish R21. |
+| 6.1.5 | R21 passed for the three approved Linux profiles on `705ecb3`. | Verify HTTPS and network boundaries on the deployment configuration. |
 | 6.1.7 | The exact source, image list and software inventory are identified. | Obtain independent clearance for R19. |
 | 6.3.2 | A private verification exercise checked the archive, inventory and expected identity. | Resolve R20 before signing or transferring a release. |
 | 6.6.5 | Draft notes and this assessment record what changed. | Keep the release log, version tag and publication on hold. |

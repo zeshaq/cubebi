@@ -11539,3 +11539,9 @@ The scorer preserves verified numerical results when review evidence is missing.
 The [312 recorded trials](/history/evals/2026-12-31) reproduced both published scores offline.
 On `705ecb3`, all 90 numerical trials passed and 66 responses still need independent grading.
 No provider ran. R18 and the production hold remain open.
+
+## 2026-12-31 · Standalone browser scope and delivery isolation
+
+The owner accepted the three default Linux profiles in the [R21 record](/runbooks/standalone-v1-assessment#browser-checks-with-the-private-pilot-certificate). On [`705ecb3`](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35), the copy passed sign-in, account switching, sign-out, session loss and real idle expiry in all three. Two setup attempts stopped because the test checkout restricted reads of tracked files. Restoring read access to those files allowed the same source to run. No pilot settings changed.
+
+The [delivery preflight](/runbooks/standalone-v1-assessment#isolate-the-next-endurance-run) passed three clean database cases and rejected nine contaminated cases, including the earlier 03:25 upgrade schedule and a paused schedule. The failed endurance run on `27df6e8` stays excluded. [PR 180](https://github.com/zeshaq/cubebi/pull/180) tightened evaluation evidence checks. Independent grading remains pending, AI stays disabled and R18–R20 keep production on hold.
