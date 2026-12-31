@@ -11521,3 +11521,10 @@ On [92ceb37](https://github.com/zeshaq/cubebi/commit/92ceb37627d6a3f7668856e6479
 The chart instructions now preserve the original query and grouping. If a filtered total cannot be represented in the editor, the tool tells the model to keep the table. The regression test exercises a two-value filter and checks that conversion stops after one request. All 133 agent tests and 126 evaluation tests passed. R18 still requires fresh measurements and independent grading.
 
 Two repetitions also missed the monthly boundaries of a quarterly series. The UTC calendar now supplies both ends of a 24-month window alongside the 12-month window. Tests cover a partial quarter, December to January rollover and the existing prompt size limit. [PR 178](https://github.com/zeshaq/cubebi/pull/178) contains both corrections.
+
+## 2026-12-31 · Standalone follow-up on R18–R21
+
+[PR 177](https://github.com/zeshaq/cubebi/pull/177) and [PR 178](https://github.com/zeshaq/cubebi/pull/178) passed all 40 checks and six post-merge workflows.
+The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. Independent grading remains pending for 66 responses on the latter build. Both runs reconciled with the shared spending ledger. No independent judge ran.
+
+The [updated assessment](/runbooks/standalone-v1-assessment#follow-up-on-the-four-blockers) identifies both private packages and the scope of the inventory checks. The private hostname and certificate chain passed first-party sign-in and inactivity on an isolated copy in three Linux engines. Supported browser policies, native Safari scope, independent clearance and upstream publisher signatures remain unresolved. Keep the feature freeze and production hold in place.
