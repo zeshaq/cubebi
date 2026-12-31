@@ -11472,16 +11472,33 @@ The full browser workload remains the basis for sizing.
 
 ## 2026-12-29 · Standalone PostgreSQL qualification
 
-The [v1.0 assessment](/runbooks/standalone-v1-assessment) records a **NO-GO for production** on [`fcdd7ab`](https://github.com/zeshaq/cubebi/commit/fcdd7abd217a245c4979cbd7eefdc7b658873223).
+The [v1.0 assessment](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) records a **NO-GO for production** on [`fcdd7ab`](https://github.com/zeshaq/cubebi/commit/fcdd7abd217a245c4979cbd7eefdc7b658873223).
 The private nine-image build included the [guide updates](https://github.com/zeshaq/cubebi/pull/165),
 [model and AI-off checks](https://github.com/zeshaq/cubebi/pull/166),
 [disabled schedule owner fix](https://github.com/zeshaq/cubebi/pull/167)
 and [browser retry change](https://github.com/zeshaq/cubebi/pull/168).
-The [21 roadmap decisions](/runbooks/standalone-v1-assessment#the-21-roadmap-decisions) separate
+The [21 roadmap decisions](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md#the-21-roadmap-decisions) separate
 the two completed documentation tasks from open work.
 
 Upgrade and rollback passed on isolated storage. The eight-hour test with 16 users completed
 without errors. In the separate stress test, dashboard p95 was 1,133 ms
 for eight paced users and 6,066 ms for eight rapid users. Keep the pilot unchanged
-and review [the workload results](/runbooks/standalone-v1-assessment#workload) before sizing a target host.
+and review [the workload results](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md#workload) before sizing a target host.
 The development package remains private. Release signing, transfer and publication require separate approval.
+
+## 2026-12-31 · Standalone PostgreSQL production blockers
+
+The [assessment](/runbooks/standalone-v1-assessment) covers [`9758788`](https://github.com/zeshaq/cubebi/commit/9758788dbf643ccea7ead06557b8e5ebcf9480ae).
+It includes [usage reconciliation](https://github.com/zeshaq/cubebi/pull/170), [browser inactivity checks](https://github.com/zeshaq/cubebi/pull/171),
+[dashboard pacing and retries](https://github.com/zeshaq/cubebi/pull/172), [calendar guidance](https://github.com/zeshaq/cubebi/pull/173), [chat query scope](https://github.com/zeshaq/cubebi/pull/174) and [empty results](https://github.com/zeshaq/cubebi/pull/175).
+All six PRs passed their checks and post-merge workflows.
+
+The local package passed installation, upgrade, rollback and the eight-hour, 16-user workload.
+An [earlier run](/runbooks/standalone-v1-assessment#delivery-count-investigation) failed when a daily schedule from the upgrade check fired during the test. The final run matched 272 messages to 272 jobs.
+The slowest dashboard click p95 across groups was 3,942 ms.
+Measure the [full visit](/runbooks/standalone-v1-assessment#browser-stress) as well.
+
+The [live chat evaluation](/history/evals/2026-12-30) confirmed cache reads for 3.3.4.
+The latest build matched the rows in 88 of 90 numerical trials. In 87 of 90, both rows and time windows matched. Independent grading remains open.
+Keep AI off and production on hold pending R18–R21. The pilot was unchanged.
+No release was signed, transferred or published.

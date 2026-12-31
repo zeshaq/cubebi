@@ -42,9 +42,9 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ✅ |
 | 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ✅ |
 | 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ✅ |
-| 3.3.4 | Prompt caching: cache stable tools and system instructions, keeping the user-specific catalogue outside the prefix; verify cache hits in the usage records. Offline tests cover the prefix and stored usage. Actual provider hits remain unverified. | S | 3.3.2, 3.1.3 | ☐ |
+| 3.3.4 | Prompt caching: cache stable tools and system instructions, keeping the user-specific catalogue outside the prefix; verify cache hits in the usage records. [DeepSeek Flash usage](/history/evals/2026-12-30#scoring-and-accounting) confirms cache reads. | S | 3.3.2, 3.1.3 | ✅ |
 
-**3.3.4 is partly complete.** Static tools and instructions request ephemeral caching. Synthetic streams verify usage and cost accounting. A real provider cache hit in the usage records is still required.
+**3.3.4 is complete for DeepSeek Flash.** The lab recorded 56,192 cached input tokens across 439 calls with cache reads on `9758788`. Eight offline checks verified that the tool list and initial instructions stayed constant within each role while private context changed. Other providers remain unverified.
 
 ### 3.4 Chat UI
 
@@ -70,11 +70,11 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ✅ |
-| 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run. The offline runner previews spend and tests exact grading and structured judge responses. An unpaid preflight refuses the live address and a paid run. Live chat and judge evaluation on a copy remain open. | M | 3.6.1 | ☐ |
+| 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run. The offline runner previews spend and tests exact grading and structured judge responses. An unpaid preflight refuses the live address and a paid run. A separate lab verified live chat. The supported runner and its independent judging path remain incomplete. | M | 3.6.1 | ☐ |
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
 | 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score. CI and manual dispatch run the offline rehearsal and tool preflight. Provider comparison is still open. | S | 3.6.3 | ☐ |
 
-The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The proposed class criteria in `tests/evals/README.md` require three repetitions of every question (R18). The offline preview prices Anthropic and DeepSeek separately. The evaluation client sends the selected provider on chat runs. A separate check compares DeepSeek call and attempt counters and recalculates peak charges. Live results, reconciliation against billed usage and the O5 decision remain open. Offline fixtures cannot establish model quality.
+The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The proposed class criteria in `tests/evals/README.md` require three repetitions of every question (R18). The offline preview prices Anthropic and DeepSeek separately. The evaluation client sends the selected provider on chat runs. A separate check compares DeepSeek call and attempt counters and recalculates peak charges. The [live evaluation](/history/evals/2026-12-30) on `9758788` matched the rows in 88 of 90 numerical trials. In 87 of 90, both rows and time windows matched. Stored attempts and token costs matched at peak rates. The lab checked the provider balance separately. The standalone threshold was missed. Independent grading and the shared O5 decision remain open. Offline fixtures cannot establish model quality.
 
 ### 3.7 Cost and limits
 
@@ -105,7 +105,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update. [Chat](/guide/chat-history), [configuration](/guide/agent-config), [limits](/guide/ai-usage), [off switch](/guide/ai-check) and [architecture](/design/platform#ai-design) for the supported profile. | M | all | ✅ |
-| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer. The isolated worker suite checks disabled Chat and Admin routes without sending requests or writing records. A live answer remains unverified. | S | all | ☐ |
+| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer. The isolated worker suite checks disabled Chat and Admin routes without sending requests or writing records. Live answers were exercised in a separate lab. The repeatable enabled check in `verify.sh` remains open. | S | all | ☐ |
 | 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

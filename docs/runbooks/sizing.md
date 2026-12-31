@@ -6,8 +6,9 @@ Plan initially for eight users with time between interactions. Confirm response 
 and resource headroom on the proposed host. Keep the request limits in place.
 Repeat the [mixed workload](version-upgrade#replay-dashboard-traffic) for at least
 eight hours at sixteen sessions before considering a larger target. Include rapid,
-synchronised opens as a separate stress case. Report browser p95 alongside
-queue, database and rendering observations. Do not count an absent timing as zero.
+synchronised opens as a separate stress case. Measure p95 from the dashboard click to the final paint and from list navigation
+to the same paint. The second interval includes any wait for the link. Report both
+with queue, database and rendering observations. Do not count an absent timing as zero.
 
 See the [single-host workload measurements](standalone-v1-assessment#workload) for the isolated candidate. Repeat them on the intended host before changing the planning assumption.
 
