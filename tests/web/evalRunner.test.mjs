@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { JUDGE_MODEL } from '../evals/lib/judge.mjs';
 import { runEvaluations } from '../evals/lib/runner.mjs';
 import { score } from '../evals/lib/score.mjs';
 
@@ -56,7 +57,7 @@ const reserve = async () => {};
 
 /** A raw Anthropic Messages response: a forced verdict tool call. */
 const judgeVerdict = (verdict, reason = 'judged') =>
-  ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'verdict', input: { verdict, reason } }] });
+  ({ model: JUDGE_MODEL, stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'verdict', input: { verdict, reason } }] });
 const judgePass = async () => judgeVerdict('pass', 'the judge passes it');
 const judgeFail = async () => judgeVerdict('fail', 'the judge fails it');
 

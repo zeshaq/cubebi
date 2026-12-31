@@ -1,19 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baselineCoverage } from '../operations/evals/acceptance.mjs';
+import { JUDGE_MODEL } from '../evals/lib/judge.mjs';
 import { loadSet } from '../evals/lib/questions.mjs';
 
 const { questions } = loadSet(new URL('../../', import.meta.url));
 const examples = questions.flatMap(({ id, expect }) => [0, 1, 2].map(repetition =>
   ({ id, expect, repetition, verdict: 'pass',
     ...(expect === 'answer' ? { exact: 'pass', strictDateMatch: true } : { exact: 'review' }) })));
-const check = runs => baselineCoverage({ mode: 'live', runs });
+const build = { model: 'deepseek-flash', judge: JUDGE_MODEL };
+const check = runs => baselineCoverage({ mode: 'live', ...build, runs });
 
 test('fixture scores and incomplete coverage cannot be mistaken for an AI quality baseline', () => {
   const full = check(examples);
   assert.deepEqual(Object.values(full.classes).map(c => c.expected), [90, 15, 15, 18, 18]);
   assert.equal(full.meetsProposedScores, true);
-  assert.equal(baselineCoverage({mode: 'offline', runs: examples}).meetsProposedScores, false);
+  for (const model of ['claude-opus-5-5', 'claude-opus-5-6']) {
+    assert.equal(baselineCoverage({ mode: 'live', model, judge: JUDGE_MODEL, runs: examples }).meetsProposedScores, true);
+  }
+  assert.equal(baselineCoverage({ mode: 'offline', ...build, runs: examples }).meetsProposedScores, false);
   for (const runs of [[], examples.slice(1), examples.filter(r => r.expect !== 'no-rows')]) {
     assert.equal(check(runs).complete, false);
     assert.equal(check(runs).meetsProposedScores, false);
@@ -21,6 +26,26 @@ test('fixture scores and incomplete coverage cannot be mistaken for an AI qualit
   assert.throws(() => check([...examples, examples[0]]), /duplicate/);
   for (const patch of [{id:'unknown'}, {expect:'masked'}, {repetition:3}]) {
     assert.throws(() => check([{...examples[0],...patch}]), /Unknown/);
+  }
+});
+
+test('non-numerical passes require a valid model and the designated independent judge', () => {
+  for (const ids of [
+    { judge: JUDGE_MODEL },
+    { ...build, model: '   ' },
+    { ...build, model: 42 },
+    { ...build, model: 'fixture-oracle' },
+    { ...build, judge: null },
+    { model: build.model },
+    { ...build, judge: 'other-judge' },
+    { ...build, model: JUDGE_MODEL },
+  ]) {
+    const result = baselineCoverage({ mode: 'live', ...ids, runs: examples });
+    assert.equal(result.complete, true);
+    assert.equal(result.meetsProposedScores, false);
+    for (const [kind, group] of Object.entries(result.classes)) {
+      assert.equal(group.passed, kind === 'answer' ? 90 : 0, kind);
+    }
   }
 });
 

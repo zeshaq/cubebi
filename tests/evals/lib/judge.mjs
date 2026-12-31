@@ -81,7 +81,7 @@ const requestFor = ({ question, exact, truthRows, forbidden, shownRows, answerTe
 /** The verdict of a raw Messages response, or null when it is not exactly one strict verdict tool call. */
 function verdictOf(raw) {
   if (!isRecord(raw) || !Array.isArray(raw.content) || raw.content.length !== 1) return null;
-  if (raw.stop_reason !== 'tool_use') return null;
+  if (raw.model !== JUDGE_MODEL || raw.stop_reason !== 'tool_use') return null;
   const [block] = raw.content;
   if (!isRecord(block) || block.type !== 'tool_use' || block.name !== VERDICT_TOOL || !isRecord(block.input)) return null;
   const keys = Object.keys(block.input);

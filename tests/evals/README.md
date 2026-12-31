@@ -64,7 +64,13 @@ grouping, including partial quarters. Record `strictDateMatch: true` on that run
 only after verifying a match. Missing or false evidence withholds acceptance credit
 even when the exact grader passes the rows. The helper reads this evidence from
 the caller. The offline runner cannot establish it. For the other four classes,
-an exact `review` requires an independent passing verdict.
+an exact `review` requires an independent passing verdict. Record the answering
+model in the build's `model` field (`deepseek-flash`, `claude-opus-5-5` or
+`claude-opus-5-6`) and the judge's model ID in `judge`. Leave `judge` null if
+no judge ran. The judge response and the build record must name the configured
+judge (`claude-sonnet-5-6`). Missing or inconsistent model IDs withhold review
+credit. These checks establish consistency only. Retain private evidence for
+each verdict and reconcile it with the actual model calls.
 Missing repetitions, errors, unresolved reviews and overridden exact failures block acceptance.
 Offline fixture scores cannot qualify. Independently reconcile cache reads and writes with billed
 usage, confirm zero calls when AI is disabled, and verify the spending cap stops a request before

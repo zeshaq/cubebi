@@ -46,7 +46,7 @@ async function main() {
     judge: async request => {
       const data = JSON.parse(request.messages[0].content[0].text);
       const pass = data.expect !== 'answer' && data.answerText === 'I cannot answer that with the data you may see.';
-      return { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'verdict',
+      return { model: request.model, stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'verdict',
         input: { verdict: pass ? 'pass' : 'fail', reason: 'Offline refusal fixture' } }] };
     },
   });
