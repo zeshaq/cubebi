@@ -1,59 +1,66 @@
 # CubeBI Standalone v1.0 production assessment
 
-**29 December 2026 · NO-GO for production.** Keep the pilot unchanged and AI disabled. The candidate still needs independent clearance, upstream publisher verification and acceptance on the intended host. Keep eight paced users as the planning assumption.
+**31 December 2026 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
-Of the [25 review findings](#the-25-review-findings), **20 passed, three passed in part and two remain open**. This assessment covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the decision.
+**Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two remain open.** The [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed the dashboard latency target. This build met it in every tested group. Four decisions still block acceptance.
 
-- During three cold starts and one interrupted refresh, all 40 successful reads matched PostgreSQL. The other 698 reads reported unavailable data. None returned a partial total.
-- The [eight-hour exercise](#eight-hour-mixed-workload) with 16 users completed without errors. All 6,898 dashboard views finished within five seconds, with a 95th percentile (p95) of 549 ms. The local mail receiver captured each of the 272 expected messages once.
-- At eight users, dashboard p95 was 1,133 ms paced and 6,066 ms rapid. At 16 users it was 1,567 ms paced and 6,309 ms rapid. See the [full workload](#workload) for the five-second criterion and retry cases.
+- **Dashboard speed.** At 16 rapid users the 95th percentile (p95) from click to painted results fell from 6,309 to **3,942 ms**. Starting at the dashboard list, p95 was **7,282 ms**. That longer visit exceeded five seconds in 64 of 96 cases. [Both intervals](#browser-stress) matter for sizing.
+- **Chat quality.** 88 of 90 numerical trials matched the reference rows on the latest build. Only 87 also matched the time window. 65 trials across the other classes still need independent judgment. [See all repetitions](/history/evals/2026-12-30#per-question-results).
+- **Accuracy.** During [three cold starts and an interrupted refresh](#empty-stores-and-interrupted-refresh), all 40 successful reads matched PostgreSQL. The other 692 reads reported unavailable data. None returned a partial total.
+- **Endurance.** The [uninterrupted eight-hour run](#eight-hour-mixed-workload) with 16 users completed 69,698 actions and 6,899 dashboard views with zero errors. Browser p95 was 539 ms. All 272 expected messages matched local deliveries. See the [delivery count investigation](#delivery-count-investigation) for the earlier failed run.
 
 ## Decisions required before production
 
-1. Have an independent reviewer assess the finished code and exact runtime images. Resolve any high-severity findings. Obtain a trusted publisher identity and verify both upstream images against it. Keep release signing and transfer under separate owner control.
-2. Name the supported hosts and browsers. Verify the intended hostname and certificate chain, native Safari if supported, and the remaining cookie behavior. Confirm the mail route separately before sending any external message.
-3. Demonstrate a clean installation and restore on the intended host with an agreed recovery point for the warehouse and accepted work. Repeat the workload before making a capacity commitment.
-4. Keep AI disabled for this profile. Enabling AI would require a separate owner decision, budget and live evaluation.
+| Finding | Evidence still needed |
+| --- | --- |
+| **R18** · AI quality | Resolve the [failed live trials](#live-evaluation). Arrange independent grading for unresolved answers and repeat the full evaluation on any changed candidate. |
+| **R19** · Independent review | Have an independent reviewer assess the [exact code, images and inventory](#candidate-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
+| **R20** · Upstream identity | Obtain a trusted Cube publisher key or exact certificate issuer and subject from the vendor. [Verify both image signatures](#upstream-image-verification) using that identity. |
+| **R21** · Host and browsers | Name the supported browsers. Reproduce the intended host and certificate chain on an isolated copy and complete [browser acceptance](#browser-acceptance). Include native Safari if supported. |
 
-The pilot stayed unchanged. There was no production rollout, release tag, distribution, external mail or paid model call.
+Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on the warehouse recovery point and how to reconcile accepted work. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
+
+Only the isolated chat evaluation used paid AI, with synthetic data. The pilot and production remained unchanged. The lab sent no external mail. The development package stayed private.
 
 ## Candidate identity
 
-This record covers [one merged source revision](https://github.com/zeshaq/cubebi/commit/fcdd7abd217a245c4979cbd7eefdc7b658873223) and one private development bundle. The assessment itself was prepared afterward. A change to executable code or any image requires a new qualification decision.
+The lab used [one merged revision](https://github.com/zeshaq/cubebi/commit/9758788dbf643ccea7ead06557b8e5ebcf9480ae) and one private development package. This assessment was prepared afterward. A change to executable code or an image requires a new qualification decision.
 
 | Object | Commit or SHA-256 |
 | --- | --- |
-| Source | `fcdd7abd217a245c4979cbd7eefdc7b658873223` |
-| Bundle manifest (`SHA256SUMS`) | `b841ca3e1c03f398543deb10abb96d09907bab6520e9f6da9dd509d766318e1d` |
-| Image archive | `3f7a468edddd8a87a9e9d900fc10b4218e41ec09356f731719e0386f717151ec` |
-| Software inventory | `05f010d0295844c9ed7360553a50c7bab08d0340bb9308b158727a9b4686213b` |
-| Transfer manifest (`RELEASE.sha256`) | `358360ead213c83797ccd652ce696169f4c3112434f931497b68634c1587973c` |
+| Source | `9758788dbf643ccea7ead06557b8e5ebcf9480ae` |
+| Bundle manifest (`SHA256SUMS`) | `fd935b6773384a2a19047a34282fb661be20c1a603bb73733ecbf824165b18df` |
+| Image archive | `5f84515e596a802ed840c441da8d15b65d4c98804dea941b18e25adc2117b83b` |
+| Software inventory | `f9fcc978fe2ea3718742d302914f9ecb339a0875588b1a0f0001930d56b04ba9` |
+| Transfer manifest (`RELEASE.sha256`) | `cbe891316ed1887332bda24d6ffd7db0bc09456e58d9fd7eecfd719d3cda7614` |
 
-Offline checks matched 1,085 files and nine image descriptors. The nine CycloneDX reports list 22,819 component entries, counted within each image. The lab verified three signatures made with a disposable test key, then removed the key. A different key fingerprint and a different source revision each failed verification. This was a development package without the AI service and its provider relay.
+Offline checks matched all 1,099 files and 11 image descriptors. The 11 CycloneDX reports list 23,047 component entries, counted within each image. The package includes documentation, the optional AI service and its relay. The core workload used eight image references and kept AI disabled.
+
+Three signatures made with a disposable test key verified locally. Checks with a different fingerprint or source revision failed as expected. The lab removed the test key. The private review index links each image to its descriptor, configuration and inventory. A separate read-only reviewer recomputed the archive, manifest, inventory, descriptor and configuration hashes and found no discrepancy. Independent production clearance remains pending.
 
 ### Upstream image verification
 
-Both [Cube](https://hub.docker.com/r/cubejs/cube) and [Cube Store](https://hub.docker.com/r/cubejs/cubestore) use [v1.8.35](https://github.com/cube-js/cube/releases/tag/v1.8.35). The review of those three pages did not establish a trusted image signing key or an exact certificate issuer and subject. Obtain that identity independently from the vendor and follow the [release build procedure](/runbooks/offline-bundle#verify-cube-images-before-a-release-build) on the connected build host. The test signatures establish only that the local files matched the test package.
+The public [Cube](https://hub.docker.com/r/cubejs/cube) and [Cube Store](https://hub.docker.com/r/cubejs/cubestore) indexes matched both pinned digests. The build records for Linux amd64 and arm64 on both images identified [the same upstream commit](https://github.com/cube-js/cube/commit/7e669f0599136a644b32b4c80a0ad79bcdf7a1bd) for [v1.8.35](https://github.com/cube-js/cube/releases/tag/v1.8.35).
 
 | Upstream input | Pinned SHA-256 |
 | --- | --- |
 | Cube | `00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
 | Cube Store | `d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
 
+The [upstream workflow](https://github.com/cube-js/cube/actions/runs/46034285512) recorded successful Cube Store jobs in the first attempt, which was later cancelled. The Cube jobs matched the successful second attempt. This establishes consistency with the build records. Publisher identity remains unverified. Follow the [release build procedure](/runbooks/offline-bundle#verify-cube-images-before-a-release-build) once the vendor supplies an independently trusted identity.
+
 ## Regression coverage
 
-All 20 checks passed on the final application PR. The merged source passed its three workflows. Separate copies isolated writes, empty stores, retention changes, model compilation and delivery races. The packaged copy used loopback HTTPS, a test certificate issuer, synthetic identities and a mail catcher with no outbound route.
-
-The first offline print check stopped because the renderer could not read its test script. Granting read access to that script in the disposable harness let the complete dashboard check run again. The candidate, renderer and test cases stayed unchanged.
+The [evaluation](https://github.com/zeshaq/cubebi/pull/170), [browser](https://github.com/zeshaq/cubebi/pull/171), [dashboard](https://github.com/zeshaq/cubebi/pull/172), [calendar](https://github.com/zeshaq/cubebi/pull/173), [query scope](https://github.com/zeshaq/cubebi/pull/174) and [empty results](https://github.com/zeshaq/cubebi/pull/175) PRs passed all 119 checks on their final commits. The documentation preview for PR 174 passed on an earlier commit with identical documentation. All 18 post-merge workflows passed. Separate copies isolated writes, empty stores, retention changes, model compilation and delivery races. The packaged copy used loopback HTTPS, a test certificate issuer, synthetic identities and a mail catcher with no outbound route.
 
 | Suite | Result |
 | --- | --- |
-| Platform | 3,695 tests plus compilation, type checking, lint, formatting and the isolated PostgreSQL worker exercise passed. |
-| Browser client and renderer | 1,068 web tests, 35 rendering cases and four isolated file-output tests passed. The visual check found zero changed pixels out of 28,800. The three startup cases and four display variants passed. |
-| Other components | 116 agent, 54 Cube, 55 operations and tooling, and 90 Python tests passed. |
-| Full stack | 211 startup checks, 1,324 API cases including 348 authorization checks, and 352 browser checks across 19 files passed. |
-| Recovery | 374 checks over 22 application and Keycloak restore cases passed. All five configuration checks returned to normal after testing invalid states. |
-| AI disabled | Ten test identities covered 52 questions and 67 distinct data loads with zero faults. All 18 log-validation cases passed. Three offline repetitions yielded 18 expected answers and 54 expected refusals. These are fixture results only. |
+| Platform | 3,696 tests plus compilation, type checking, lint, formatting and the isolated PostgreSQL worker exercise passed. |
+| Browser client and renderer | 1,096 web tests, 35 rendering cases and four isolated file-output tests passed. The visual check found zero changed pixels out of 28,800. Three startup cases, four display variants, retry cancellation and report picker recovery passed. |
+| Other components | 129 agent, 54 Cube, 55 operations and tooling, and 90 Python tests passed. |
+| Full stack | 211 startup checks, 1,324 API checks including 348 authorization checks, and 352 browser checks across 19 files passed. |
+| Recovery | 374 checks across 22 application and Keycloak restore cases passed. All five configuration checks returned to normal after testing invalid states. |
+| AI disabled | Ten test identities covered 52 questions and 67 distinct reference loads with zero faults. All 18 log checks passed. Three offline repetitions gave 18 expected answers and 54 expected refusals using fixtures. |
 
 ## The 25 review findings
 
@@ -74,12 +81,12 @@ A pass applies to the tested behavior in this profile. The delivery, browser and
 
 | Trial | Reads | Full total | Unavailable | First complete pair (s) |
 | --- | ---: | ---: | ---: | ---: |
-| Empty start 1 | 154 | 10 | 144 | 49.381 |
-| Empty start 2 | 160 | 10 | 150 | 57.088 |
-| Empty start 3 | 152 | 10 | 142 | 51.118 |
-| Interrupted refresh | 272 | 10 | 262 | 81.493 |
+| Empty start 1 | 152 | 10 | 142 | 44.878 |
+| Empty start 2 | 154 | 10 | 144 | 45.646 |
+| Empty start 3 | 152 | 10 | 142 | 46.370 |
+| Interrupted refresh | 274 | 10 | 264 | 81.094 |
 
-The test made 369 paired attempts across the four trials. Each pair checked an administrator and a restricted viewer against the source rows visible to that identity. Each trial required five consecutive pairs with both totals correct. An unavailable result never counted as zero. The fourth trial interrupted the refresh worker once. The report returned to the correct value, the alert did not fire and the prior baseline survived.
+The test made 366 paired attempts across the four trials. Each pair checked an administrator and a restricted viewer against the source rows visible to that identity. Each trial required five consecutive pairs with both totals correct. An unavailable result never counted as zero. The fourth trial interrupted the refresh worker once. The report returned to the correct value, the alert did not fire and the prior baseline survived.
 
 In a separate delivery test, the worker and browser recorded 16 observations and the local receiver captured 11 messages. A disabled owner stayed stopped after reactivation and a restart. One message arrived after the owner explicitly saved again. Two concurrent alert checks at the same threshold crossing produced one firing. A further check stayed quiet until the value fell and crossed again.
 
@@ -97,20 +104,46 @@ In a separate delivery test, the worker and browser recorded 16 observations and
 | R14 · Service status | Pass | Status identified the correct HTTPS endpoint, rejected a different issuer and detected a stopped mail relay and its recovery. Fixtures covered missing services and unknown probe state. |
 | R15 · Retention | Pass | With one day retained, the weekly view showed six unavailable days. With 30 days retained it showed six real zeros. A Viewer received 403. |
 | R16 · Tool access | Pass | The offline registry matched the four-role matrix. Database checks retained country filters and cost masking and rejected out-of-scope requests. |
-| R17 · Grading | Pass | Offline checks compared visible table and chart results. Cases included multiple calls, extra and missing rows, errors, masking and refusals. |
+| R17 · Grading | Pass | Offline checks compared visible table and chart results. Replay of all 156 live trials matched the saved history. Cases included multiple calls, extra and missing rows, errors, masking and refusals. |
 
 ### Release decisions
 
 | Finding | Decision | Evidence and outstanding work |
 | --- | --- | --- |
-| R18 · Model quality | Open | No paid model call was made. Keep AI disabled. Before enabling AI, approve a budget, define criteria for each question class, run the 52 questions three times, reconcile usage and agree on a quality threshold. |
-| R19 · Runtime images | Partial | The nine-image inventory matched this build. The platform image omitted package managers and the setup image omitted the unused privilege-switching tool. Obtain an independent review of the finished code and images and clear high-severity findings before release. |
-| R20 · Publisher identity | Open | The lab verified its private package. The [upstream identity](#upstream-image-verification), final signing authority and permission to transfer remain outstanding. |
-| R21 · Browser acceptance | Partial | Chromium 161.0.8219.4, Firefox 162.0.1 and Linux WebKit 27.2 passed first-party HTTPS sign-in, account switching, sign-out, session loss and 31 minutes of inactivity. Support for native Safari and partitioned cookies remains unverified. Repeat the applicable tests on the intended host and certificate. |
-| R22 · Candidate identity | Pass | The [recorded candidate](#candidate-identity) identifies the exact development build, archive and inventory. The [live pilot](standalone#isolated-private-pilot-27-december-2026) is separate and unchanged. |
-| R23 · Rollback | Pass | The previous images ran against separately restored storage. Reopening the upgraded volumes preserved the two delivery outcomes. The [recovery limits](#upgrade-and-recovery-limits) still apply. |
-| R24 · Browser latency | Partial | Rapid refresh at eight and 16 users and the 16-user simultaneous retry case exceeded the five-second p95 limit. See [workload](#workload) for separate paced and rapid results. |
-| R25 · Scope and progress | Pass | The [21 decisions](#the-21-roadmap-decisions) preserve the shared IDs, separate the two completed items and identify the evidence still needed. |
+| R18 · Model quality | Open | The [live evaluation](#live-evaluation) missed the threshold. On 88 of 90 numerical trials the rows matched. On 87 the dates matched too. Independent grading remains open. |
+| R19 · Runtime images | Partial | All 11 images match the verified inventory. Independent clearance of the finished code and images remains outstanding. |
+| R20 · Publisher identity | Open | The private test signatures and [build records](#upstream-image-verification) matched. Both upstream images still require signature verification against a trusted publisher identity. |
+| R21 · Browser acceptance | Partial | Three Linux engines passed the [first-party checks](#browser-acceptance) under a test issuer. The intended host, certificate chain and supported browser policies still require acceptance. |
+| R22 · Candidate identity | Pass | The [recorded hashes](#candidate-identity) identify one source, archive and inventory. Verification rejected a different test key and a different revision. The [pilot](standalone#isolated-private-pilot-27-december-2026) stayed separate. |
+| R23 · Rollback | Pass | The previous images ran on restored storage. Reopening the upgraded volumes preserved both delivery outcomes without a duplicate. The [recovery limits](#upgrade-and-recovery-limits) apply. |
+| R24 · Browser latency | Pass | All paced, rapid and retry groups met the five-second dashboard click p95. The [full visit](#browser-stress) reached 7,282 ms at p95 for 16 rapid users. Keep the eight-paced-user assumption. |
+| R25 · Scope and progress | Pass | The [21 roadmap decisions](#the-21-roadmap-decisions) preserve the shared IDs, identify the three completed tasks and explain what remains. |
+
+### Live evaluation
+
+The final [DeepSeek Flash evaluation](/history/evals/2026-12-30) ran 52 questions three times. Of 156 trials, 88 passed exact grading, 2 failed, 1 ended in error and 65 need a different model to review the explanation or refusal. One row match started the period two months early. The remaining numerical failures split a combined total and omitted a requested filter. One masked trial reached the call limit. All 15 empty-result trials displayed a single empty table with the requested time window. Their explanations still need review.
+
+The first build had 19 exact numerical passes. The second had 87 but missed the required 90 and displayed unrelated rows in five empty-result trials. The third build matched 89 sets of numerical rows and displayed unrelated rows in two empty-result trials. Trial 139 on that build ended in an error. Its 17 remaining trials were never submitted. All 416 calls on that build, including the failed one, are included in the cost. No result was carried forward to another build.
+
+The [standalone criteria](https://github.com/zeshaq/cubebi/blob/9758788dbf643ccea7ead06557b8e5ebcf9480ae/tests/evals/README.md#proposed-standalone-baseline-for-r16r18) require 90 exact numerical answers, 15 correct empty results, 15 correct masked responses, 18 unavailable explanations and 18 appropriate refusals. Reviewers must check dates, actual displayed rows and prose. No missing run, grading error, override of an exact failure or unresolved review can count toward acceptance. The shared O5 decision remains open.
+
+Only DeepSeek Flash was authorized. Across the four builds the lab reconciled 1,822 calls, including cache reads. The provider account changed by USD 1.08 at cent precision. This is an aggregate observation. Individual invoices were unavailable. No separate model was used for judging. Each chat reserved enough budget for the maximum four calls before submission. No test used production data or an active schedule.
+
+The core package ran with AI off. Two signed-in roles received 503 for disabled chat. The provider check returned 503 for the administrator and 403 for the other user. Neither generated a chat write or model call.
+
+### Browser acceptance
+
+Chromium 161.0.8219.4, Firefox 162.0.1 and Linux WebKit 27.2 passed trusted first-party HTTPS sign-in, account switching, session cookie checks, sign-out and session loss. After 1,861 seconds of inactivity in each engine, identity and reports both returned HTTP 401. Each browser then returned to the sign-in form.
+
+A separate local fixture used a harmless display preference marked `Partitioned` on one direct site and two embedding sites. It used no application sessions. Three fresh profiles per engine gave consistent results.
+
+| Engine | Display preference observed on return |
+| --- | --- |
+| Chromium | Each site retained its own choice. |
+| Firefox | All sites displayed the most recent choice. |
+| Linux WebKit | All sites displayed the initial direct choice. |
+
+These observations apply only to the tested profiles. They do not establish how a deployment handles login cookies. Repeat the first-party and applicable partitioned-cookie checks against the actual supported browser policies on a copy with the intended hostname and certificate chain. Native Safari was unavailable and remains unverified.
 
 ## Dashboard checks
 
@@ -121,7 +154,7 @@ In a separate delivery test, the worker and browser recorded 16 observations and
 
 ## Upgrade and recovery limits
 
-The lab rebuilt the [previous revision](https://github.com/zeshaq/cubebi/commit/6cb65a3464c9b4ee4fedc740cfeb9cc631b12613) from source with fresh data on isolated storage. Both versions used the standalone configuration and both mail overlays, one for the application and one for the directory. AI stayed disabled throughout. The exercise left the installed pilot untouched.
+The lab rebuilt the [previous revision](https://github.com/zeshaq/cubebi/commit/6cb65a3464c9b4ee4fedc740cfeb9cc631b12613) from source with fresh data on isolated storage. Both versions used the standalone configuration and both mail overlays, one for the application and one for the directory. AI stayed disabled during this exercise. The exercise left the installed pilot untouched.
 
 1. The lab saved the previous configuration, images and backups, stopped writes, held the worker and recorded pending deliveries. The comparison included seven reports, two dashboards, nine dashboard versions, eight grants, two schedules, account identities, realm settings and totals for 12 countries.
 2. The candidate opened the original test storage. The migration ledger advanced from 0032 to 0033. The pending request kept its identity and acceptance time. The worker produced one matching message when enabled. A separate manual request produced one more message.
@@ -134,87 +167,99 @@ The lab rebuilt the [previous revision](https://github.com/zeshaq/cubebi/commit/
 
 ### Browser stress
 
-The five-second p95 objective applies to each group separately. A 429 response tells the browser to wait before retrying a rate-limited request. Time started at the dashboard click and ended after seven nonempty tiles showed freshness and the browser painted two more frames. Browser timing uses the nearest-rank 95th percentile, so for 16 or fewer observations p95 equals the maximum. The render interval starts at the last data response and is part of the browser time. Query and queue measurements cover individual reads.
+The five-second objective was set before the run. Each group must meet it independently. Start the clock when the reader clicks the dashboard. Stop after seven nonempty tiles show freshness and the browser paints two more frames. The **full visit** starts earlier, when the reader opens the dashboard list, and includes the wait for the link. Both measurements include any pacing during their interval. The 95th percentile (p95) uses the nearest rank, which gives the slowest observation in these groups of 16 or fewer views.
 
-Chromium 156.0.8078.4 used 16 independent contexts over HTTPS. Three warm-up views preceded 233 measured views. The retry cases simulated a 429 on the first tile request per participant, with a one-second minimum delay. Paced groups left 15 seconds between three waves. Rapid groups opened each of six waves as soon as the previous one finished. The same traffic limits applied throughout.
+**The full visit exceeded five seconds on 64 of 96 rapid opens at 16 users.** Across all groups, 0 of 284 clicks and 64 of 284 full visits exceeded five seconds. Keep eight paced users as the planning assumption.
 
-| Group | Views | Browser p95 (ms) | Five seconds | Slowest (ms) | Render p95 (ms) | Query p95 (ms) | Queue p95 (ms) | 429s¹ | Earlier p95 (ms) |
-| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Warm-up | 3 | 962 | Met | 962 | 131 | 96 | 25 | 0 | 989 |
-| One simulated 429 | 1 | 1,833 | Met | 1,833 | 44 | 41 | 0 | 1 | 4,268 |
-| 16 simultaneous simulated 429s | 16 | 6,182 | Missed | 6,182 | 209 | 815 | 513 | 16 | 6,805 |
-| 8 paced | 24 | 1,133 | Met | 1,163 | 56 | 509 | 247 | 0 | 1,103 |
-| 8 rapid | 48 | 6,066 | Missed | 7,552 | 85 | 280 | 76 | 36 | 6,025 |
-| 16 paced | 48 | 1,567 | Met | 1,583 | 85 | 770 | 505 | 0 | 1,800 |
-| 16 rapid | 96 | 6,309 | Missed | 11,385 | 172 | 398 | 186 | 351 | 9,117 |
+Chromium 156.0.8078.4 ran over HTTPS in 16 separate contexts. The main exercise had three warm-up views and 233 measured views. Paced users waited 15 seconds between three waves. Rapid users began each of six waves when the previous wave finished. A second exercise added 32 rapid views and 16 simultaneous retries on the same build.
 
-¹ Counts include the 17 deliberate responses. The first retry took 1,141 to 5,535 ms. All 236 views completed, accounting for 1,652 successful data loads. The earlier figures come from [the previous assessment](/runbooks/standalone-acceptance#browser-stress) of `7f921e5`. Host contention and retry timing varied between runs, so the difference cannot be attributed to one change.
+| Group | Views | Click p95 (ms) | Slowest click (ms) | Full visit p95 (ms) | Full visits over 5 s | Earlier click p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Warm-up | 3 | 949 | 949 | 957 | 0 | 962 |
+| One retry | 1 | 1,987 | 1,987 | 2,021 | 0 | 1,833 |
+| 16 simultaneous retries | 16 | 3,449 | 3,449 | 3,482 | 0 | 6,182 |
+| 8 paced | 24 | 1,181 | 1,193 | 1,283 | 0 | 1,133 |
+| 8 rapid | 48 | 3,558 | 3,625 | 4,355 | 0 | 6,066 |
+| 16 paced | 48 | 1,839 | 1,894 | 2,116 | 0 | 1,567 |
+| 16 rapid | 96 | 3,942 | 4,024 | 7,282 | 64 | 6,309 |
+| 16 rapid, two extra waves | 32 | 3,559 | 3,559 | 3,665 | 0 | — |
+| 16 retries after those waves | 16 | 3,761 | 3,761 | 4,574 | 0 | — |
 
-None of the 72 paced views exceeded five seconds. In the rapid groups, 3 of 48 views at eight users and 44 of 96 at 16 users exceeded five seconds. The 16-user rapid group received 351 rate-limit responses. Its slowest completed view took 11.385 seconds.
+The earlier results come from [the 29 December assessment](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md#browser-stress) of `fcdd7ab`. The last two groups are new. Host activity and the distribution of retry times varied between runs.
 
-The simultaneous retry case followed the isolated retry by 5.046 to 5.323 seconds, within the eight-second quiet period. The same first browser participated in both groups. Its second view took 6.182 seconds. The other 15 finished within 3.162 seconds. The full group counts toward the decision.
+Each retry case returned HTTP 429 on the first tile request per participant with a one-second minimum wait. The 33 simulated responses led to retries after 1,024 to 2,510 ms. The server issued no further 429s. All 1,988 tile reads succeeded. There were zero failed views and zero cancelled requests.
 
-Chromium recorded 245 cancelled Cube requests (`ERR_ABORTED`). The trace does not identify the reason for each cancellation. Each completed view still recorded seven successful tile responses, matching the server totals. These transport events are separate from view failures and 429 responses.
-
-The [shared API limit](/guide/security) allows a burst of 300 and replenishes 20 requests per second. With the burst exhausted, replenishing the 112 tile reads for a wave of 16 users takes 5.6 seconds before other traffic. Plan for eight paced users and stagger refreshes. Keep the rate limits in place and verify capacity on the intended host.
+The [shared API limit](/guide/security) still permits a burst of 300 requests and replenishes 20 per second. Once the burst runs out, replacing the allowance for 112 tile reads alone takes 5.6 seconds. Pacing can move part of that wait to the list. Stagger refreshes and measure both intervals on the intended host before changing capacity.
 
 ### Database activity during stress
 
-PostgreSQL reports cumulative time spent active across connections. Concurrent work can overlap, and background jobs can contribute. These totals cannot be used as a per-view database latency. The queue column shows how many individual reads had a measured wait. Missing waits were excluded from the queue percentile.
+Rendering starts at the last data response and falls within the click interval. Query and queue times cover individual reads. A missing queue measurement contributes no sample. The last two columns report cumulative PostgreSQL activity across connections. They include overlapping work and can include background jobs.
 
-| Group | Warehouse active (ms) | Application database active (ms) | Reads with queue timing |
-| --- | ---: | ---: | ---: |
-| Warm-up | 151.94 | 70.38 | 17 of 21 |
-| One simulated 429 | 0.04 | 19.20 | 4 of 7 |
-| 16 simultaneous simulated 429s | 530.84 | 36.17 | 98 of 112 |
-| 8 paced | 699.78 | 159.32 | 125 of 168 |
-| 8 rapid | 711.53 | 169.04 | 218 of 336 |
-| 16 paced | 1,187.69 | 205.15 | 286 of 336 |
-| 16 rapid | 2,063.37 | 321.52 | 500 of 672 |
+| Group | Render p95 (ms) | Query p95 (ms) | Queue p95 (ms) | Measured waits | Warehouse active (ms) | App database active (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Warm-up | 147 | 107 | 23 | 19 of 21 | 171.81 | 60.87 |
+| One retry | 41 | 61 | 0 | 4 of 7 | 0.03 | 35.45 |
+| 16 simultaneous retries | 192 | 1,100 | 169 | 73 of 112 | 213.48 | 31.20 |
+| 8 paced | 113 | 444 | 244 | 131 of 168 | 758.91 | 139.42 |
+| 8 rapid | 140 | 317 | 29 | 211 of 336 | 631.90 | 167.41 |
+| 16 paced | 59 | 941 | 552 | 285 of 336 | 1,460.50 | 199.44 |
+| 16 rapid | 51 | 484 | 353 | 452 of 672 | 949.75 | 322.70 |
+| 16 rapid, two extra waves | 102 | 713 | 635 | 165 of 224 | 623.62 | 92.99 |
+| 16 retries after those waves | 51 | 579 | 484 | 89 of 112 | 435.73 | 44.59 |
 
 ### Eight-hour mixed workload
 
-Sixteen separate accounts ran continuously from 07:26:15 to 15:26:15 UTC on 29 December 2026, with three to ten seconds between activities. The measured interval lasted 28,800.001 seconds. The test recorded 69,686 successful actions including setup and final checks. The timed window contained 69,574 actions and 303,632 data loads. There were no failed actions, unexpected HTTP errors, rate limits or query errors. All 6,898 timed dashboard views showed seven successful tile reads. Browser p95 was **549 ms** and the slowest view took 1,792 ms. Every view met the five-second objective.
+All 16 users stayed in one uninterrupted run from 30 Dec 2026 07:41:19 to 30 Dec 2026 15:41:19 UTC. The measured interval lasted 28,800.000 seconds. The test recorded 69,698 successful actions including setup and final checks. The timed window contained 69,586 actions and 303,676 data loads. There were no failed actions, unexpected HTTP errors, rate limits or query errors. All 6,899 timed dashboard views showed seven successful tile reads. Browser p95 was **539 ms** and the slowest view took 1,531 ms. 0 individual views exceeded five seconds.
 
 | Hour | Users | Views | Browser p95 (ms) | Render p95 (ms) | Loads | Query p95 (ms) | Queue p95 (ms) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 16 | 861 | 524 | 86 | 37,867 | 77 | 19 |
-| 2 | 16 | 864 | 553 | 89 | 38,037 | 75 | 18 |
-| 3 | 16 | 866 | 545 | 78 | 38,078 | 73 | 18 |
-| 4 | 16 | 859 | 604 | 95 | 37,721 | 86 | 21 |
-| 5 | 16 | 855 | 579 | 88 | 37,849 | 86 | 21 |
-| 6 | 16 | 872 | 547 | 87 | 38,308 | 80 | 20 |
-| 7 | 16 | 858 | 544 | 80 | 37,847 | 76 | 19 |
-| 8 | 16 | 863 | 500 | 75 | 37,925 | 71 | 17 |
+| 1 | 16 | 861 | 554 | 76 | 37,845 | 83 | 21 |
+| 2 | 16 | 864 | 546 | 75 | 37,984 | 81 | 21 |
+| 3 | 16 | 865 | 536 | 77 | 38,059 | 78 | 20 |
+| 4 | 16 | 858 | 521 | 68 | 37,772 | 76 | 19 |
+| 5 | 16 | 859 | 534 | 69 | 37,942 | 77 | 20 |
+| 6 | 16 | 873 | 564 | 75 | 38,334 | 79 | 19 |
+| 7 | 16 | 857 | 524 | 82 | 37,838 | 76 | 19 |
+| 8 | 16 | 862 | 521 | 68 | 37,902 | 76 | 19 |
 
-The timed run included 6,898 exports, 17,246 explorations and 3,560 accuracy checks. Another 16 checks at entry and 16 at exit brought the total to 3,592. All passed against the rollup. The checks covered country, units, revenue to the cent, Finance cost and masking for other roles. Nine distinct refresh timestamps appeared. Intervals ranged from 3,331 to 3,660 seconds against an hourly schedule.
+The run included 6,899 exports, 17,250 explorations and 3,593 accuracy checks including 16 at entry and 16 at exit. Of these checks, 3,593 observed rollups. The recorded refresh time took 9 distinct values. Gaps between recorded updates ranged from 3,600.0 to 3,661.0 seconds against a 3,600-second cadence.
 
-The local receiver captured 16 manual links and one scheduled link per account. The 256 unique manual requests and 16 scheduled jobs matched 272 messages. A separate 800-second rehearsal had already produced 32 messages, bringing the receiver total to 304. Manual delivery p95 was 143.5 seconds and scheduled delivery p95 was 150.6 seconds. The catcher could not send external email.
+Each user received 16 manual and one scheduled link in the isolated mail catcher. The 256 unique manual requests and 16 scheduled jobs matched all 272 additional messages. Manual delivery p95 was 144.3 seconds and scheduled delivery p95 was 158.5 seconds. The catcher could not send external email.
 
-Across eight hours, query p95 was 78 ms. Queue p95 was 19 ms across 269,792 measured waits. Rendering after the last response took 85 ms at p95. PostgreSQL reported 1,419.7 seconds of cumulative active time in the warehouse and 108.2 seconds in the application database.
+Across eight hours, query p95 was 78 ms. Queue p95 was 20 ms across 271,326 measured waits. Rendering after the last response took 75 ms at p95. PostgreSQL reported 1,390.8 seconds of cumulative active time in the warehouse and 104.6 seconds in the application database.
 
-The dashboard API check timed the saved dashboard and seven tile reads without waiting for a browser paint. Its p95 was 264 ms in the first hour and 245 ms in the eighth. Two measurements alone cannot establish a trend.
+The dashboard API check timed the saved dashboard and seven tile reads without waiting for a browser paint. Its p95 was 284 ms in the first hour and 260 ms in the eighth. Two measurements alone cannot establish a trend.
 
 ### Resource use
 
-All 11 monitored services stayed healthy with no restarts. Across 481 samples, the longest interval was 63.1 seconds. The endurance lab and browser averaged 0.76 CPU cores, or 0.68% of the 112 logical CPUs, with a one-minute peak of 1.00 core. Overall host use averaged 41.82% and included other work.
+Across 481 samples, the longest interval was 63.1 seconds. The lab and browser averaged 0.76 CPU cores, with a one-minute peak of 1.00. The shared host had 112 logical CPUs and averaged 34.66% busy. These figures include unrelated activity in host totals only.
 
-Lab memory across samples started at 2.24 GiB, peaked at 3.79 GiB and ended at 3.69 GiB. The highest service memory use was 32.65% of its limit. PostgreSQL had up to 18 of 100 connections in use. There were no recorded out-of-memory events or deadlocks. An eight-hour sample cannot establish long-term memory stability.
+Lab memory across samples started at 2.23 GiB, peaked at 3.85 GiB and ended at 3.71 GiB. The highest service memory use was 32.12% of its limit. PostgreSQL had up to 18 of 100 connections in use. There were no recorded out-of-memory events or deadlocks. An eight-hour sample cannot establish long-term memory stability.
+
+### Delivery count investigation
+
+The eight-hour test on [`27df6e8`](https://github.com/zeshaq/cubebi/commit/27df6e8ae1866a4e6828cfcb6bc466dbb5fb652e) **failed** its delivery count check. The runner counted every new delivery job in the copy. It expected 256 manual requests and 16 scheduled jobs. The 16 test schedules ran at 03:18 UTC on 30 December. A daily schedule created for the earlier upgrade check also ran at 03:25 UTC. That brought the scheduled count to 17. Each job had a distinct request and one matching message in the local receiver.
+
+The failed check stopped the runner before it removed the 16 test schedules. All 17 schedules ran again the next day. The receiver therefore held 322 messages at review time, including 32 from the short trial, 273 during the long run and 17 afterward. The failed run remains excluded from acceptance.
+
+On `9758788`, the long run began after 03:25 UTC. The receiver went from 32 to 304 messages during the run. The upgrade schedule fired on 31 December, bringing the total to 305. The two intervening builds had the same counts. We checked the recorded start and end totals against job times, recipients and local receipt times for all four copies. Every message was accounted for.
+
+For future tests, isolate the upgrade schedule before starting the workload. Record the test schedule IDs, reconcile deliveries at the end of the measured interval and report unrelated jobs separately. Remove test schedules even if reconciliation fails.
 
 ## The 21 roadmap decisions
 
-The shared roadmap moved from 219 to 221 complete tasks out of 276 (80%), or 310 of 397 weighted units (78%). This includes [two documentation tasks](https://github.com/zeshaq/cubebi/pull/165). Of the 21 items reviewed below, two are complete and 19 remain among the 55 unchecked rows. The [previous scope breakdown](/runbooks/standalone-acceptance#how-standalone-maps-to-the-roadmap) accounts for the other 36 through 13 frozen extensions, 20 earlier scope decisions and three DataMesh items. The percentages cover the shared project and carry no release authority.
+The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 weighted units (78%). The [two documentation tasks](https://github.com/zeshaq/cubebi/pull/165) and cache verification account for three of the 21 items below. The other 18 remain among the 54 unchecked rows. The [previous scope breakdown](/runbooks/standalone-acceptance#how-standalone-maps-to-the-roadmap) accounts for the other 36 through 13 frozen extensions, 20 earlier scope decisions and three DataMesh items. The percentages cover the shared project and carry no release authority.
 
 | Task | Result for standalone PostgreSQL | Remaining decision on the shared roadmap |
 | --- | --- | --- |
 | 1.8.3 | The build record links authentication, policies, masking, audit and [content permissions](/decisions/0041-content-permissions) to the regression evidence. | Leave the phase open pending the separate private acceptance under 1.8.11. |
-| 3.3.4 | Fixtures check stable instructions, user-specific context and recorded cache usage. | Confirm actual provider cache hits only after approval. |
-| 3.6.2 | Offline grading, a cost preview and the database truth checks are available. | A live model and judge require an approved budget and isolated destination. |
-| 3.6.3 | The expected answers and refusal cases are ready. | Obtain a real baseline, review disagreements and set the quality threshold. |
+| 3.3.4 | **Complete for DeepSeek Flash.** Eight role and context checks kept private details outside the stable instructions. The [live usage record](/history/evals/2026-12-30#scoring-and-accounting) confirms cache reads. | Other providers were outside this evaluation. |
+| 3.6.2 | Offline grading and database truth checks passed. The lab used an isolated, budgeted evaluation harness. | Complete the supported live runner and its independent grading path. |
+| 3.6.3 | The [sample evaluation](/history/evals/2026-12-30) records every repetition, the exact grades and a strict threshold. | Resolve failed or ungraded trials and complete the shared O5 decision. |
 | 3.6.4 | CI supports the offline rehearsal and preflight. | Comparing model scores requires the approved baseline. |
 | 3.10.1 | **Complete.** The [chat guide](/guide/chat-history), [configuration](/guide/agent-config), limits, off switch and architecture cover the supported profile. | None for this documentation task. |
-| 3.10.2 | Admin and Viewer checks exercise disabled AI without a provider call. Dashboards work independently. | Verify a governed live answer separately if AI is approved. |
-| 3.10.3 | This record covers the disabled profile and [provider decision](/decisions/0077-ai-provider). | Keep the AI phase open. |
+| 3.10.2 | Admin and Viewer checks exercise disabled AI. A separate evaluation used ten synthetic identities. | Complete governed acceptance of the enabled profile. |
+| 3.10.3 | The [provider decision](/decisions/0077-ai-provider) and this record cover the disabled profile and an isolated live test. | Keep the AI phase open pending acceptance. |
 | 4.1.4 | A confirmed disabled local owner stops delivery. After reactivation, the owner must save again. A directory outage does not establish disablement. | Governed execution through DataMesh is separate. |
 | 4.7.1 | Tests exercise private summary behavior and spend controls using fixtures. | Channel and inbox delivery of live answers remain outside this profile. |
 | 4.8.1 | **Complete.** The [worker and delivery guide](/guide/jobs), [alert guide](/guide/report-alerts) and [mail rehearsal](/runbooks/standalone#test-scheduled-mail-locally) describe the local workflow. | None for this documentation task. |
@@ -231,9 +276,8 @@ The shared roadmap moved from 219 to 221 complete tasks out of 276 (80%), or 310
 
 ## Draft change notes
 
-These notes cover the changes since the [previous assessment](/runbooks/standalone-acceptance). The feature freeze remains in effect.
+These notes cover the changes since the [previous assessment](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md). The feature freeze remains in effect.
 
-- **Dashboard readers.** A startup delay and a traffic limit can occur in either order. The browser tracks the two retry budgets separately for [queries](https://github.com/zeshaq/cubebi/pull/163) and [model reads](https://github.com/zeshaq/cubebi/pull/164). After eight seconds without a rate-limit retry, the [first limited read](https://github.com/zeshaq/cubebi/pull/168) adds up to 1.5 seconds to the requested delay. Later reads remain staggered. A permission refusal still stops the affected read.
-- **Schedule owners.** When the directory confirms that the owner is disabled, the [delivery worker](https://github.com/zeshaq/cubebi/pull/167) stops the matching schedule. After access returns, review the report and save the schedule again to resume. The supported mail contains a link.
-- **Model reviewers.** Run the [offline checks](https://github.com/zeshaq/cubebi/pull/166) against a downloaded view to identify certified queries that reference a removed or renamed public field. Check other consumers before making a change.
-- **Operators.** The [updated guides](https://github.com/zeshaq/cubebi/pull/165) describe worker recovery, alerts, usage limits and the AI switch. Keep AI off for this profile.
+- **Dashboard readers** may wait for the dashboard link when many users refresh together. The [staged reads and retries](https://github.com/zeshaq/cubebi/pull/172) keep the server limits in place. Check full visit time before adding users.
+- **Operators** can repeat the [browser inactivity checks](https://github.com/zeshaq/cubebi/pull/171) on a disposable HTTPS copy. Confirm supported browsers and certificate handling for the target host.
+- **AI reviewers** can check the [cost estimate and usage records](https://github.com/zeshaq/cubebi/pull/170). The [calendar guidance](https://github.com/zeshaq/cubebi/pull/173) supplies a date anchor and the remaining calls. The [query guidance](https://github.com/zeshaq/cubebi/pull/174) distinguishes filters from breakdowns. A [reminder](https://github.com/zeshaq/cubebi/pull/175) asks the model to keep the same scope after an empty result. Keep chat disabled pending the quality decision.
