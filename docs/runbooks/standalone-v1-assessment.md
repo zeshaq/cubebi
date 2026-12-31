@@ -2,7 +2,7 @@
 
 **31 December 2026 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
-**Three decisions remain open on [`705ecb3`](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35).** Independent AI grading (R18), independent production clearance (R19) and Cube publisher verification (R20) still block qualification. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) passed for the three approved Linux profiles only.
+**Independent AI grading (R18) and production clearance (R19) remain open.** [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
 
 **The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
@@ -17,9 +17,8 @@
 | --- | --- |
 | **R18** · AI quality | Keep grading pending until the owner authorizes an independent judge for the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
 | **R19** · Independent review | Authorize an independent reviewer to assess the [exact code, images and inventory](#review-packages-and-publisher-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
-| **R20** · Upstream identity | Obtain a trusted Cube publisher key or exact certificate issuer and subject from the vendor. [Verify both image signatures](#upstream-image-verification) using that identity. |
 
-Once R18–R20 are resolved, freeze one source revision and image set. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
+Once R18 and R19 are resolved, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
 Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on the warehouse recovery point and how to reconcile accepted work. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
@@ -51,7 +50,20 @@ All identifiers below the commit row are SHA-256 digests. Both development packa
 
 The private review request for `705ecb3` binds the source tree to all 11 image digests, configurations and inventory reports. It awaits an authorized reviewer and a recorded decision. No private material was sent.
 
-**R20 remains open.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. For each follow-up, the lab verified three signatures with a disposable key and rejected a different signer and a different revision. Neither key identifies Cube as the publisher. On 31 December, the repeat checks with `cosign tree` and `cosign download signature` found no associated signatures for either [pinned index](#upstream-image-verification). The [v1.8.35 release](https://github.com/cube-js/cube/releases/tag/v1.8.35) and [publishing workflow](https://github.com/cube-js/cube/blob/7e669f0599136a644b32b4c80a0ad79bcdf7a1bd/.github/workflows/publish.yml) supplied no independently trusted identity for those images. The GitHub attestation lookups returned HTTP 404, which leaves their availability uncertain. Request the vendor’s signature locations and trusted public key or exact certificate issuer and subject before a release build.
+**R20 on v1.8.35.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. Disposable test signatures verified locally, but neither key identifies Cube. Neither [old index](#upstream-image-verification) had a usable vendor signature. GitHub returned HTTP 404 for the attestation lookups. The replacement pins use the documented release policy below.
+
+### Signed Cube images
+
+**R20 passed for these two upstream inputs only.** [Cube’s verification guide](https://github.com/cube-js/cube/blob/d3600045fa941a29c5c03dccdde987b49781f661/docs-mintlify/cube-core/verifying-images.mdx) identifies [v1.8.36](https://github.com/cube-js/cube/releases/tag/v1.8.36) as the first release with signed attestations. Both indexes below verified against the release workflow at `refs/tags/v1.8.36` and [source commit `e3f0024`](https://github.com/cube-js/cube/commit/e3f0024e6fc2c0a7aee27a0e6b704385b4bad334).
+
+| Docker Hub input | Verified index SHA-256 | Publisher run |
+| --- | --- | --- |
+| `cubejs/cube:v1.8.36` | `a6163d16186da6690ec122e4ec7130ecd05feb09bcd69c36aad97d79e4df2ef0` | [Attempt 2](https://github.com/cube-js/cube/actions/runs/46652080924/attempts/2) |
+| `cubejs/cubestore:v1.8.36` | `0a66090be248c2e2777ce01b2d1e29c428f65c10958879788c5cc21720c3a79f` | [Attempt 1](https://github.com/cube-js/cube/actions/runs/46652080924/attempts/1) |
+
+Cosign 3.1.3 verified the SLSA v1 statements using the [exact issuer and certificate subject](offline-bundle#verify-cube-images-before-a-release-build). It rejected the v1.8.37 identity for both digests. GitHub CLI independently verified the repository, signing workflow, tag and source commit for both indexes and the Linux amd64 manifests. It also verified both amd64 SPDX inventories. Cube notes that those inventories omit Rust crates compiled into the binaries.
+
+Repeat verification for each release build. The CubeBI image adds local configuration and models to the verified Cube base. The finished images, local inventory and exact source still require R19 review. Keep the package local pending owner authorization. No release is approved.
 
 ### Browser checks with the private pilot certificate
 
@@ -87,14 +99,14 @@ Three signatures made with a disposable test key verified locally. Checks with a
 
 ### Upstream image verification
 
-The public [Cube](https://hub.docker.com/r/cubejs/cube) and [Cube Store](https://hub.docker.com/r/cubejs/cubestore) indexes matched both pinned digests. The build records for Linux amd64 and arm64 on both images identified [the same upstream commit](https://github.com/cube-js/cube/commit/7e669f0599136a644b32b4c80a0ad79bcdf7a1bd) for [v1.8.35](https://github.com/cube-js/cube/releases/tag/v1.8.35).
+On v1.8.35 the public [Cube](https://hub.docker.com/r/cubejs/cube) and [Cube Store](https://hub.docker.com/r/cubejs/cubestore) indexes matched both pinned digests. The build records for Linux amd64 and arm64 on both images identified [the same upstream commit](https://github.com/cube-js/cube/commit/7e669f0599136a644b32b4c80a0ad79bcdf7a1bd) for [v1.8.35](https://github.com/cube-js/cube/releases/tag/v1.8.35).
 
 | Upstream input | Pinned SHA-256 |
 | --- | --- |
 | Cube | `00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
 | Cube Store | `d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
 
-The [upstream workflow](https://github.com/cube-js/cube/actions/runs/46034285512) recorded successful Cube Store jobs in the first attempt, which was later cancelled. The Cube jobs matched the successful second attempt. This establishes consistency with the build records. Publisher identity remains unverified. Follow the [release build procedure](/runbooks/offline-bundle#verify-cube-images-before-a-release-build) once the vendor supplies an independently trusted identity.
+The [upstream workflow](https://github.com/cube-js/cube/actions/runs/46034285512) recorded successful Cube Store jobs in the first attempt, which was later cancelled. The Cube jobs matched the successful second attempt. This establishes consistency with the build records. These historical inputs remain unverified. See the [replacement pins](#signed-cube-images) for the verified pair.
 
 ## Regression coverage
 
@@ -349,7 +361,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 5.9.2 | Local verification includes status, retention, rebuilds, model checks and restoration. | Other tracks need their own acceptance. |
 | 6.1.5 | R21 passed for the three approved Linux profiles on `705ecb3`. | Verify HTTPS and network boundaries on the deployment configuration. |
 | 6.1.7 | The exact source, image list and software inventory are identified. | Obtain independent clearance for R19. |
-| 6.3.2 | A private verification exercise checked the archive, inventory and expected identity. | Resolve R20 before signing or transferring a release. |
+| 6.3.2 | The two v1.8.36 upstream digests passed R20. | Repeat verification during packaging. Release signing and inventory publication still need approval. |
 | 6.6.5 | Draft notes and this assessment record what changed. | Keep the release log, version tag and publication on hold. |
 
 ## Draft change notes

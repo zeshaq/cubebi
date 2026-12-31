@@ -8,7 +8,7 @@ import test from 'node:test';
 const read = path => readFileSync(path, 'utf8');
 const pins = {
   postgres: 'postgres:17@sha256:' + 'a'.repeat(64),
-  store: 'cubejs/cubestore:1@sha256:' + 'b'.repeat(64),
+  store: 'cubejs/cubestore:v1.2.3@sha256:' + 'b'.repeat(64),
 };
 const local = name => `cubebi-${name}:local`;
 const yaml = names => 'services:\n' + names.map(name =>
@@ -25,6 +25,12 @@ case "$1 $2" in
     while [[ $1 == -f ]]; do
       while read -r field image; do
         [[ $field == image: ]] || continue
+        if [[ $image == cubejs/cubestore:* ]]; then
+          case "$MODE" in
+            mismatched) image=\${image/v1.2.3/v1.2.4} ;;
+            floating) image=\${image/v1.2.3/latest} ;;
+          esac
+        fi
         if [[ $MODE == wrongbase && $image == "$prefix-proxy:local" ]]; then
           image="$prefix-other:local"
         elif [[ $image == "$prefix-agent:local" ]]; then
@@ -66,7 +72,7 @@ test('bundle profiles build committed sources with isolated image tags', t => {
 echo "cosign $*" >> "$LOG"
 [[ "$MODE" != badcube && ( "$MODE" != badstore || "$*" != *cubestore* ) ]]
 `, { mode: 0o700 });
-  const cube = 'cubejs/cube:v1@sha256:' + 'c'.repeat(64);
+  const cube = 'cubejs/cube:v1.2.3@sha256:' + 'c'.repeat(64);
   put('cube/Dockerfile', 'FROM ' + cube + '\n');
   const base = ['postgres', 'store', 'db-setup', 'cube', 'keycloak', 'platform', 'proxy', 'realm', 'docs'];
   const ai = ['agent', 'egress'];
@@ -156,12 +162,23 @@ echo "cosign $*" >> "$LOG"
       'cosign verify ' + trust + ' docker.io/' + ref.replace(/:[^@]+@/, '@')));
     assert.ok(!existsSync(join(out, 'vendor.pem')));
   }
+  const signed = ['--release', '--cube-provenance'];
+  const proof = build('provenance', true, signed, 0);
+  const policy = 'cosign verify-attestation --type https://slsa.dev/provenance/v1' +
+    ' --certificate-oidc-issuer https://token.actions.githubusercontent.com' +
+    ' --certificate-identity https://github.com/cube-js/cube/.github/workflows/publish.yml@refs/tags/v1.2.3';
+  assert.deepEqual(proof.calls.slice(1, 3), [cube, pins.store].map(ref =>
+    policy + ' docker.io/' + ref.replace(/:[^@]+@/, '@')));
   for (const [mode, flags, status] of [
+    ['badcube', signed, 1], ['badstore', signed, 1],
+    ['mismatched', signed, 1], ['floating', signed, 1],
+    ['extra-identity', [...signed, 'unexpected'], 2],
     ['badcube', keyFlags, 1], ['badstore', idFlags, 1], ['untrusted', ['--release'], 2],
     ['unknown-key', ['--release', '--cube-key', key + '.absent'], 2],
   ]) {
     const { calls, out } = build(mode, true, flags, status);
     assert.ok(!existsSync(out));
+    if (mode === "mismatched" || mode === "floating") assert.ok(!calls.some(c => c.startsWith("cosign ")));
     assert.ok(!calls.some(c => /^(image |tag |pull )| build$/.test(c)));
   }
 });

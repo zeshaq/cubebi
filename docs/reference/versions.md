@@ -1,6 +1,6 @@
 # Bill of materials
 
-Exact versions of everything the stack is built from, as of **2026-12-02**. Update this page in the same pull
+The original inventory dates to 2026-12-02. The [Cube pair](/runbooks/standalone-v1-assessment#signed-cube-images) moved to v1.8.36 on **2026-12-31**. Update this page in the same pull
 request as any version change.
 
 ## Container images
@@ -11,8 +11,8 @@ Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfil
 | Used for | Image and tag | Digest |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` (PostgreSQL 16.16) | `sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` |
-| `cubebi-cube`, `cubebi-cube-refresh` (base of `cubebi-cube:local`, in `cube/Dockerfile`) | `cubejs/cube:v1.8.35` (bundles Node 24.22) | `sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
-| `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | `sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
+| `cubebi-cube`, `cubebi-cube-refresh` (base of `cubebi-cube:local`, in `cube/Dockerfile`) | `cubejs/cube:v1.8.36` (bundles Node 24.22.3) | `sha256:a6163d16186da6690ec122e4ec7130ecd05feb09bcd69c36aad97d79e4df2ef0` |
+| `cubebi-cubestore` | `cubejs/cubestore:v1.8.36` | `sha256:0a66090be248c2e2777ce01b2d1e29c428f65c10958879788c5cc21720c3a79f` |
 | `cubebi-platform` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-proxy` (runtime base, task 1.1.5) | `caddy:2.11.9-alpine` (Caddy 2.11.9) | `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` |
 | `cubebi-proxy` (first stage: builds the client from `web/`) | `node:22-alpine` (Node 22.23.5), the platform's image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |

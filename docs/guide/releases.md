@@ -25,8 +25,8 @@ Clone the project, check out the full SHA with `git checkout --detach <sha>`, an
 | Input | Pin | Downloaded from |
 |---|---|---|
 | `cubebi-db`, `cubebi-db-setup` | `postgres:16-alpine` by digest | Docker Hub, via `docker compose` (`docker-compose.yml`, `db/setup/Dockerfile`) |
-| `cubebi-cube`, `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` by digest | Docker Hub (`cube/Dockerfile`) |
-| `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` by digest | Docker Hub (`docker-compose.yml`) |
+| `cubebi-cube`, `cubebi-cube-refresh` | `cubejs/cube:v1.8.36` by digest | Docker Hub (`cube/Dockerfile`) |
+| `cubebi-cubestore` | `cubejs/cubestore:v1.8.36` by digest | Docker Hub (`docker-compose.yml`) |
 | `cubebi-platform`, `cubebi-proxy` (client stage) | `node:22-alpine` by digest | Docker Hub (`platform/Dockerfile`, `proxy/Dockerfile`) |
 | `cubebi-proxy` (runtime) | `caddy:2.11.9-alpine` by digest | Docker Hub (`proxy/Dockerfile`) |
 | `cubebi-keycloak`, `cubebi-realm` | `quay.io/keycloak/keycloak:26.8.2` by digest | quay.io (`keycloak/Dockerfile`) |

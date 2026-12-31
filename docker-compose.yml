@@ -90,7 +90,7 @@ services:
     networks: [cubebi-net]
 
   cubestore:
-    image: cubejs/cubestore:v1.8.35@sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9
+    image: cubejs/cubestore:v1.8.36@sha256:0a66090be248c2e2777ce01b2d1e29c428f65c10958879788c5cc21720c3a79f
     container_name: cubebi-cubestore
     user: "10001:10001"
     read_only: true

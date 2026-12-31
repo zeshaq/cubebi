@@ -279,17 +279,18 @@ export default async function dashboard(t) {
     const name = t.name('dashboard');
     await page.goto('#/dashboards');
     await page.fill('form input', name);
-    const reportReads = () => page.eval(() => performance.getEntriesByType('resource')
-      .filter(entry => new URL(entry.name).pathname === '/api/reports').length);
-    const initialReads = await reportReads();
+    // The browser may publish a PerformanceResourceTiming entry after the picker renders.
+    // Count requests as they start, including any duplicates, using the driver's network log.
+    const reportReads = () => page.requests.filter(r => r.method === 'GET' && r.path === '/api/reports').length;
+    const initialReads = reportReads();
     await page.press('Enter');
     await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
     await page.settled();
     t.equal(await page.text('.empty-state'), 'This dashboard is empty. Choose Edit to add saved reports.', 'the empty dashboard');
-    t.equal(await reportReads(), initialReads, 'viewing an owned dashboard skips the report list');
+    t.equal(reportReads(), initialReads, 'viewing an owned dashboard skips the report list');
     await page.click('.page-actions button', 'Edit');
     await page.waitFor(() => document.querySelector('.toolbar select option:nth-child(2)'), 'the saved reports in the toolbar');
-    t.equal(await reportReads(), initialReads + 1, 'opening Edit loads the report list once');
+    t.equal(reportReads(), initialReads + 1, 'opening Edit loads the report list once');
     t.equal(await page.eval(() => document.querySelector('.toolbar select').value), '', 'no report selected by default');
     for (const report of ['Top products', 'Revenue by channel']) {
       const before = await page.count('.tile');
@@ -299,7 +300,7 @@ export default async function dashboard(t) {
       await page.waitFor((n) => document.querySelectorAll('.tile').length === n, `the tile of ${report}`, { args: [before + 1] });
       await page.settled();
     }
-    t.equal(await reportReads(), initialReads + 1, 'adding reports reuses the list for this edit session');
+    t.equal(reportReads(), initialReads + 1, 'adding reports reuses the list for this edit session');
     // A toast leaves by itself, so it may be in the Tab order or not: it is dismissed first.
     await page.click('.toast button', 'Dismiss');
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');

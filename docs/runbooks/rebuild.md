@@ -301,10 +301,11 @@ build in `docker-compose.yml` has `provenance: disabled=true`, so an unchanged i
 kept. The deploy of task 1.2.2 itself still recreates all eight once (their images get new ids without the
 attestation); after that, an upgrade recreates only the containers whose image or configuration it changes. A
 one-shot container (`cubebi-migrate`, `cubebi-db-setup`, `cubebi-realm`) runs again on every `up` either way.
-`./scripts/rehearse-rebuild.sh --upgrade-from` lists what the upgrade recreated and why, then deploys the target again
-unchanged from the same folder and lists what that recreated; it fails if Cube Store is recreated by the upgrade, or
-the database or Cube Store by the unchanged deploy. (On a copy the upgrade also recreates `cubebi-rb-db`, because its
-`db/init` bind mount names the target tree's folder; the live stack always deploys from one folder.)
+On an isolated copy, `./scripts/rehearse-rebuild.sh --upgrade-from` requires Cube Store to keep its container
+when its image digest stays the same. A digest change requires a replacement container. The rehearsal checks
+each running image against its declared pin and checks that the named volume mounted at `/cube/data` retains
+its creation time. The copy’s first upgrade recreates the database container because its `db/init` mount follows
+the target folder. An unchanged second start from that folder must keep both the database and Cube Store containers.
 
 **Upgrading an existing install** from before task 1.1.2 (versioned migrations): the same
 `docker compose up -d --build --wait --remove-orphans` as any upgrade. Take a backup first

@@ -18,8 +18,8 @@ export async function removeMade(pages, visit) {
       sessions++;
     }
   }
-  const why = error ? `what the first attempt made could not be checked (${error})`
-    : left ? `${left} object(s) of the first attempt could not be removed`
-      : sessions ? '' : 'no open page has a session to remove what the first attempt made';
+  const why = error ? `what the failed attempt made could not be checked (${error})`
+    : left ? `${left} object(s) of the failed attempt could not be removed`
+      : sessions ? '' : 'no open page has a session to remove what the failed attempt made';
   return { removed, why };
 }

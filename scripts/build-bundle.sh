@@ -3,15 +3,20 @@
 set -euo pipefail
 umask 077
 usage() {
-  echo 'Usage: scripts/build-bundle.sh [--with-ai] [--release (--cube-key PUBLIC_PEM | --cube-identity ISSUER SUBJECT)] NEW_DIRECTORY' >&2
+  echo 'Usage: scripts/build-bundle.sh [--with-ai] [--release (--cube-provenance | --cube-key PUBLIC_PEM | --cube-identity ISSUER SUBJECT)] NEW_DIRECTORY' >&2
   exit 2
 }
 with_ai=false
 if [[ ${1-} == --with-ai ]]; then with_ai=true; shift; fi
 trust=()
+provenance=false
 if [[ ${1-} == --release ]]; then
   shift
   case "${1-}" in
+    --cube-provenance)
+      [[ $# == 2 ]] || usage
+      provenance=true
+      shift ;;
     --cube-key)
       [[ $# == 3 && -f $2 ]] || usage
       trust=(--key "$(realpath -- "$2")")
@@ -81,14 +86,29 @@ done <<< "$images"
 [[ ${#sources[@]} == ${#expected[@]} ]] || inventory_error
 # Only the vendor's independently trusted identity can authenticate upstreams.
 # Check the very digests consumed by this archive before pulling or building.
-if (( ${#trust[@]} )); then
+if $provenance || (( ${#trust[@]} )); then
   cube=$(awk 'toupper($1) == "FROM" { print $2 }' cube/Dockerfile)
   store=${sources[cubebi-store:local]}
+  if $provenance; then
+    # Cube signs SLSA statements with the tag-specific release workflow.
+    # Reject mixed versions and moving tags before contacting the registry.
+    [[ $cube =~ ^cubejs/cube:(v[0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$ ]] || inventory_error
+    version=${BASH_REMATCH[1]}
+    [[ $store =~ ^cubejs/cubestore:"$version"@sha256:[0-9a-f]{64}$ ]] || inventory_error
+    trust=(--type https://slsa.dev/provenance/v1
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      --certificate-identity "https://github.com/cube-js/cube/.github/workflows/publish.yml@refs/tags/$version")
+  fi
   for name in cube cubestore; do
     ref=$cube
     if [[ $name == cubestore ]]; then ref=$store; fi
     [[ $ref =~ ^cubejs/$name:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || inventory_error
-    cosign verify "${trust[@]}" "docker.io/cubejs/$name@${ref##*@}" >/dev/null
+    subject="docker.io/cubejs/$name@${ref##*@}"
+    if $provenance; then
+      cosign verify-attestation "${trust[@]}" "$subject" >/dev/null
+    else
+      cosign verify "${trust[@]}" "$subject" >/dev/null
+    fi
     echo "Verified vendor signature for $ref"
   done
 else

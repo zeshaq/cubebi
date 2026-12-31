@@ -55,6 +55,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Changed
 
+- Move Cube from v1.8.35 (`00e19f87245d`) to v1.8.36 (`a6163d16186d`) in `cube/Dockerfile` and Cube Store from v1.8.35 (`d8ace7adce38`) to v1.8.36 (`0a66090be248`) in `docker-compose.yml`. This is the first pair with signed upstream provenance. Use the [bundle verification procedure](docs/runbooks/offline-bundle.md#verify-cube-images-before-a-release-build). The patch changes SQL streaming and removes the old Cube CLI. CubeBI keeps the SQL protocol closed and its existing access policies. Rehearse the upgrade from `06bc28a` on an isolated copy and check the access matrix. Before any deployment, preserve matching backups. Roll back both pins together and restore matching data if storage is incompatible.
+
 - Build the standalone revenue summary in one table to avoid partial totals while individual months refresh. Check complete coverage on a disposable copy before enabling alerts.
 - Keep manual delivery outcomes tied to the accepted request. Preserve filter values, saved report settings and unsaved dashboard notes. Keep compact charts and their labels inside the printable area. Parameterized SQL reports explain why print and rendered downloads are unavailable.
 - Validate offline view downloads, include draft dependencies in impact checks and show gaps in retained history. The [standalone acceptance record](docs/runbooks/standalone-acceptance.md) lists the tested scope and remaining release checks.
