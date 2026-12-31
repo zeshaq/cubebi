@@ -77,7 +77,7 @@
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
 #      test-api.sh, test-ui.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
 #      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it
-#      recreated the Cube Store container; then it deploys the target again, unchanged, from the same folder (as every
+#      recreated Cube Store without changing its digest or replaced its data volume. It redeploys from the same folder (as every
 #      live deploy is made), lists what that recreated, and fails if it recreated the database or Cube Store.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
@@ -1068,15 +1068,51 @@ container_ids() {
       sed 's|^/||'
   done
 }
+# A changed pin requires a different container, but the pre-aggregation volume must survive.
+# Check the actual image against the resolved pin in each tree, including on Docker engines
+# where a container image ID is the platform config digest instead of the index digest.
+store_state() {
+  local ref image mounted created
+  ref="$(compose "$1" config --images cubestore)" || return 1
+  [[ $ref =~ ^cubejs/cubestore:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] || return 1
+  image="$(docker image inspect -f '{{.Id}}' "$ref")" || return 1
+  mounted="$(docker container inspect -f '{{.Image}} {{range .Mounts}}{{if eq .Destination "/cube/data"}}{{.Type}}:{{.Name}}{{end}}{{end}}' "$PROJECT-cubestore")" || return 1
+  [[ -n $image && $mounted == "$image volume:$PROJECT-cubestore" ]] || return 1
+  created="$(docker volume inspect -f '{{.CreatedAt}}' "$PROJECT-cubestore")" || return 1
+  [[ -n $created && $created != '<no value>' ]] || return 1
+  printf '%s %s\n' "${ref##*@}" "$created"
+}
+
+upgrade_report() {
+  local before="$1" after="$2" old_store="$3" new_store="$4"
+  if [[ -z $old_store || -z $new_store || ${old_store#* } != "${new_store#* }" ]]; then
+    echo "rehearse-rebuild: Cube Store data volume changed or could not be verified." >&2
+    return 1
+  fi
+  if [[ ${old_store%% *} != "${new_store%% *}" ]]; then
+    local old_id new_id
+    old_id="$(awk -v name="$PROJECT-cubestore" '$1 == name { print $2 }' <<<"$before")"
+    new_id="$(awk -v name="$PROJECT-cubestore" '$1 == name { print $2 }' <<<"$after")"
+    if [[ -z $old_id || -z $new_id || $old_id == "$new_id" ]]; then
+      echo "rehearse-rebuild: expected a new Cube Store container for the new digest." >&2
+      return 1
+    fi
+    echo "Cube Store digest changed. Verified both image pins and retained the data volume."
+    recreation_report "$before" "$after" ""
+  else
+    recreation_report "$before" "$after"
+  fi
+}
+
 # recreation_report <before> <after> [containers that must be kept]: which containers an `up` recreated, created or
 # removed, and for each recreated one what changed among its Compose configuration hash, its image and the folder it
 # was started from (Compose recreates a container when its configuration hash or its image differs). Returns 1 when a
-# container that must be kept (default $PROJECT-cubestore, whose volume holds the pre-aggregations) was recreated. On
-# the live stack neither cubebi-db nor cubebi-cubestore may be; on a copy $PROJECT-db is recreated by the upgrade of
+# required container (by default Cube Store) was replaced or disappeared. Only a verified digest change permits a
+# replacement on the first pass. On a copy $PROJECT-db is recreated by the upgrade of
 # every --upgrade-from, because its db/init bind mount names the target tree's folder, so it is checked only in the
 # redeploy step.
 recreation_report() {
-  local before="$1" after="$2" keep="${3:-$PROJECT-cubestore}" name id hash img dir b_id b_hash b_img b_dir why rc=0 k
+  local before="$1" after="$2" keep="${3-$PROJECT-cubestore}" name id hash img dir b_id b_hash b_img b_dir why rc=0 k
   local recreated=() created=() kept=()
   while read -r name id hash img dir; do
     [ -n "$name" ] || continue
@@ -1095,7 +1131,10 @@ recreation_report() {
   echo "Created: ${created[*]:-none}. Kept (same container): ${kept[*]:-none}."
   echo "Removed: $(printf '%s\n' "$before" | while read -r name _; do [ -z "$name" ] || printf '%s\n' "$after" | grep -qE "^$name " || printf '%s ' "$name"; done)"
   for k in $keep; do
-    case " ${recreated[*]} " in *" $k ("*) echo "rehearse-rebuild: $k was recreated; it must be kept." >&2; rc=1 ;; esac
+    case " ${kept[*]} " in
+      *" $k "*) ;;
+      *) echo "rehearse-rebuild: $k must be kept." >&2; rc=1 ;;
+    esac
   done
   return "$rc"
 }
@@ -1114,7 +1153,7 @@ cleanup() {
       if [ -e "$d" ] && ! printf '%s\n' "$in_use" | grep -qxF -- "$d"; then remove_dir "$d" own || true; fi
     done
     # The hint names the last folder this run made that the copy uses: the target tree after --upgrade-from (its
-    # cubestore container keeps the first tree's folder), the only tree otherwise.
+    # unchanged containers can still refer to the first folder), the only tree otherwise.
     for ((i = ${#OWN_DIRS[@]} - 1; i >= 0; i--)); do
       if printf '%s\n' "$in_use" | grep -qxF -- "${OWN_DIRS[$i]}"; then keep_dir="${OWN_DIRS[$i]}"; break; fi
     done
@@ -2065,6 +2104,19 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
     "$(case "$rep" in *"Created: $PROJECT-realm."*) echo yes ;; *) echo no ;; esac) $(case "$rep" in *"Removed: $PROJECT-web "*) echo yes ;; *) echo no ;; esac) $(case "$rep" in *"Kept (same container): $PROJECT-cubestore."*) echo yes ;; *) echo no ;; esac)"
   rc=0; recreation_report "$before" "${after/id1 h1/id9 h1}" >/dev/null 2>&1 || rc=1
   expect "a recreated Cube Store fails" 1 "$rc"
+  local replaced="${after/id1 h1 sha256:i1/id9 h9 sha256:i9}"
+  rc=0; upgrade_report "$before" "$replaced" "pin1 time1" "pin2 time1" >/dev/null 2>&1 || rc=1
+  expect "a changed Cube Store digest can replace the container on the same data volume" 0 "$rc"
+  rc=0; upgrade_report "$before" "$replaced" "pin1 time1" "pin1 time1" >/dev/null 2>&1 || rc=1
+  expect "a replacement with an unchanged pin fails" 1 "$rc"
+  rc=0; upgrade_report "$before" "$after" "pin1 time1" "pin2 time1" >/dev/null 2>&1 || rc=1
+  expect "a changed pin with no replacement fails" 1 "$rc"
+  rc=0; upgrade_report "$before" "$replaced" "pin1 time1" "pin2 time2" >/dev/null 2>&1 || rc=1
+  expect "a different volume fails even when the pin changed" 1 "$rc"
+  rc=0; upgrade_report "$before" "$replaced" "pin1 time1" "" >/dev/null 2>&1 || rc=1
+  expect "missing volume evidence fails" 1 "$rc"
+  rc=0; recreation_report "$before" "${after#*$'\n'}" >/dev/null 2>&1 || rc=1
+  expect "a missing Cube Store fails" 1 "$rc"
   rc=0; recreation_report "$before" "$after" "$PROJECT-db $PROJECT-cubestore" >/dev/null 2>&1 || rc=1
   expect "in the redeploy step, a recreated database fails too" 1 "$rc"
 
@@ -2232,8 +2284,10 @@ if [ "$mode" = upgrade ]; then
   echo "Content hash after seeding: $h1"
   echo "== 5. Upgrade: bring the target ($B_SRC) up over the same containers and volumes"
   before_ids="$(container_ids)"
+  old_store="$(store_state "$A")" || die "the original Cube Store image or data volume could not be verified."
   start_tree "$B" --remove-orphans
-  recreation_report "$before_ids" "$(container_ids)" || status=1
+  new_store="$(store_state "$B")" || die "the upgraded Cube Store image or data volume could not be verified."
+  upgrade_report "$before_ids" "$(container_ids)" "$old_store" "$new_store" || status=1
   # The live stack is always deployed from one folder. Deploying the target again, unchanged, from its own folder with
   # the same command shows what such a deploy recreates when nothing changed (the orchestrator's addition to package 2
   # of the 1.2 plan): it must keep the database and Cube Store.
