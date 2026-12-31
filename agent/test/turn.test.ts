@@ -193,6 +193,8 @@ test('chat cache prefix is identical across UTC days and questions and excludes 
   assert.equal(prefixes.length,2);
   assert.equal(prefixes[0],prefixes[1]);
   assert.match(guidance[0]!, /today 2024-12-31, tomorrow 2025-01-01/);
+  assert.ok(guidance[0]!.includes('Last 24 months [2022-12-01, 2024-12-01)'));
+  assert.ok(guidance[1]!.includes('Last 24 months [2023-01-01, 2025-01-01)'));
   assert.match(guidance[0]!, /Current month starts 2024-12-01/);
   assert.match(guidance[1]!, /today 2025-01-01, tomorrow 2025-01-02/);
   assert.ok(guidance[1]!.includes('Previous month [2024-12-01, 2025-01-01)'));
@@ -218,6 +220,7 @@ test('calendar guidance covers leap day and complete periods even without rules'
   assert.match(march, /Current month starts 2024-03-01, quarter starts 2024-01-01/);
   assert.ok(march.includes('Previous month [2024-02-01, 2024-03-01)'));
   assert.ok(march.includes('Last 12 months [2023-03-01, 2024-03-01)'));
+  assert.ok(march.includes('Last 24 months [2022-03-01, 2024-03-01)'));
   assert.match(march, /N complete calendar months ending before the current month/);
   assert.match(march, /N complete days before today/);
   assert.match(march, /to-date requests.*through today, excluding tomorrow/);
@@ -468,6 +471,7 @@ test('empty query guidance follows mixed batches through the final turn and rese
   assert.match(first, /Now 2026-12-30T12:00:00.000Z/);
   assert.match(first, /Time filters limit rows.*only for requested breakdowns or comparisons.*Select every grouping key/);
   assert.match(first, /exact date range even for partial buckets/);
+  assert.match(first, /Grouping by quarter or year never moves a monthly filter/);
   assert.match(first, /filter to coats and both colors in WHERE and group only by size/);
   assert.doesNotMatch(first, /That part is complete/);
   messages.push(
