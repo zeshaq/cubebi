@@ -11513,3 +11513,11 @@ Trial 58 matched the rows with a window that started two months early. The accep
 a verified date match per numerical trial and independent verdicts for the other classes.
 All 132 agent tests and 126 evaluation tests passed offline on Node 22.23.5.
 No model quality result changed. R18 remains open pending an authorized evaluation and independent grading.
+
+## 2026-12-31 · Keep filtered totals together during chart conversion
+
+On [92ceb37](https://github.com/zeshaq/cubebi/commit/92ceb37627d6a3f7668856e6479bc779ba94667d), one repetition of a question asking for orders by status returned eight rows split by channel. The reference had four rows across the two channels. The chart tool asked the model to select every filtered field, conflicting with the table instructions. The trial used the query tool alone, so the effect of that conflict on the answer is unknown.
+
+The chart instructions now preserve the original query and grouping. If a filtered total cannot be represented in the editor, the tool tells the model to keep the table. The regression test exercises a two-value filter and checks that conversion stops after one request. All 133 agent tests and 126 evaluation tests passed. R18 still requires fresh measurements and independent grading.
+
+Two repetitions also missed the monthly boundaries of a quarterly series. The UTC calendar now supplies both ends of a 24-month window alongside the 12-month window. Tests cover a partial quarter, December to January rollover and the existing prompt size limit. [PR 178](https://github.com/zeshaq/cubebi/pull/178) contains both corrections.

@@ -109,7 +109,7 @@ function turnGuidance(messages: BetaMessageParam[], canQuery: boolean) {
   const finalTurn = completed >= 3;
   if (canQuery && !finalTurn) {
     hints.push('Time filters limit rows. Add time buckets only for requested breakdowns or comparisons. Select every grouping key.');
-    hints.push('Keep the exact date range even for partial buckets. Check filters separately from grouping. For example, for red or blue coats by size, filter to coats and both colors in WHERE and group only by size.');
+    hints.push('Keep the exact date range even for partial buckets. Grouping by quarter or year never moves a monthly filter to a quarter or year boundary. Check filters separately from grouping. For example, for red or blue coats by size, filter to coats and both colors in WHERE and group only by size.');
   }
   if (empty) {
     hints.push('A query returned no rows. That part is complete. Explain that no visible data matched the filters. Do not broaden the query, remove filters, enumerate alternatives or query again to diagnose. Answer now unless a separate requested result, chart or workflow step remains.');
@@ -134,7 +134,7 @@ function calendarGuidance(now: Date) {
   return [
     `Now ${now.toISOString()}. In UTC, today ${date(month, now.getUTCDate())}, tomorrow ${date(month, now.getUTCDate() + 1)}.`,
     `Current month starts ${date(month)}, quarter starts ${date(quarter)}, year starts ${date(0)}.`,
-    `Previous month ${previous(month, 1)}, quarter ${previous(quarter, 3)}, year ${previous(0, 12)}. Last 12 months ${previous(month, 12)}.`,
+    `Previous month ${previous(month, 1)}, quarter ${previous(quarter, 3)}, year ${previous(0, 12)}. Last 12 months ${previous(month, 12)}. Last 24 months ${previous(month, 24)}.`,
     'In SQL honor explicit dates, anchors and time zones. For a named zone derive its local calendar first. Default to UTC. Clarify ambiguity. Do not probe MIN/MAX or infer today from data.',
     '"Last N months" means N complete calendar months ending before the current month. "Last N days" means N complete days before today.',
     'This month, quarter or year means the full period. For to-date requests count through today, excluding tomorrow.',
