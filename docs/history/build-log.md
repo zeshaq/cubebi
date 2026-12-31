@@ -11502,3 +11502,14 @@ The [live chat evaluation](/history/evals/2026-12-30) confirmed cache reads for 
 The latest build matched the rows in 88 of 90 numerical trials. In 87 of 90, both rows and time windows matched. Independent grading remains open.
 Keep AI off and production on hold pending R18–R21. The pilot was unchanged.
 No release was signed, transferred or published.
+
+## 2026-12-31 · Standalone chat follow-up for R18
+
+In the [previous evaluation](/history/evals/2026-12-30), trial 86 reached the call limit after showing masked results.
+[Chat](/guide/chat-history) now disables tool selection on the fourth call and rejects any tool request that still arrives.
+The agent also asks the model to distinguish filters from grouping and keep partial periods within the requested dates.
+
+Trial 58 matched the rows with a window that started two months early. The acceptance check now requires
+a verified date match per numerical trial and independent verdicts for the other classes.
+All 132 agent tests and 126 evaluation tests passed offline on Node 22.23.5.
+No model quality result changed. R18 remains open pending an authorized evaluation and independent grading.

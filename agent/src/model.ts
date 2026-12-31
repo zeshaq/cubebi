@@ -63,7 +63,7 @@ export function usageOf(message: BetaMessage, durationMs: number, requestedModel
   };
 }
 
-type Prompt = { system: string; guidance?: string; messages: BetaMessageParam[]; tools: BetaTool[] };
+type Prompt = { system: string; guidance?: string; messages: BetaMessageParam[]; tools: BetaTool[]; finalTurn?: boolean };
 type Delta = { type: 'text'; text: string } | { type: 'reset' };
 
 export async function requestModel(client: ModelClient, route: Route, prompt: Prompt, signal: AbortSignal,
@@ -88,7 +88,8 @@ export async function requestModel(client: ModelClient, route: Route, prompt: Pr
   if (route === 'check') {
     result = await client.messages.create({ ...params, tool_choice: { type: 'none' } }, { signal });
   } else {
-    const stream = client.messages.stream(params, { signal });
+    const stream = client.messages.stream(route === 'chat' && prompt.finalTurn
+      ? { ...params, tool_choice: { type: 'none' } } : params, { signal });
     try {
       for await (const event of stream) {
         if (event.type === 'content_block_start' && event.content_block.type === 'fallback') emit?.({ type: 'reset' });

@@ -106,17 +106,19 @@ function turnGuidance(messages: BetaMessageParam[], canQuery: boolean) {
     if (canQuery && !empty) empty = hasEmptyQuery(messages[i - 1], message.content);
   }
   const hints: string[] = [];
-  if (canQuery && completed < 3) {
+  const finalTurn = completed >= 3;
+  if (canQuery && !finalTurn) {
     hints.push('Time filters limit rows. Add time buckets only for requested breakdowns or comparisons. Select every grouping key.');
+    hints.push('Keep the exact date range even for partial buckets. Check filters separately from grouping. For example, for red or blue coats by size, filter to coats and both colors in WHERE and group only by size.');
   }
   if (empty) {
     hints.push('A query returned no rows. That part is complete. Explain that no visible data matched the filters. Do not broaden the query, remove filters, enumerate alternatives or query again to diagnose. Answer now unless a separate requested result, chart or workflow step remains.');
   }
-  // This is a reminder. The platform enforces its own four-call limit.
-  hints.push(completed >= 3
+  // Reserve the last of the platform's four calls for the answer.
+  hints.push(finalTurn
     ? 'Final turn for this question. Use no more tools. Answer from the available results or explain what is missing.'
     : `Turn ${completed + 1} of at most 4 for this question. Reserve the final turn for a plain text answer. Finish sooner if possible.`);
-  return hints.join('\n');
+  return { text: hints.join('\n'), finalTurn };
 }
 
 function calendarGuidance(now: Date) {
@@ -155,11 +157,12 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
     const context = { role, cubeToken, cubeUrl: 'http://cube:4000' };
     let stop: string | undefined;
     const grounded = await groundedMessages(messages, config, turn, signal);
+    const { text, finalTurn } = turnGuidance(messages, tools.some(tool => tool.name === 'query'));
     const prompt = {
       tools,
+      finalTurn,
       system: instructions,
-      guidance: [calendarGuidance(clock()), systemRules(selection), skill && 'Selected workflow:\n' + skill.body,
-        turnGuidance(messages, tools.some(tool => tool.name === 'query'))]
+      guidance: [calendarGuidance(clock()), systemRules(selection), skill && 'Selected workflow:\n' + skill.body, text]
         .filter(Boolean).join('\n'),
       messages: withGuidance(grounded, selection.requested),
     };
@@ -177,7 +180,7 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
     }, event => send(event.type === 'text' ? { t:'delta', text:event.text } : { t:'discard' }));
     const calls = content.filter(block => block.type === 'tool_use');
     if (calls.length > 4) return send({ t:'error', code:'max_tools' });
-    if ((stop === 'tool_use') !== !!calls.length || new Set(calls.map(call => call.id)).size !== calls.length ||
+    if ((finalTurn && calls.length > 0) || (stop === 'tool_use') !== !!calls.length || new Set(calls.map(call => call.id)).size !== calls.length ||
         calls.some(call => !tools.some(tool => tool.name === call.name))) {
       return send({ t:'error', code:'invalid_tool' });
     }

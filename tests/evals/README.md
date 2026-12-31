@@ -58,6 +58,13 @@ commit, model and prompt identifiers, seed date, class counts, latency and cost 
 | 6 declines | 18 appropriate refusals |
 
 The helper in `tests/operations/evals/acceptance.mjs` checks the individual run log.
+For each numerical repetition, compare the displayed query's time field and both
+bounds with the reference window at the time of the run. Check the filter before
+grouping, including partial quarters. Record `strictDateMatch: true` on that run
+only after verifying a match. Missing or false evidence withholds acceptance credit
+even when the exact grader passes the rows. The helper reads this evidence from
+the caller. The offline runner cannot establish it. For the other four classes,
+an exact `review` requires an independent passing verdict.
 Missing repetitions, errors, unresolved reviews and overridden exact failures block acceptance.
 Offline fixture scores cannot qualify. Independently reconcile cache reads and writes with billed
 usage, confirm zero calls when AI is disabled, and verify the spending cap stops a request before

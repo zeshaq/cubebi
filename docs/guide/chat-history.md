@@ -12,7 +12,7 @@ Name the breakdown you want. For example, “Show total sales for the North and 
 
 Each successful query can add a result table, even when it finds no rows. Ask for a chart explicitly if you want one. When an answer contains several tables, check that the figures use the intended scope and period. An empty result or a masked value does not establish a zero total. If a second table shows other groups after an empty result, check its filters. Figures from those groups cannot answer the original question.
 
-The platform processes questions in order within each conversation. It allows up to four model calls per question. A [budget limit](/guide/ai-usage) can stop a question before the next call. Start a new chat if your role, groups or country change. Old answers are unavailable under a different access context.
+The platform processes questions in order within each conversation. It allows up to four model calls per question. The first three can use tools. The fourth is reserved for a text answer based on the results already available. If a chart or comparison is missing, ask for it in a follow-up. A [budget limit](/guide/ai-usage) can stop a question before the next call. Start a new chat if your role, groups or country change. Old answers are unavailable under a different access context.
 
 ## Ask about a dashboard
 

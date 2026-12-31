@@ -9,7 +9,7 @@ export function baselineCoverage({ mode, runs }) {
   const classes = Object.fromEntries(Object.keys(KINDS).map(kind => [kind,
     { expected: 3 * questions.filter(q => q.expect === kind).length, observed: 0, passed: 0 }]));
   const seen = new Set();
-  for (const { id, expect, repetition, verdict, exact } of runs) {
+  for (const { id, expect, repetition, verdict, exact, strictDateMatch } of runs) {
     if (!expected.has(id) || expected.get(id) !== expect || !Number.isInteger(repetition)
       || repetition < 0 || repetition >= 3 || seen.has(id + '/' + repetition)) {
       throw new Error('Unknown, misclassified or duplicate evaluation run');
@@ -17,7 +17,10 @@ export function baselineCoverage({ mode, runs }) {
     seen.add(id + '/' + repetition);
     const group = classes[expect];
     group.observed++;
-    if (verdict === 'pass' && (exact === 'pass' || (expect !== 'answer' && exact === 'review'))) group.passed++;
+    // Every numerical reference has a time window. Equal rows alone can hide
+    // a wider window when the extra months have no data.
+    const verified = expect === 'answer' ? exact === 'pass' && strictDateMatch === true : exact === 'review';
+    if (verdict === 'pass' && verified) group.passed++;
   }
   const complete = Object.values(classes).every(group => group.expected > 0 && group.observed === group.expected);
   const meetsProposedScores = mode === 'live' && complete &&
