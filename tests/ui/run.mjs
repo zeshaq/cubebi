@@ -14,7 +14,7 @@
 // uncaught exceptions, requests to another origin and unexpected browser dialogs; each fails the check.
 //
 // One check is repeated, once, and its line says so: one that failed and met net::ERR_NETWORK_CHANGED (build log,
-// 2026-12-17). Nothing else is. Before the second attempt the runner removes the reports, dashboards and folders the first one made,
+// 2026-12-17). Nothing else is. After a failure the runner removes the reports, dashboards and folders that attempt made,
 // by the names it took from t.name(), through the app; when it cannot, the check is not repeated and fails. It is done here
 // and not by each check in a finally, because a check file cannot forget it. A package whose checks create anything else
 // extends removeMade() below, and leftovers() and content_hash() of test-ui.sh.
@@ -105,19 +105,20 @@ class Run {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const r = await this.#attempt(name, fn);
         why = r.why;
-        if (!why || !r.networkChanged || attempt === 2) break;
+        if (!why) break;
+        // A failed assertion must not leave fixtures for unrelated checks on this copy.
         const undone = await this.#removeMade(name);
         if (undone.why) {
-          why = `${why} | it met ${NETWORK_CHANGED} and was not repeated: ${undone.why}`;
+          why = `${why} | cleanup failed: ${undone.why}`;
+          break;
+        }
+        if (!r.networkChanged || attempt === 2) {
+          if (undone.removed) this.notes.push(`${undone.removed} object(s) of the failed attempt were removed`);
+          if (undone.stopped) this.notes.push(`${undone.stopped} view-as context(s) it left were stopped`);
           break;
         }
         again = `repeated once: ${NETWORK_CHANGED}${undone.removed ? `; ${undone.removed} object(s) of the first attempt were removed` : ''}`
           + `${undone.stopped ? `; ${undone.stopped} view-as context(s) of the first attempt were stopped` : ''}`;
-      }
-      if (why && this.viewedAs) {
-        const left = await this.#stopContexts(name);
-        if (left.why) why = `${why} | ${left.why}`;
-        else if (left.stopped) this.notes.push(`${left.stopped} view-as context(s) it left were stopped`);
       }
     } finally {
       running = null;
@@ -224,7 +225,7 @@ class Run {
         await page.idle(); // a request that saves has its answer first
         page.onDialog = 'accept'; // the app's question about unsaved changes, should it ask one
         await page.navigate('');
-        await page.waitFor(() => document.readyState === 'complete', 'the app to remove what the first attempt made');
+        await page.waitFor(() => document.readyState === 'complete', 'the app to clean up the failed attempt');
         const r = await page.eval(async ({ names, remove }) => {
           // Every body is read to its end: Chromium counts a request whose answer was not read as still running.
           const ask = async (path, init) => {
@@ -272,7 +273,7 @@ class Run {
       }
     };
     const { removed, why } = await removeMade([...browser.pages], visit);
-    this.#record(`${check}: what its first attempt made is removed`);
+    this.#record(`${check}: cleanup after a failed attempt`);
     return { removed, stopped, why };
   }
 
