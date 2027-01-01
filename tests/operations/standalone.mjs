@@ -158,6 +158,11 @@ try{
     await request('POST',withExample,403,route,'developer');
     await request('PUT',withExample,403,route,'viewer');
     const qualified=view+'.'+member;
+    // No SQL text, values or arbitrary identifiers should leave this review.
+    await pool.query('UPDATE reports SET query=$1 WHERE id=$2',[
+      {sql:`SELECT v."${member}", MEASURE(${view==='sales'?'revenue':'count'}) FROM ${view} v WHERE v.${member} <> 'private_sql_${certifiedMember}'`},
+      sql.id,
+    ]);
     const measure = view==='sales' ? 'sales.revenue' : 'orders_overview.count';
     const related=view+'.'+certifiedMember;
     const used=await content('Member reference','json',{measures:[measure],filters:[
@@ -172,10 +177,14 @@ try{
     await pool.query('INSERT INTO dashboard_items(dashboard_id,report_id) VALUES ($1,$2)',[published,used.id]);
     const control=await board('Draft control',{widgets:[{type:'filter',member:qualified}]},false);
     const live=await board('Published control',{widgets:[{type:'field-switcher',members:[qualified]}]},true);
+    const indirect=await board('SQL draft',{widgets:[{type:'tabs',tabs:[{widgets:[
+      {type:'chart',report:sql.uid},{type:'chart',report:sql.uid},
+    ]}]}]},false);
+    await pool.query('INSERT INTO dashboard_items(dashboard_id,report_id) VALUES ($1,$2)',[published,sql.id]);
     // Several reports and controls can explain one dashboard. Each field and
     // each delivery must count once. Nothing from a private schedule is shown.
     await pool.query("UPDATE dashboards SET draft=$1 WHERE id=$2",[
-      {widgets:[{type:'filter',member:qualified},{type:'chart',report:used.uid}]},published]);
+      {widgets:[{type:'filter',member:qualified},{type:'chart',report:used.uid},{type:'chart',report:sql.uid}]},published]);
     const issuer = config.provider.issuer;
     const tracking = async (id, subscriber, state='active', site=issuer) => {
       await pool.query("INSERT INTO schedules(kind,target_id,owner_sub,issuer,form,state,next_run_at) VALUES('delivery',$1,$2,$3,'{}',$4,now()+interval '1 day')",
@@ -204,18 +213,19 @@ try{
     assert.deepEqual(result.certified,{checked:2,reviewRequired:false,affected:[]});
     assert.deepEqual(result.affected,[
       {kind:'alert',id:alert},
-      ...[hidden,published,control,live].map(id=>({kind:'dashboard',id})),
+      ...[hidden,published,control,live,indirect].map(id=>({kind:'dashboard',id})),
       {kind:'report',id:used.id},{kind:'sql-review',id:sql.id},
     ]);
     assert.equal(result.affectedNext,null);
     const details = fields => ({
       ['alert:'+alert]:{reportId:used.id,members:fields},
       ['dashboard:'+hidden]:{members:fields,activeDeliveries:0},
-      ['dashboard:'+published]:{members:fields,activeDeliveries:1},
+      ['dashboard:'+published]:{members:fields,activeDeliveries:1,sqlReportIds:[sql.id],sqlReportCount:1},
+      ['dashboard:'+indirect]:{members:[],activeDeliveries:0,sqlReportIds:[sql.id],sqlReportCount:1},
       ['dashboard:'+control]:{members:[qualified],activeDeliveries:0},
       ['dashboard:'+live]:{members:[qualified],activeDeliveries:0},
       ['report:'+used.id]:{members:fields,activeDeliveries:2},
-      ['sql-review:'+sql.id]:{members:[],activeDeliveries:0},
+      ['sql-review:'+sql.id]:{members:[],possibleMembers:[qualified],activeDeliveries:0},
     });
     assert.deepEqual(result.affectedDetails,details([qualified]));
     assert.doesNotMatch(JSON.stringify(result),/private[-_ ]|old-site/);
@@ -265,6 +275,22 @@ try{
       assert.deepEqual(all,[...result.affected.slice(0,-1),...extra.rows.map(({id})=>({kind:'report',id})),result.affected.at(-1)]);
       await pool.query("DELETE FROM reports WHERE owner_sub='impact-extra'");
     }
+    // Six more saved queries. Complex SQL remains a manual review and
+    // overlapping draft and published tiles do not inflate the source count.
+    const complex=[];
+    for (let i=0; i<6; i++) {
+      const item=await content('SQL tile '+i,'sql',{sql:'SELECT * FROM sales JOIN orders_overview ON 1=1 /* private_value */'});
+      complex.push(item.id);
+      await pool.query('INSERT INTO dashboard_items(dashboard_id,report_id) VALUES ($1,$2)',[published,item.id]);
+    }
+    const crowded=await preview();
+    assert.deepEqual(crowded.affectedDetails['dashboard:'+published], {
+      members:[qualified],activeDeliveries:1,sqlReportCount:7,sqlReportIds:[sql.id,...complex.slice(0,4)],
+    });
+    for (const item of complex) assert.deepEqual(crowded.affectedDetails['sql-review:'+item],{members:[],activeDeliveries:0});
+    assert.doesNotMatch(JSON.stringify(crowded),/private[-_ ]|MEASURE\(|SELECT |JOIN orders/);
+    await pool.query('DELETE FROM dashboard_items WHERE report_id=ANY($1::int[])',[complex]);
+    await pool.query('DELETE FROM reports WHERE id=ANY($1::int[])',[complex]);
     const saved = await request('PUT',withExample,200,route,'admin');
     assert.deepEqual(saved.certified,certified);
     assert.deepEqual(saved.affectedDetails,details([qualified,related].sort()));
@@ -280,7 +306,7 @@ try{
     await pool.query('DELETE FROM reports WHERE id=$1',[used.id]);
   }
   await pool.query("DELETE FROM reports WHERE owner_sub='impact'");
-  console.log('Both view aliases, nested drafts, published tiles, controls, SQL and 100/101/102 matches passed.');
+  console.log('Both view aliases, SQL hints, bounded linked reports, nested drafts, published tiles, controls and paged impact passed.');
   const body={form:{every:'day',time:'09:15',timeZone:'Asia/Dhaka'},email:true,prompt:'What changed?'};
   const run=async()=>{
     const accepted=await request('POST',{},200,path+'/now');
