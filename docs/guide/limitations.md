@@ -103,7 +103,7 @@ the gap. It does not close it. The limits below are recorded in
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
 | One host, one organisation, no high availability | Run it as a single-host install. Plan capacity on one machine | [ADR 0009](/decisions/0009-compose-single-host-single-org) | Backlog |
-| Trivy findings are report-only. The finished images still need independent review. | Review findings privately before accepting a release | [Dependency scanning](/guide/dependency-policy) | [6.1.7](/roadmap/phase-6-hardening-packaging) |
+| Trivy findings are report-only. The [latest review](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) left image clearance open. | Review findings privately before accepting a release | [Dependency scanning](/guide/dependency-policy) | [6.1.7](/roadmap/phase-6-hardening-packaging) |
 | Directory federation (LDAP, Active Directory) is described, not built or tested | Use the runbook as a guide only. Do not rely on it for production | [Directory federation](/runbooks/directory-federation) | No roadmap task |
 | The visual regression check covers the demo dashboard in Chromium. Other browsers and layouts can differ. | Inspect other layouts and browsers separately. | [Phase 4](/roadmap/phase-4-scheduling-alerts) | No roadmap task |
 | The listener check sees this host at the moment it runs, not the machine at the other end of a tunnel | Re-run it on the machine where the browser runs | [ADR 0025](/decisions/0025-sign-in-and-sessions) | No roadmap task |

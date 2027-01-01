@@ -11555,3 +11555,9 @@ The isolated upgrade starts at `06bc28a` and targets the [pin change](https://gi
 The first upgrade rehearsal reported failure because it required the original Cube Store container even after the digest changed. Its 211 verification checks, API suites, 352 browser checks and 374 recovery checks passed. The revised [upgrade check](/runbooks/rebuild) requires a new container only when the digest changes, verifies both running images against the pins and checks continuity of the pre-aggregation volume. An unchanged second start must keep both stateful containers.
 
 The repeat upgrade verified the replacement and retained the volume. During its browser run the report picker displayed results before a resource timing entry was visible. The network log recorded one successful request. The failed check left a dashboard that caused 12 later assertions to fail. The test now counts actual GET requests in the browser driver and the runner cleans up fixtures after a failed check, preserving the failure and the existing retry policy.
+
+## 2027-01-01 · Standalone technical review
+
+Three read-only reviewers assessed the application controls, finished images and recovery evidence for [PR 182](https://github.com/zeshaq/cubebi/pull/182). The [review of `d3b8fbb`](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) recommended holding production. The image job reports counts across separate CI builds. Itemized decisions and retests tied to the archived images remain outstanding.
+
+The former upgrade command rebuilt images and could start dispatch before the operator checked receipts. The [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart) uses the selected images, holds the worker and entry during reconciliation and requires a second check before reopening access. The Compose dependency order was checked with neither, either and both SMTP overlays. Release acceptance still requires rollback with prior receipts.

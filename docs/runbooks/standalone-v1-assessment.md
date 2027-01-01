@@ -1,8 +1,8 @@
 # CubeBI Standalone v1.0 production assessment
 
-**31 December 2026 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
+**1 January 2027 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
-**Independent AI grading (R18) and production clearance (R19) remain open.** [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
+**Independent AI grading (R18) and production clearance (R19) remain open.** The [independent technical review](#independent-review-of-the-merged-build) of `d3b8fbb` recommended a hold. [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
 
 **The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
@@ -16,7 +16,7 @@
 | Finding | Evidence still needed |
 | --- | --- |
 | **R18** · AI quality | Keep grading pending until the owner authorizes an independent judge for the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
-| **R19** · Independent review | Authorize an independent reviewer to assess the [exact code, images and inventory](#review-packages-and-publisher-identity). Resolve and retest all high-severity findings and record the decision against those identifiers. |
+| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Demonstrate rollback with delivery reconciliation and obtain the owner’s decision on the completed evidence. |
 
 Once R18 and R19 are resolved, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
@@ -48,7 +48,7 @@ All identifiers below the commit row are SHA-256 digests. Both development packa
 
 **R19 remains open.** For each build, a separate Codex reviewer matched the Git tree, 1,079 source files, 1,083 bundle entries and 1,101 package entries. The reviewer checked all 91 archive blobs, the descriptors, configurations and layers of 11 Linux amd64 images, and 23,047 component entries in 11 CycloneDX reports. This establishes package identity and completeness. The [earlier signed review](/runbooks/standalone#private-standalone-candidate) covered controls for private testing. Independent production clearance must cover the finished code and images and document how each high-severity finding was resolved and retested.
 
-The private review request for `705ecb3` binds the source tree to all 11 image digests, configurations and inventory reports. It awaits an authorized reviewer and a recorded decision. No private material was sent.
+The private review request for `705ecb3` binds the source tree to all 11 image digests, configurations and inventory reports. The review below covers a later package. Both earlier packages stayed local.
 
 **R20 on v1.8.35.** The [earlier transfers](/runbooks/offline-bundle#private-installation-check-26-december-2026) used a private distribution key. Disposable test signatures verified locally, but neither key identifies Cube. Neither [old index](#upstream-image-verification) had a usable vendor signature. GitHub returned HTTP 404 for the attestation lookups. The replacement pins use the documented release policy below.
 
@@ -63,7 +63,17 @@ The private review request for `705ecb3` binds the source tree to all 11 image d
 
 Cosign 3.1.3 verified the SLSA v1 statements using the [exact issuer and certificate subject](offline-bundle#verify-cube-images-before-a-release-build). It rejected the v1.8.37 identity for both digests. GitHub CLI independently verified the repository, signing workflow, tag and source commit for both indexes and the Linux amd64 manifests. It also verified both amd64 SPDX inventories. Cube notes that those inventories omit Rust crates compiled into the binaries.
 
-Repeat verification for each release build. The CubeBI image adds local configuration and models to the verified Cube base. The finished images, local inventory and exact source still require R19 review. Keep the package local pending owner authorization. No release is approved.
+Repeat verification for each release build. The CubeBI image adds local configuration and models to the verified Cube base. R19 remains open for the finished package. Keep the package local. No release is approved.
+
+### Independent review of the merged build
+
+**R19 decision on 1 January 2027 · Hold.** Three independent, read-only Codex reviewers assessed [`d3b8fbb`](https://github.com/zeshaq/cubebi/commit/d3b8fbb59a48fa72cdcf6df68966ef5e25209c52) after [PR 182](https://github.com/zeshaq/cubebi/pull/182). The owner authorized an AI-assisted technical review and retains the production decision. The unsigned package and detailed evidence stayed local. This review did not grade any chat responses.
+
+- **Application controls.** The reviewers checked identity, per-user access, masking, sharing, audit and disabled AI behavior against the source and existing tests. The upgrade from `06bc28a` to `316ed09` used the same target Git tree as the merge. It passed 211 verification checks, the API suites including 348 access and 490 role checks, 352 browser checks and 374 recovery checks. Both revisions already had application migration 0033 and realm script 0007. This development rehearsal built its own images.
+- **Finished images.** All 11 archived image identities and their inventory reports matched the private review record. The [CI image job](https://github.com/zeshaq/cubebi/actions/runs/53015753938/job/164156403998) reported 786 high and 10 critical occurrences across 11 images. The [report-only policy](/guide/dependency-policy) allows the job to pass. Shared components can appear repeatedly, and CI built or pulled its own images. These totals cannot establish how many findings apply to the archive. The review lacked itemized decisions and retest evidence tied to its image digests.
+- **Recovery and delivery.** An all-service restart could resume dispatch before receipt reconciliation. The [staged restart procedure](version-upgrade#stage-the-isolated-restart) keeps the worker and HTTPS entry stopped during reconciliation and uses the selected images with builds and pulls disabled.
+
+Before acceptance, record applicability, corrections and retests for every high and critical finding against the exact package. Rehearse a previous-release upgrade and rollback on isolated hosts with both databases, the agreed warehouse recovery point and a local receiver. Include work delivered after the backup and prove that no message is lost or repeated. Keep the owner’s acceptance pending.
 
 ### Browser checks with the private pilot certificate
 
