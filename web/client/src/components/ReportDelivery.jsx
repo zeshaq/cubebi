@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
+import { fileForm, fileState } from './dashboardAttachment.js';
 import { dashboardSummary, summaryForm, summaryState } from './dashboardSummary.js';
 import DeliveryTime from './DeliveryTime.jsx';
 import PromptCondition, { ConditionResult } from './PromptCondition.jsx';
@@ -33,7 +34,7 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
         AI summaries are unavailable for this view.
         {draft.summaryId == null
           ? <Button disabled={disabled} onClick={() => choose(false)}>Discard unsaved AI choice</Button>
-          : ' Save with the summary turned off for link-only delivery.'}
+          : ' Turn off the summary to save this schedule.'}
       </div> : <>
         <div className="muted small" id={details}>
           {provider} can receive titles, fields, controls, query details and up to {data.rowLimit}
@@ -59,6 +60,33 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
           </div>
         </details>
       </>}
+    </div>
+  );
+}
+
+function FileChoice({ state, format, disabled, onChange }) {
+  const details = useId();
+  const unsupported = format != null && format !== 'pdf' && format !== 'png';
+  return (
+    <div className="dashboard-file">
+      <Field label="Dashboard email">
+        <select aria-describedby={details} value={unsupported ? 'invalid' : format ?? ''}
+          disabled={disabled || (!state.available && format == null)}
+          onChange={event => onChange(event.target.value || null)}>
+          <option value="">Reminder only</option>
+          <option value="pdf" disabled={!state.available}>PDF</option>
+          <option value="png" disabled={!state.available}>PNG</option>
+          {unsupported && <option value="invalid" disabled>Unsupported attachment</option>}
+        </select>
+      </Field>
+      <div id={details} className="muted small">
+        PDF and PNG attachments contain dashboard data for the saved controls and go to your verified account address.
+        A sent copy cannot be recalled.
+      </div>
+      {(!state.available || unsupported) && <div role="status">
+        {unsupported ? 'The saved file format is unsupported.' : 'Attachments are unavailable for this view.'}
+        {format != null && ' Choose Reminder only or turn off email to save without an attachment.'}
+      </div>}
     </div>
   );
 }
@@ -94,6 +122,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
   const [data, setData] = useState(null);
   const [timing, setTiming] = useState(defaultScheduleForm);
   const [email, setEmail] = useState(false);
+  const [file, setFile] = useState(null);
   const [summary, setSummary] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [condition, setCondition] = useState(() => conditionForm(null));
@@ -137,6 +166,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
           setNotice(response?.cancelled ? 'Schedule removed. The queued run was cancelled.' : success);
           setRemoving(false);
           setSummary(null);
+          setFile(null);
           setData(null);
           setBusy('Refreshing…');
         }
@@ -149,6 +179,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
         const saved = result.delivery;
         if (isDashboard) {
           setSummary(previous => previous ?? summaryForm(result));
+          setFile(previous => previous ?? fileForm(result));
         } else {
           setCondition(previous => manual || preserve ? refreshCondition(previous, result) : conditionForm(result));
         }
@@ -202,18 +233,22 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
     ? formToSchedule(timing) : null;
   const updatedAt = target.updated_at;
   const savedReminder = isDashboard && saved?.email === true;
-  const projection = isDashboard && data?.aiEnabled ? dashboardSummary(target, dashboardView) : null;
+  const projection = isDashboard && (data?.aiEnabled || data?.filesEnabled)
+    ? dashboardSummary(target, dashboardView) : null;
   const ai = isDashboard && data && summary ? summaryState(data, summary, projection) : null;
+  const attachment = isDashboard && data && file ? fileState(data, file, projection, email) : null;
   const showReminder = isDashboard && (data?.emailEnabled === true || savedReminder || email);
   const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
-    ? ai?.put && data.enabled && (!email || data.emailEnabled) && typeof view === 'string' && typeof updatedAt === 'string'
+    ? ai?.put && attachment?.put && data.enabled && (!email || data.emailEnabled) &&
+      typeof view === 'string' && typeof updatedAt === 'string'
     : fields && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
   const canRun = schedule.canRun && !needsRefresh && (isDashboard
-    ? ai?.now && data.enabled && saved.current && typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
+    ? ai?.now && attachment?.now && data.enabled && saved.current &&
+      typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
     : valid && !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
   const savedCalendar = deliveryCalendar(saved?.form);
@@ -221,7 +256,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
     form.time !== savedCalendar.time || form.timeZone !== savedCalendar.timeZone ||
     (form.every === 'month' && form.day !== savedCalendar.day) ||
     (form.every === 'week' && form.days.join(',') !== savedCalendar.days.join(',')) ||
-    (isDashboard ? email !== savedReminder || ai?.changed
+    (isDashboard ? email !== savedReminder || ai?.changed || attachment?.changed
       : email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields)));
 
   function confirm() {
@@ -231,7 +266,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
       action: options => api.del(path, options), success: 'Schedule removed.',
     });
     if (!valid) return;
-    const body = isDashboard ? { form, view, updatedAt, ...ai.put }
+    const body = isDashboard ? { form, view, updatedAt, ...ai.put, ...attachment.put }
       : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
     if (isDashboard && (data.emailEnabled || savedReminder)) body.email = email;
     if (!isDashboard && !fields.condition && saved?.conditionId) body.removeConditionId = saved.conditionId;
@@ -281,14 +316,26 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
               <Field inline label="Email an Inbox reminder">
                 <input type="checkbox" aria-describedby={disclosure} checked={email}
                   disabled={!!busy || !data.enabled || (!data.emailEnabled && !email)}
-                  onChange={e => setEmail(e.target.checked)} />
+                  onChange={e => {
+                    setEmail(e.target.checked);
+                    if (!e.target.checked) setFile({ ...file, format: null });
+                  }} />
               </Field>
               <div id={disclosure} className="muted small">
-                Only a sign-in link to your Inbox goes to your verified address. No dashboard name, filters, rows, summary or attachment.
+                By default, a generic reminder sends only a sign-in link to your Inbox at your verified account address.
+                AI summaries are never emailed.
               </div>
+              {email && attachment && !attachment.stale && !attachment.invalid &&
+                (data.filesEnabled || file.format != null) &&
+                <FileChoice state={attachment} format={file.format} disabled={!!busy || !data.enabled}
+                  onChange={format => setFile({ ...file, format })} />}
               {!data.emailEnabled && <div role="status">Email is unavailable.
                 {' '}{email ? 'Turn off the reminder and save for Inbox only.' : 'Save for Inbox only.'}</div>}
             </div>}
+            {attachment?.stale && <div role="alert">The saved attachment changed elsewhere.
+              Close and reopen Schedule to review it before saving or running.</div>}
+            {attachment?.invalid && <div role="alert">The saved attachment approval is invalid.
+              Refresh to check the schedule before saving or running.</div>}
             {!data.enabled && <div role="status">Delivery is disabled. Ask an administrator to enable the delivery worker, then refresh.</div>}
             {typeof view !== 'string' && <div role="status">This view is too long to save. Clear some controls and try again.</div>}
             {saved && (!saved.current || typeof saved.view !== 'string')
@@ -344,7 +391,8 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
             <div className="report-delivery-actions">
               <Button disabled={!!busy || !canRun || !!changed} onClick={() => run('Queuing…', {
                 manual: true,
-                action: options => api.post(`${path}/now`, isDashboard ? ai.now : {}, isDashboard ? dashboardOptions(options)
+                action: options => api.post(`${path}/now`, isDashboard ? { ...ai.now, ...attachment.now } : {},
+                  isDashboard ? dashboardOptions(options)
                   : { ...options, aiProvider: saved.prompt ? aiProvider : undefined }),
               })}>
                 Run now
