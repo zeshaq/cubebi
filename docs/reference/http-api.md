@@ -308,6 +308,9 @@ An invalid draft returns 400. A stale revision returns 409. Fetch the latest rev
 | `POST /api/dashboards` | `content.write` | 201 with the new dashboard |
 | `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404. With `folder_id` alone it only moves the dashboard ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
+| `POST /api/dashboards/:id/download` | `content.download` | For a tile CSV, 200 with `{"ready":true}` after checking the dashboard and report. For a rendered dashboard, see [personal delivery](#personal-dashboard-delivery). |
+
+On standalone PostgreSQL, the tile CSV request contains only `{"format":"csv","tile":3,"reportId":7,"reportVersion":4,"updatedAt":"2027-01-01T00:00:00.000Z"}`. Use the item ID, its report ID and version, and the dashboard's public `updated_at`. The signed-in person must retain access to both objects and any required Semantic SQL permission. **View as** is unavailable. Refresh after a revision conflict (409). A successful check records `dashboard.download`. The browser saves the rows already on screen. The request carries no rows, filters, query or render ticket.
 
 For the editor workflow, create with `draft: true`. The dashboard starts with `published_version: 0` and only editors can
 see it. After the first publication the regular detail route serves the last publication. The editor opens the shared

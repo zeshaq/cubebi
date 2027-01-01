@@ -8,6 +8,7 @@ import pg from 'pg';
 import nodemailer from 'nodemailer';
 import { registerInbox } from './dist/routes/inbox.js';
 import * as downloads from './dist/routes/downloads.js';
+import { tileCsv } from '../tests/operations/tile-csv.mjs';
 import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
@@ -35,7 +36,7 @@ const app = express();
 app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
-  res.locals.session={username:'fixture',userSub:req.headers.person||owner,
+  res.locals.session={username:'fixture',userSub:req.headers.person||owner,governed:req.headers.governed==='yes',
     viewAs:req.headers.simulate?{role:'viewer',groups:[],country:null}:null,
     claims:{roles:[req.headers.role||'developer'],groups:req.headers.group?[req.headers.group]:[],country:req.headers.country||null}};
   next();
@@ -103,6 +104,7 @@ try{
     assert.equal(response.status,status,JSON.stringify(result));
     return result;
   }
+  await tileCsv({pool,request,owner});
   const draft='/admin/model-drafts/sales';
   const original=await request('GET',undefined,200,draft,'admin');
   assert.equal((await request('PUT',original,200,draft,'admin')).revision,1);

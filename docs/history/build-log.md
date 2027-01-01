@@ -11686,3 +11686,9 @@ The isolated database test checked aliases across both views. Desktop and narrow
 [PDF and PNG](/guide/downloads#download-a-scheduled-view) use the saved controls and the recipient’s current permissions. Only a file request invokes the renderer. The worker stores no attachment.
 
 The isolated database test withheld the file after access or controls changed during rendering. The browser tests checked the notice ID, a failed request and marking the first successful transfer as read. A separate run used network-isolated Chromium and synthetic results to render both formats. All seven queries ran for each export and the saved 90-day filter reached the data request.
+
+## 2027-01-01 · Export filtered rows from a dashboard tile
+
+Open a published dashboard directly or from a delivery link and choose [CSV](/guide/downloads#save-the-rows-from-one-tile) on one tile. The browser uses the existing report exporter and the query’s current result. The platform checks the dashboard, report, role and revisions, then records a download without filters or row values.
+
+The isolated PostgreSQL test covers role and sharing changes, SQL visibility and out-of-date content. Browser checks cover filtered data, refusals and changing the range while a response is pending. Unattended CSV attachments remain outside this change.

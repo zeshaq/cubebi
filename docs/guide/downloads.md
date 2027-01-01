@@ -22,7 +22,15 @@ the buttons are available and choose the format again. A timed-out request canno
 If a chart fails, the layout is too large, you lose access, or someone edits the object during rendering,
 refresh before trying again.
 
-A file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
+A rendered file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
+
+## Save the rows from one tile
+
+On a published standalone dashboard, hover over a data tile or move keyboard focus into it. Choose **CSV** to save the loaded rows, including rows beyond the table preview. You can also open a scheduled dashboard from the Inbox, check the saved filters and choose **CSV** on a tile. This works without the image renderer.
+
+The file uses the tile’s current selection and query limit. It includes the selected rows when the chart compares them with all rows. It excludes the comparison series. Refresh the dashboard first if you need newer data. While a query is running or has no rows, the action is hidden.
+
+You need `content.download` and current access to both the dashboard and its report. The action is unavailable during **View as**, editing, print and temporary chat previews. CubeBI checks access and revisions with the server and writes the CSV in your browser. If the report changed or access expired, reload before trying again.
 
 ## Download a scheduled view
 
@@ -60,7 +68,7 @@ docker compose -f docker-compose.yml -f docker-compose.renderer.yml stop rendere
 
 ## Access and isolation
 
-The effective role must hold `content.download`, and the user must have view access.
+For PNG and PDF the effective role must hold `content.download`, and the user must have view access.
 A tile also requires access to its report. The normal print view enforces content visibility,
 Semantic SQL restrictions, row policies, masking and the active view-as context.
 The platform rechecks the session and visible content before handing over the file and records

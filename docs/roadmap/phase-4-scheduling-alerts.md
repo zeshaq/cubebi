@@ -123,3 +123,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-01 · For 4.7.1, the Inbox can open a private report answer after a successful scheduled or manual delivery. The access and spending tests use simulated model replies.
 - 2027-01-01 · Completed 4.7.2 for standalone reports. Checked true, false and missing results, independent comparisons, changed access and rejection of a stale attempt to remove a condition.
 - 2027-01-01 · For 4.4.1, added on-demand PDF and PNG to current scheduled dashboard notices. The interactive ticket uses the recipient’s active session. Unattended rendering remains open under 4.2.3.
+- 2027-01-01 · For 4.4.1, opening a dashboard link now lets the recipient [save the current rows of one tile](/guide/downloads#save-the-rows-from-one-tile). The browser writes the CSV after a fresh access and revision check. Automatic attachments and other recipients remain open.

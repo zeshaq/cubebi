@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import assert from 'node:assert/strict';
 import { assertAccessible } from '../accessibility.mjs';
+import { filteredTileCsv } from './tile-csv.mjs';
 import { demoJourney } from './journey.mjs';
 import { visual } from './visual.mjs';
 import { checkContrast } from './contrast.mjs';
@@ -324,6 +325,7 @@ async function journey() {
     } finally {
       api.set('/api/dashboards/1', dashboard);
     }
+    await filteredTileCsv(page, { dashboard, dashboardStamp, deliveryView, api, me, loads });
     await retailJourney(page, loads);
     for (const [route, title] of [['home', 'Home'], ['dashboards', 'Dashboards'], ['reports', 'Saved reports'], ['reports/7', 'Top products']]) {
       if (width === 'desktop' && !route.includes('/')) {

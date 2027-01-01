@@ -22,7 +22,7 @@ import { PATHS, type RefusalHook } from '../permissions.js';
 import { requestRender } from '../renderClient.js';
 import { RenderTickets } from '../renderTicket.js';
 import { sessionOf } from '../session.js';
-import { onlyKeys, parseDbId, type Body } from '../validate.js';
+import { onlyKeys, parseDbId, referenceField, type Body } from '../validate.js';
 import { DASHBOARD_SQL } from './dashboards.js';
 import { REPORT_SQL } from './reports.js';
 import { presetView } from './presets.js';
@@ -128,7 +128,16 @@ export function startRenderBridge(port: number, publicUrl: string) {
   return bridge.listen(socket);
 }
 
-async function checkAccess(pool: pg.Pool, who: ContentIdentity, kind: Kind, id: number, tile?: number) {
+type TileRevision = { reportId: number; reportVersion: number; updatedAt: string };
+
+async function checkAccess(
+  pool: pg.Pool,
+  who: ContentIdentity,
+  kind: Kind,
+  id: number,
+  tile?: number,
+  revision?: TileRevision,
+) {
   await inSnapshot(pool, async (db) => {
     if (kind === 'report') {
       const row = (await db.query<ReportRow>(REPORT_SQL.one, [id])).rows[0];
@@ -142,18 +151,25 @@ async function checkAccess(pool: pg.Pool, who: ContentIdentity, kind: Kind, id: 
           throw new HttpError(409, 'Downloads are unavailable for SQL reports with parameters');
       }
     } else {
-      const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [id])).rows[0];
+      const row = (await db.query<DashboardRow & { updated_at: Date }>(DASHBOARD_SQL.one, [id])).rows[0];
       if (!row || row.published_version === 0) throw new HttpError(404, 'Not found');
       const state = await loadContent(db, [dashboardObject(row)]);
       state.require(who, dashboardObject(row), 'view');
       if (tile !== undefined) {
-        const item = (await db.query<{ id: number; report: ReportRow }>(DASHBOARD_SQL.items, [id])).rows.find(
-          (i) => i.id === tile,
-        );
+        const item = (
+          await db.query<{ id: number; report: ReportRow & { version: number } }>(DASHBOARD_SQL.items, [id])
+        ).rows.find((i) => i.id === tile);
         if (!item) throw new HttpError(404, 'Not found');
         const reports = await loadContent(db, [reportObject(item.report)]);
         reports.require(who, reportObject(item.report), 'view');
         if (item.report.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
+        if (
+          revision &&
+          (revision.updatedAt !== row.updated_at.toISOString() ||
+            revision.reportId !== item.report.id ||
+            revision.reportVersion !== item.report.version)
+        )
+          throw new HttpError(409, 'Refresh the dashboard before exporting');
       }
     }
   });
@@ -194,6 +210,23 @@ export function registerDownloads(
         res.set('Cache-Control', 'no-store');
         const id = parseDbId(req.params.id);
         const input = (req.body ?? {}) as Body;
+        // CSV reuses the rows on screen. Check the exact published tile and
+        // report before the client saves them. No row data enters this route.
+        if (kind === 'dashboard' && input.format === 'csv') {
+          onlyKeys(input, ['format', 'tile', 'reportId', 'reportVersion', 'updatedAt']);
+          if (!who.sub || who.governed) throw new RoleRefused();
+          const tile = referenceField(input, 'tile');
+          const reportId = referenceField(input, 'reportId');
+          const reportVersion = referenceField(input, 'reportVersion');
+          const updatedAt = input.updatedAt;
+          if (!tile || !reportId || !reportVersion || typeof updatedAt !== 'string' || !updatedAt)
+            throw new HttpError(400, 'Invalid tile revision');
+          await checkAccess(pool, who, kind, id, tile, { reportId, reportVersion, updatedAt });
+          if (res.destroyed) return;
+          await writeRecord(pool, { actor: actorOf(res), action: 'dashboard.download', objectId: id });
+          res.json({ ready: true });
+          return;
+        }
         const fromInbox = kind === 'dashboard' && Object.hasOwn(input, 'noticeId');
         onlyKeys(
           input,
