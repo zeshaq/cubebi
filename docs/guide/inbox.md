@@ -34,6 +34,12 @@ After your [scheduled report prompt](/guide/jobs#schedule-a-report) succeeds, ch
 
 Only the latest answer for that schedule is available, for up to 24 hours. A new answer, a changed report, lost access or a removed schedule makes the old item unavailable. You also need an active schedule, matching role, groups and country, and scheduled AI enabled. Sharing the report does not share the answer.
 
+## Recurring questions
+
+For a [scheduled question](/guide/jobs#schedule-a-question), choose **Read answer** beside **Scheduled question answered**. Only the latest answer is available, for up to 24 hours. **Hide answer** clears it from the page. Each read checks your current access and makes no model call.
+
+Choose **Schedule question** at the top of the Inbox to manage an existing schedule. You can remove it even if Chat is disabled. Removing it deletes the question and makes its earlier answers unavailable.
+
 ## Daily report alerts
 
 A new [daily match](/guide/report-alerts#daily-checks) shows the report, measure and size of the crossing. Open it to see the current report. Its data may have changed since the check. Manual checks send no notices.

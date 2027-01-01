@@ -402,3 +402,47 @@ describe('personal deliveries', () => {
     expect(app.texts().some((q) => q.includes('report_deliveries'))).toBe(false);
   });
 });
+
+describe('personal Chat questions', () => {
+  const path = '/api/chat/schedule';
+  const form = { every: 'week', days: [1, 5], time: '08:45', timeZone: 'Asia/Dhaka' };
+  const create = { id: null, prompt: 'Check weekly sales.', form };
+  beforeEach(() => {
+    vi.stubEnv('CUBEBI_DELIVERIES', 'true');
+    vi.stubEnv('CUBEBI_SCHEDULED_AI', 'true');
+  });
+
+  it('advertises scheduling only for eligible signed-in owners', async () => {
+    const status = async (user: Awaited<ReturnType<typeof app.session>>) =>
+      (await app.send(user, 'GET', '/api/chat/status')).body;
+    const user = await app.session('explorer');
+    expect(await status(user)).toMatchObject({ canScheduleQuestion: true });
+    expect(await status(await app.session('viewer'))).not.toHaveProperty('canScheduleQuestion');
+    const simulated = await app.session('admin', { role: 'explorer', groups: [], country: null });
+    expect(await status(simulated)).not.toHaveProperty('canScheduleQuestion');
+    expect((await app.send(simulated, 'GET', path)).status).toBe(409);
+    vi.stubEnv('CUBEBI_SCHEDULED_AI', 'false');
+    expect(await status(user)).not.toHaveProperty('canScheduleQuestion');
+    expect((await app.raw(user, 'PUT', path, create, 'anthropic')).status).toBe(409);
+    vi.stubEnv('CUBEBI_SCHEDULED_AI', 'true');
+    vi.stubEnv('CUBEBI_DELIVERIES', 'false');
+    expect(await status(user)).not.toHaveProperty('canScheduleQuestion');
+  });
+
+  it('requires explicit provider selection even for the default and shares the owner limit', async () => {
+    const user = await app.session('developer');
+    const save = (provider?: string) => app.raw(user, 'PUT', path, create, provider);
+    expect((await save()).status).toBe(409);
+    expect((await save('deepseek')).status).toBe(409);
+    app.answer = (sql) => {
+      if (sql.includes('LIMIT 20')) return { rows: Array.from({ length: 20 }, () => ({})) };
+      if (sql.includes('INSERT INTO report_deliveries')) throw Error('quota bypassed');
+      return {};
+    };
+    const result = await save('anthropic');
+    expect(result.status).toBe(409);
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.body).toEqual({ error: 'Limit of 20 schedules' });
+    expect(app.records()).toEqual([]);
+  });
+});

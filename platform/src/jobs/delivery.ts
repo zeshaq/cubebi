@@ -6,6 +6,7 @@ import { identityFor } from '../viewAs.js';
 import { sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
+import { chatDelivery } from './chatDelivery.js';
 import { scheduledSummary } from './summary.js';
 import { answerPublisher } from './reportAnswer.js';
 import { checkPrompt, type ConditionalReport } from './promptCondition.js';
@@ -15,8 +16,22 @@ type Target = ConditionalReport & { email: boolean; prompt: string; ai_provider:
 
 export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler {
   const { origin, provider, send, directory } = jobDirectory(env);
-  const ai = env.CUBEBI_SCHEDULED_AI === 'true' && env.AI_ENABLED === 'true';
-  const aiProvider = ai ? parseAiProvider(env.CUBEBI_AI_PROVIDER) : undefined;
+  const currentProvider = () =>
+    env.CUBEBI_SCHEDULED_AI === 'true' && env.AI_ENABLED === 'true'
+      ? parseAiProvider(env.CUBEBI_AI_PROVIDER)
+      : undefined;
+  const aiProvider = currentProvider();
+  const cube = { cubeUrl: 'http://cube:4000', cubeApiSecret: env.CUBEJS_API_SECRET ?? '' };
+  const settings = () => {
+    if (!aiProvider) throw Error('AI unavailable');
+    return {
+      provider,
+      ...cube,
+      aiAgentSecret: env.AI_AGENT_SECRET ?? '',
+      aiProvider,
+      aiMaxRows: parseAiRows(env.CUBEBI_AI_ROW_CAP),
+    };
+  };
   return {
     repeatable: false,
     async run(job, signal) {
@@ -30,19 +45,27 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           [job.schedule_id, job.person_sub, job.target_id, job.issuer],
         );
       };
+      const lookup = () => resolveOwner(directory, job.person_sub, signal, send);
+      const {
+        rows: [route],
+      } = await pool.query<{ inbox_reminder: boolean; chat: boolean }>(
+        `SELECT inbox_reminder,chat_context IS NOT NULL AS chat FROM report_deliveries
+         WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND (dashboard_id IS NOT NULL OR chat_context IS NOT NULL)`,
+        [job.target_id, job.person_sub, job.issuer],
+      );
+      if (route?.chat) {
+        const enabled = () => env.CUBEBI_DELIVERIES === 'true' && currentProvider() === aiProvider;
+        return chatDelivery(pool, job, signal, lookup, settings(), enabled);
+      }
       const resolve = () =>
-        resolveOwner(directory, job.person_sub, signal, send).catch(async (error: unknown) => {
+        lookup().catch(async (error: unknown) => {
           if (error instanceof DisabledOwnerError) await stopForNoAccess();
           throw error;
         });
-      const dashboard = await pool.query<{ inbox_reminder: boolean }>(
-        'SELECT inbox_reminder FROM report_deliveries WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND dashboard_id IS NOT NULL',
-        [job.target_id, job.person_sub, job.issuer],
-      );
-      if (dashboard.rowCount) {
+      if (route) {
         const owner = await resolve();
         signal.throwIfAborted();
-        if (dashboard.rows[0]?.inbox_reminder) {
+        if (route.inbox_reminder) {
           // Never hold a database lock while talking to the relay. Recheck the
           // saved view and schedule at publication, after the send completes.
           const wanted = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, owner));
@@ -109,7 +132,6 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
       };
       if (target.prompt) {
         if (!aiProvider || aiProvider !== target.ai_provider) throw Error('AI unavailable');
-        const cube = { cubeUrl: 'http://cube:4000', cubeApiSecret: env.CUBEJS_API_SECRET ?? '' };
         const check = target.prompt_condition ? await checkPrompt(target, owner, job, cube, signal) : null;
         if (check) {
           await fresh();
@@ -117,13 +139,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
         }
         const answer = await scheduledSummary(
           pool,
-          {
-            provider,
-            ...cube,
-            aiAgentSecret: env.AI_AGENT_SECRET ?? '',
-            aiProvider,
-            aiMaxRows: parseAiRows(env.CUBEBI_AI_ROW_CAP),
-          },
+          settings(),
           owner,
           target.query as Record<string, unknown>,
           target.prompt,

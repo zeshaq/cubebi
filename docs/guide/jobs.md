@@ -10,7 +10,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 ## Choose a delivery time
 
-For reports and dashboards, pick **Daily**, **Weekly** or **Monthly** under **Repeat**. Set the local time and time zone. Weekly schedules need at least one day. Monthly schedules use the last day of shorter months, so choosing the 31st gives you a month-end delivery. Review the summary before saving. The next run appears after you save.
+For reports, dashboards and recurring questions, pick **Daily**, **Weekly** or **Monthly** under **Repeat**. Set the local time and time zone. Weekly schedules need at least one day. Monthly schedules use the last day of shorter months, so choosing the 31st gives you a month-end delivery. Review the summary before saving. The next run appears after you save.
 
 ## Schedule a dashboard
 
@@ -26,7 +26,21 @@ Reminders are off by default. Email carries only a sign-in link to your Inbox. I
 
 Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
 
-Dashboard and report deliveries share a limit of 20 per person. A dashboard delivery goes only to your Inbox. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+Dashboard, report and question schedules share a limit of 20 per person. A dashboard delivery goes only to your Inbox. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+
+## Schedule a question
+
+Ask a question regularly without creating a report. An Explorer, Developer or Admin can do this on a standalone installation with [scheduled AI enabled](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy).
+
+1. Sign in as yourself and open the full **Chat** page. Choose **Schedule question**.
+2. Write a self-contained question of up to 1,000 characters. For example, “Which product categories grew the most last month compared with the previous month?” Each run starts fresh. It cannot see your current chat, unsent draft or shared dashboard.
+3. Choose the frequency, local time and time zone. Review the named provider and row limit. Each run can send the question, metadata, SQL and query results while you are signed out and counts toward your [AI spending limits](/guide/ai-usage).
+4. Choose **Save schedule** to start recurring runs. To request an extra run of the saved settings, choose **Run now**. Check **Refresh** before resubmitting a request whose outcome is uncertain.
+5. Look for **Scheduled question answered** in your [Inbox](/guide/inbox#recurring-questions). Verify important figures against the data.
+
+You can have one recurring question per account. Saving a replacement ends access to its previous answer. Review and save again after an AI provider change. If your role, groups or country change, the worker stops the schedule when it detects the change. Review your new access and enter the question again to restart.
+
+To stop the question, choose **Inbox → Schedule question → Remove schedule** and confirm. This also works when AI is disabled. A queued run can be cancelled. Wait for a running request to finish. Deleting a chat does not stop a schedule.
 
 ## Schedule a report
 

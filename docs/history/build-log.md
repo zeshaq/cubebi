@@ -11710,3 +11710,9 @@ Disposable PostgreSQL tests cover overlapping references, both views, hidden das
 The [offline date check](/reference/testing#verify-the-dates-in-saved-chat-queries) matches a displayed query with the completed tool result and compares the filter before grouping with the question’s calendar window. It reports affected questions without copying private captures into Git.
 
 Replaying the [January repeat](/history/evals/2027-01-01-repeat) flagged one first-half orders query that included July 1. The [calendar follow-up](/history/evals/2027-01-01-calendar) used the requested dates in all 90 numerical trials. Both checks agreed with the recorded decisions. No new model calls were made.
+
+## 2027-01-02 · Schedule a personal question
+
+An eligible standalone user can [schedule one question](/guide/jobs#schedule-a-question) independently of a report or chat. The worker checks the saved provider and the owner’s current permissions and uses the existing model spending controls. The latest answer is private for up to a day. [Migration 0039](/decisions/0083-recurring-questions) shares the existing queue and 20-schedule limit. No existing schedule opts in.
+
+Disposable PostgreSQL tests cover time-based and manual runs, stale changes, expiry, access loss, provider and budget checks, and rollback when the notification fails. Desktop and narrow browser tests cover saving, an extra run, a provider change, a private read and removal after AI is disabled. All provider replies were simulated.

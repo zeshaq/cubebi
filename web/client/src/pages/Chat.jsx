@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import ChatSchedule from '../components/ChatSchedule.jsx';
 import { aiProviderName } from '../components/aiProvider.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
@@ -34,7 +35,7 @@ const Card = memo(function Card({ card, threadId }) {
   </article>;
 });
 
-export default function Chat({ compact, aiProvider, retentionDays, dashboard, rowLimit = 100, revision, onApply }) {
+export default function Chat({ compact, canScheduleQuestion, aiProvider, retentionDays, dashboard, rowLimit = 100, revision, onApply }) {
   const [threads, setThreads] = useState([]);
   const [next, setNext] = useState(null);
   const [id, setId] = useState('');
@@ -214,6 +215,7 @@ export default function Chat({ compact, aiProvider, retentionDays, dashboard, ro
         <option value="">New chat</option>
         {threads.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
       </select>
+      {!compact && canScheduleQuestion && <ChatSchedule />}
       {next != null && <Button disabled={!!busy} onClick={() => list(next)}>Load older</Button>}
       {id && <Button disabled={!!busy} onClick={reset}>New chat</Button>}
       {id && <Button disabled={!!busy} onClick={() => { setError(''); setConfirm('one'); }}>Delete chat</Button>}

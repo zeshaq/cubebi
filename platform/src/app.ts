@@ -35,6 +35,7 @@ import { registerPresets } from './routes/presets.js';
 import { knownClaims } from './directory.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
+import { registerChatSchedule } from './routes/chatSchedule.js';
 import { registerDeliveries } from './routes/deliveries.js';
 import { registerModelDrafts } from './routes/modelDrafts.js';
 import { registerJobs } from './routes/jobs.js';
@@ -191,6 +192,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // permission that depends on the kind of query, so they are given the same refusal hook.
   app.post(PATHS.contentApprove, approval.issue);
   registerDeliveries(app, pool, config, onRefused);
+  registerChatSchedule(app, pool, config);
   registerModelDrafts(app, pool, config);
   registerJobs(app, pool);
   registerThreads(app, pool, config);

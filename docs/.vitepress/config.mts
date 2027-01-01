@@ -81,6 +81,7 @@ const adrs = [
   ['0080-report-answers', '0080 Private report answers'],
   ['0081-prompt-conditions', '0081 Conditional report prompts'],
   ['0082-dashboard-reminders', '0082 Dashboard Inbox reminders'],
+  ['0083-recurring-questions', '0083 Recurring questions'],
 ]
 
 export default defineConfig({
