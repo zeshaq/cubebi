@@ -57,7 +57,7 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 
 - Change the title or description (20 to 200 characters), remove or restore original includes in their original order, or change an allowed member alias. Keep at least one member in each join path. Avoid web addresses in descriptions and the reserved YAML values `true`, `false` and `null` as aliases. Keep join paths, prefixes, policy members, masking and access policies intact.
 - Choose **Validate** to see the added and removed names. Renaming a member removes its old name. The preview checks saved JSON queries, linked alerts, published dashboards, dashboard drafts and controls. Each SQL report and the dashboards that use it are flagged for [manual review](#review-semantic-sql). The preview shows up to 101 matches per page. **101+** means more matches follow. Choose **Next** or **Previous** under **Affected content** to review the other pages. Browsing keeps unsaved edits intact. Run **Validate** again after content changes to start from the latest list. Inspect unconfirmed matches and check external consumers separately.
-- Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
+- Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, [compare both sets of edits](#resolve-a-save-conflict) before continuing. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Use the command shown after download to [compile the saved draft](#compile-a-downloaded-view). Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
 ### Find a validation error
@@ -91,9 +91,20 @@ Open **Revision history** under the selected view. The newest 20 saves appear fi
 
 Choose **Review** to compare a revision with the last saved YAML loaded in your editor. Minus lines would be removed and plus lines would be added. Line numbers refer to the saved and selected revisions respectively. Large changes can use a simplified comparison. The preview shows up to 200 changed lines. Expand **Revision … YAML** for the complete text.
 
-To bring back a different, older version, choose **Use this revision**. If you have edits, copy them first or cancel the confirmation to keep them. The replacement stays in your editor until you choose **Save draft**. Use **Validate** to check the impact first. A successful save creates a new revision and preserves every previous one. If you see a newer draft warning, keep a copy of any edits and choose **Reload latest** before trying again.
+To bring back a different, older version, choose **Use this revision**. If you have edits, copy them first or cancel the confirmation to keep them. The replacement stays in your editor until you choose **Save draft**. Use **Validate** to check the impact first. A successful save creates a new revision and preserves every previous one. If history warns of a newer draft, choose **Validate** to review unsaved edits against it or **Reload latest** to start over.
 
 Admins can find saves under [Audit log](/guide/audit-log#model-draft-saves). Comparing or restoring text in the editor does not publish a model.
+
+### Resolve a save conflict
+
+When someone else saves first, the editor keeps your unsaved YAML and stops the save. Choose **Compare with latest**. Both columns show changes since the revision you opened. Expand the newer revision to read its full text.
+
+1. Check the proposed text under **Reviewed YAML**. For example, if you changed the title and a colleague changed the description on a separate line, the box can include both changes. If the same line changed twice or the editor cannot safely combine the lines, it starts with the newer version. Apply the edits you want to keep there.
+2. Choose **Continue with reviewed YAML**. This replaces the editor text and uses the newer revision as your starting point. Choose **Validate** to check the result and then **Save draft**. Another concurrent save will trigger a fresh comparison.
+
+If your exact text is already saved, choose **Use saved revision**. This brings your editor up to date without creating a duplicate revision.
+
+Choosing **Validate** sends your edited YAML to the local platform for checking without saving it. **Reload latest** discards unsaved work after confirmation. If you cannot retrieve a matching view, copy your edits somewhere private before reloading.
 
 ### Review affected content
 

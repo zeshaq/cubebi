@@ -343,7 +343,7 @@ On standalone PostgreSQL, the tile CSV request contains only `{"format":"csv","t
 For the editor workflow, create with `draft: true`. The dashboard starts with `published_version: 0` and only editors can
 see it. After the first publication the regular detail route serves the last publication. The editor opens the shared
 draft separately. Each write in the following table must carry the `revision` returned by the last read or write.
-A stale revision returns 409. Read the draft again before deciding which changes to reapply.
+A stale revision returns 409. Read the draft again before deciding which changes to reapply. The [editor comparison](/guide/semantic-model#resolve-a-save-conflict) checks the original and newer revision, then submits reviewed edits against that revision. A second conflict requires another read.
 
 | Request under `/api/dashboards/:id` | Body | Result with edit access and `content.write` |
 |---|---|---|

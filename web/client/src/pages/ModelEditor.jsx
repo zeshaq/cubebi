@@ -7,6 +7,7 @@ import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import ModelHistory from './ModelHistory.jsx';
+import ModelConflict from './ModelConflict.jsx';
 import DraftQueryPreview from './DraftQueryPreview.jsx';
 import { modelLocation } from './modelLocation.js';
 import { modelPatch } from './modelPatch.js';
@@ -184,6 +185,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [error, setError] = useState(null);
   const [location, setLocation] = useState(null);
   const [stale, setStale] = useState(false);
+  const [newer, setNewer] = useState(null);
   const controller = useRef(null);
   const editor = useRef(null);
   const path = `/api/admin/model-drafts/${name}`;
@@ -198,6 +200,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       if (signal.aborted) return;
       setDraft({ ...data, saved: data.revision > 0 });
       setYaml(data.yaml);
+      setNewer(null);
       setStale(false);
     }).catch(e => {
       if (!signal.aborted) setError(e.message);
@@ -245,6 +248,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     if (next !== name) {
       setDraft(null);
       setYaml('');
+      setNewer(null);
       setStale(false);
       setName(next);
     } else {
@@ -260,6 +264,41 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     setMessage(`Revision ${selected.revision} loaded as unsaved text. Validate the changes before saving.`);
     editor.current?.focus();
     return true;
+  }
+
+  async function compareLatest() {
+    if (busy || !stale || !dirty || newer) return;
+    const { signal } = controller.current;
+    setError(null);
+    setBusy('Loading the newer draft…');
+    try {
+      const data = await api.get(path, { signal, cancelOnAbort: true });
+      if (signal.aborted) return;
+      if (!Number.isSafeInteger(data?.revision) || data.revision <= draft.revision ||
+          typeof data.original !== 'string' || data.original !== draft.original ||
+          typeof data.yaml !== 'string' || !data.yaml.trim() || data.yaml.length > 65536) {
+        setError('Could not confirm a newer revision of this view. Copy your edits before reloading.');
+        return;
+      }
+      setNewer({ original: data.original, yaml: data.yaml, revision: data.revision });
+    } catch (e) {
+      if (!signal.aborted) setError(e.status === 401 || e.status === 403 || isRoleRefusal(e.message)
+        ? 'You do not have access to the newer draft.' : 'Could not load the newer draft. Try again.');
+    } finally {
+      if (!signal.aborted) setBusy('');
+    }
+  }
+
+  function useReviewed(latest, reviewed) {
+    if (busy || !stale || newer !== latest) return;
+    clearFeedback();
+    setDraft({ ...latest, saved: true });
+    setYaml(reviewed);
+    setStale(false);
+    setNewer(null);
+    setMessage(reviewed === latest.yaml ? 'Loaded the saved revision.'
+      : `Review based on revision ${latest.revision}. Validate the unsaved changes before saving.`);
+    editor.current?.focus();
   }
 
   async function submit(action, nextStarts = []) {
@@ -331,7 +370,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     } catch (e) {
       if (signal.aborted) return;
       if (e.status === 409 || e.status === 401 || e.status === 403 || e.status === 404 || isRoleRefusal(e.message)) clearFeedback();
-      if (e.status === 409) setStale(true);
+      if (e.status === 409 && e.message !== 'End view as before editing models') setStale(true);
       else {
         setError(e.message);
         if (e.status === 400 && (action === 'validate' || action === 'save') && !isRoleRefusal(e.message)) {
@@ -386,8 +425,12 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           <Button disabled={!!busy || stale || !saved} onClick={() => submit('download')}>Download saved YAML</Button>
           <Button disabled={!!busy || stale || !saved} onClick={() => submit('patch')}>Download review patch</Button>
         </div>
-        {stale && <p role="alert">This draft has changed since you loaded it. Copy any edits you want to keep,
-          then use Reload latest above and reapply them before saving.</p>}
+        {stale && <p role="alert">This draft has changed since you loaded it.{' '}
+          {dirty ? 'Your edits are preserved above.' : 'Use Reload latest to see the new revision.'}</p>}
+        {stale && dirty && !newer &&
+          <Button disabled={!!busy} onClick={compareLatest}>Compare with latest</Button>}
+        {newer && <ModelConflict draft={draft} local={yaml} latest={newer}
+          disabled={!!busy} onUse={useReviewed} />}
         {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p className="error" id="model-editor-error" role="alert">{error}</p>)}
         {location && <Button type="button" aria-controls="model-editor-yaml"
           onClick={() => revealLocation(editor.current, location)}>Go to line {location.line}</Button>}
