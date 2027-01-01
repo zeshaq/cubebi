@@ -14,3 +14,54 @@ test('inbox links use only known object kinds with positive numeric IDs', () => 
   }
   assert.equal(notice({ kind: 'future', object: { kind: 'report', id: 2 } }).href, undefined);
 });
+
+const fired = {
+  kind: 'alert_fired',
+  object: { kind: 'report', id: 8, name: 'Quarterly sales' },
+  detail: { measure: 'Revenue', rule: { kind: 'level', is: 'above', line: 10 }, numbers: { value: 12 } },
+};
+
+test('daily alerts link to the report and describe the size and direction of the match', () => {
+  const change = { kind: 'change', direction: 'either', percent: 10 };
+  const unusual = { kind: 'unusual' };
+  for (const [rule, numbers, text] of [
+    [fired.detail.rule, { value: 12 }, '2 above the threshold'],
+    [{ kind: 'level', is: 'below', line: 10 }, { value: 7 }, '3 below the threshold'],
+    [change, { value: 112, percent: 12 }, '12% rise · 2 percentage points above the required change'],
+    [{ ...change, direction: 'fall' }, { value: 89, percent: -11 }, '11% fall · 1 percentage point above the required change'],
+    [change, { value: 90, percent: -10 }, '10% fall · Met the required change exactly'],
+    [unusual, { value: 15, low: 5, high: 12 }, '3 above the usual range'],
+    [unusual, { value: 4, low: 5, high: 12 }, '1 below the usual range'],
+  ]) {
+    assert.deepEqual(notice({ ...fired, detail: { measure: 'Revenue', rule, numbers, raw: 'private' } }), {
+      title: 'Alert · Quarterly sales', caption: 'Revenue · ' + text, href: '#/reports/8',
+    });
+  }
+});
+
+test('inaccessible, expired or malformed alerts reveal neither report nor details', () => {
+  const hidden = { title: 'This alert is no longer available.' };
+  const { object, detail } = fired;
+  for (const invalid of [null, undefined, { ...object, kind: 'dashboard' }, { ...object, id: '8' },
+    { ...object, id: 0 }, { ...object, id: 1.5 }, { ...object, name: ' ' }, { ...object, name: null }]) {
+    assert.deepEqual(notice({ ...fired, object: invalid }), hidden);
+  }
+  assert.deepEqual(notice({ ...fired, expired: true }), hidden);
+  assert.deepEqual(notice({ ...fired, kind: 'unknown' }), { title: 'Notification' });
+  for (const invalid of [null, undefined, [], {}, { ...detail, expired: true }, { ...detail, measure: ' ' },
+    { ...detail, measure: {} }, { ...detail, rule: null }, { ...detail, rule: { kind: 'future' } },
+    { ...detail, rule: { ...detail.rule, is: 'below' } }, { ...detail, numbers: null },
+    { ...detail, numbers: { value: '12' } }, { ...detail, numbers: { value: Infinity } },
+    { ...detail, numbers: { value: 10 } },
+    { ...detail, rule: { kind: 'unusual' }, numbers: { value: 12, low: 8 } },
+    { ...detail, rule: { kind: 'unusual' }, numbers: { value: 12, low: 8, high: 7 } },
+    { ...detail, rule: { kind: 'unusual' }, numbers: { value: 12, low: 8, high: 15 } },
+  ]) {
+    assert.deepEqual(notice({ ...fired, detail: invalid }), hidden);
+  }
+  const rule = { kind: 'change', direction: 'rise', percent: 10 };
+  for (const numbers of [{ value: 12 }, { percent: 12 }, { value: 12, percent: -12 },
+    { value: 12, percent: 9 }, { value: 12, percent: '12' }]) {
+    assert.deepEqual(notice({ ...fired, detail: { ...detail, rule, numbers } }), hidden);
+  }
+});

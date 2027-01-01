@@ -196,6 +196,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   { method: 'POST', path: PATHS.deliveryNow, permission: 'content.read' },
   ...read(PATHS.reportAlerts, 'content.read'),
   { method: 'POST', path: PATHS.reportAlerts, permission: 'content.read' },
+  { method: 'PUT', path: PATHS.reportAlert, permission: 'content.read' },
   { method: 'DELETE', path: PATHS.reportAlert, permission: 'content.read' },
   { method: 'POST', path: PATHS.reportAlertCheck, permission: 'content.read' },
   ...read(PATHS.folders, 'content.read'),

@@ -12,6 +12,7 @@ import {
   type DashboardRow,
   type FolderPlaceRow,
 } from '../contentAccess.js';
+import { alertNotices } from '../alerts/notice.js';
 import { inSnapshot } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
@@ -41,7 +42,7 @@ function validId(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_DB_ID;
 }
 
-export function registerInbox(app: Express, pool: pg.Pool): void {
+export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string): void {
   app.get(
     PATHS.inboxUnread,
     wrap(async (_req, res) => {
@@ -99,13 +100,18 @@ export function registerInbox(app: Express, pool: pg.Pool): void {
             return { kind: 'folder', id: folder.id, name: folder.name };
           return null;
         }
+        const matches = await alertNotices(db, sessionOf(res)!, alertIssuer, rows);
         return rows.map((r) => ({
           id: r.id,
           kind: r.kind,
           count: r.count,
           updatedAt: r.updated_at,
           readAt: r.read_at,
-          ...(r.kind === 'job_failed' ? { object: null, detail: r.detail } : { object: resolve(r) }),
+          ...(r.kind === 'job_failed'
+            ? { object: null, detail: r.detail }
+            : r.kind === 'alert_fired'
+              ? (matches.get(r.id) ?? { object: null })
+              : { object: resolve(r) }),
         }));
       });
       res.json({ items, viewAs: false });

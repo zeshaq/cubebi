@@ -76,6 +76,7 @@ const adrs = [
   ['0075-dashboard-history', '0075 Dashboard history'],
   ['0076-provider-client-authentication', '0076 Provider client authentication'],
   ['0077-ai-provider', '0077 One AI provider per installation'],
+  ['0078-daily-alerts', '0078 Private daily report alerts'],
 ]
 
 export default defineConfig({

@@ -117,6 +117,19 @@ const server = createServer((req, res) => {
   }
   if(path.startsWith('/api/reports/7/alerts')){
     if(req.method==='DELETE'){alerts=[];return res.writeHead(204).end()}
+    if (req.method === 'PUT' && path === '/api/reports/7/alerts/15') {
+      let body = '';
+      req.on('data', chunk => body += chunk);
+      return req.on('end', () => {
+        const { schedule: form } = JSON.parse(body);
+        const schedule = form && {
+          form, state: 'active', reason: '', nextRunAt: '2026-12-16T09:00:00.000Z',
+          checks: [{checkedAt:'2026-12-15T09:00:00.000Z',answer:'holds',fired:true}],
+        };
+        alerts[0].schedule = schedule;
+        res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({schedule}));
+      });
+    }
     if(req.method==='POST'){
       let data='';
       req.on('data',d=>data+=d);
@@ -126,7 +139,7 @@ const server = createServer((req, res) => {
         res.writeHead(201,{'content-type':'application/json'}).end(JSON.stringify(item));
       });
     }
-    return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({items:alerts,measures:['sales.revenue'],reason:null,viewAs:false}));
+    return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({items:alerts,measures:['sales.revenue'],reason:null,viewAs:false,schedulingEnabled:true}));
   }
 
   if (path === '/api/inbox/read' && req.method === 'POST') {
@@ -287,11 +300,27 @@ async function journey() {
     await page.waitFor(() => document.querySelector('details [role=alert]') && !document.querySelector('details details'),
       'stale history hidden on conflict');
     await page.click('details button', 'Try again');
+    await page.click('details summary', 'Daily check for sales.revenue, alert 15');
+    await page.click('form[aria-label^="Daily schedule"] button', 'Save schedule');
+    await page.waitFor(() => document.body.innerText.includes('Next check'), 'scheduled time');
+    assert.deepEqual(alerts[0].schedule.form, { every: 'day', time: '09:00', timeZone: 'UTC' });
+    await page.click('details summary', 'Daily check history (1) · New match for sales.revenue, alert 15');
+    await page.waitFor(() => document.querySelector('details details details[open] time'), 'daily result');
+    assert.ok((await page.text('details details details')).includes('New match'));
+    assert.equal(alerts[0].checks.length, 2);
+    await checkContrast(page, 'Daily alert editor');
+    await page.noOverflow();
+    await page.click('details button', 'Remove schedule for sales.revenue, alert 15');
+    await page.waitFor(() => document.body.innerText.includes('No daily check scheduled.'), 'manual only');
+    assert.equal(alerts[0].schedule,null);
     await page.click('details button','Remove alert 15 for sales.revenue');
     await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
     assert.deepEqual(alerts,[]);
     const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
     api.get('/api/inbox').items = [
+      { ...shared, id: 4, readAt: shared.updatedAt, kind: 'alert_fired', object: { kind:'report', id:7, name:'Sales report' },
+        detail: { measure: 'sales.revenue', rule:{kind:'level', is:'above', line:120}, numbers:{ value:135 } } },
+      { ...shared, id: 3, readAt: shared.updatedAt, kind: 'alert_fired', object: null },
       { ...shared, object: { kind: 'dashboard', name: dashboard.name, id: 1 } },
       { ...shared, id: 1, object: null },
     ];
@@ -299,10 +328,14 @@ async function journey() {
     await page.goto('#/inbox');
     await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 2 unread items']]);
     await checkContrast(page, 'Inbox');
-    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)), ['#/dashboards/1']);
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)),
+      ['#/reports/7', '#/dashboards/1']);
+    assert.ok((await page.text('main .list')).includes('sales.revenue · 15 above the threshold'));
+    assert.ok((await page.text('main .list')).includes('This alert is no longer available.'));
+    await page.noOverflow();
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
-    assert.deepEqual(read.at(-1), { through: 2 });
+    assert.deepEqual(read.at(-1), { through: 4 });
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');

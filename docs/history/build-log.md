@@ -11623,3 +11623,9 @@ The offline estimate used Flash rates for both roles and assumed twelve answerin
 [Report alerts](/guide/report-alerts#check-history) list dates and outcomes, including checks with no data. The immediate result explains the size of a match. Closing the panel clears those numbers. Previous installations keep their numerical baseline and start recording outcomes at the next successful check. A different query, role, country or group hides the previous history.
 
 The isolated database test covered a competing check, revocation and the 30-entry limit. The browser test now expects a deliberate conflict on the check endpoint and verifies that stale history disappears. Desktop and narrow layouts passed. Daily checks and linked notifications are separate work under 4.5.4.
+
+## 2027-01-01 · Send private Inbox notices for daily report alerts
+
+[Daily checks](/decisions/0078-daily-alerts) now use the local directory and a separate baseline. A manual check cannot suppress the next scheduled notification. Late runs originally used the dispatch time, which could select the wrong complete period. A test across local midnight now verifies that the scheduled instant selects the period.
+
+A clean rebuild found the Inbox catalogue check still expected three partial unique indexes. It now verifies the fourth index on the alert run ID and the updated notice constraints. The disposable PostgreSQL worker test exercised real queue dispatch with synthetic directory and Cube responses. It covered a disabled owner, changing access during a check, notification rollback, recovery, retention and deletion. Networkless Chromium checked the editor and linked notice at desktop and narrow widths. External notifications and production activation remain outside this change.

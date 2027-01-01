@@ -118,6 +118,7 @@ describe('the table entries', () => {
       'GET /api/reports/:id/alerts',
       'HEAD /api/reports/:id/alerts',
       'POST /api/reports/:id/alerts',
+      'PUT /api/reports/:id/alerts/:alertId',
       'DELETE /api/reports/:id/alerts/:alertId',
       'POST /api/reports/:id/alerts/:alertId/check',
       'POST /api/reports',

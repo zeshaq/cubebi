@@ -32,6 +32,7 @@ import { parseSchedule, nextRuns } from './schedule.js';
 import { registerContent } from './routes/content.js';
 import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
+import { knownClaims } from './directory.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
 import { registerDeliveries } from './routes/deliveries.js';
@@ -193,12 +194,14 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerModelDrafts(app, pool, config);
   registerJobs(app, pool);
   registerThreads(app, pool, config);
-  registerInbox(app, pool);
+  const alertIssuer =
+    !governed && !config.provider.external && knownClaims(config.provider) ? config.provider.issuer : undefined;
+  registerInbox(app, pool, alertIssuer);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
-  if (!governed) registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config));
+  if (!governed) registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config), alertIssuer);
   registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(

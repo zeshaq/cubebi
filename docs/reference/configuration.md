@@ -50,7 +50,7 @@ made-up files.
 | `POSTGRES_PASSWORD` | `cubebi-db` | Password of the superuser `cubebi_admin` (setup, and the backup and restore of `keycloak`; never a session on `bi_app`, [ADR 0038](/decisions/0038-ops-read-role)) |
 | `CUBE_READER_PASSWORD` | `cubebi-db`, Cube | Password of `cube_reader`, Cube's read-only login to `warehouse` |
 | `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-platform` | Password of `bi_app`, the platform service's login to its own database |
-| `CUBEJS_API_SECRET` | Cube, `cubebi-platform` | Signs and verifies the JWTs the platform service sends to Cube. At least 32 characters |
+| `CUBEJS_API_SECRET` | Cube, `cubebi-platform` and the optional daily alerts worker | Signs and verifies owner-scoped Cube requests. At least 32 characters. The base and delivery-only workers do not receive it. |
 | `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-platform` | Shared secret for the query-log receiver |
 | `CUBEJS_SQL_PASSWORD` | nothing since task 1.4.10 | No longer created by `.env.example` or `init-env.sh` ([ADR 0029](/decisions/0029-sql-protocol-closed)); an older `.env` keeps it, unused. `verify.sh` sends it once, if the env file still has it, as the old shared login it checks is refused |
 | `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
@@ -87,6 +87,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 | Setting | Default | Effect |
 |---|---|---|
+| `CUBEBI_DAILY_ALERTS` | Off | [Daily report alerts](/runbooks/standalone#enable-daily-report-alerts) set `true` on platform and worker. Include the worker and delivery overlays first. Requires local Keycloak and standalone Cube. No mail or AI configuration is needed. |
 | `CUBEBI_DELIVERIES` | Off in the base stack | The delivery overlay sets `true` on platform and worker. Include the worker overlay first. Delivery requires the local Keycloak directory, its directory client secret and standalone Cube. |
 | `CUBEBI_MAIL_ENABLED` | `false` | Set to `true` for the email option on both services. The recipient is the subscriber's current verified Keycloak address. |
 | `CUBEBI_SMTP_HOST` | Empty | Use the relay hostname or IP address without a URL scheme or port. The isolated SMTP profile requires a fully qualified DNS name and passes it to the worker and TCP forwarder. For isolated Keycloak mail, configure that same hostname and port in the realm. See [directory mail](/runbooks/standalone#isolate-a-fresh-https-copy). |

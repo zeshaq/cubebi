@@ -9,7 +9,7 @@ import Skeleton from '../ui/Skeleton.jsx';
 
 const strings = {
   title: 'Inbox', all: 'Mark all as read', read: 'Mark as read', unread: 'Unread',
-  empty: 'When someone shares a report, dashboard or folder with you, it will appear here.',
+  empty: 'Shared reports, dashboards and folders appear here, along with new matches from your daily alerts.',
   viewAs: 'The inbox is hidden while viewing as another role. Stop viewing as to see your own inbox.',
   failed: 'The inbox could not be loaded', failedWrite: 'The inbox could not be updated',
   more: 'Show older notifications', loading: 'Loading…',

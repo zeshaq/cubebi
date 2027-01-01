@@ -5,6 +5,7 @@ import { workerMetrics } from './observability.js';
 import pg from 'pg';
 import { makeQueue, recover, tick, dispatch, type Handler, type Kind } from './jobs/runner.js';
 
+import { alertHandler } from './jobs/alert.js';
 import { deliveryHandler } from './jobs/delivery.js';
 import { configureSpend, parseSpendLimits } from './spend.js';
 const handlers = new Map<Kind, Handler>();
@@ -57,6 +58,7 @@ async function run() {
   if (process.env.CUBEBI_DELIVERIES === 'true') {
     configureSpend(pool, parseSpendLimits(process.env));
     handlers.set('delivery', deliveryHandler(pool, process.env));
+    if (process.env.CUBEBI_DAILY_ALERTS === 'true') handlers.set('alert', alertHandler(pool, process.env));
   }
   const boss = makeQueue(connectionString);
   while (!(await leader.query<{ active: boolean }>('SELECT pg_try_advisory_lock(417,1) AS active')).rows[0]?.active) {

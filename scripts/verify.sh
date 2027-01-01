@@ -601,7 +601,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'delivery.save'::text, 'delivery.delete'::text, 'delivery.now'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
-AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text, 'ai.check'::text, 'chat.delete-all'::text"
+AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check'::text, 'alert.schedule'::text, 'alert.unschedule'::text, 'ai.check'::text, 'chat.delete-all'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
@@ -3836,7 +3836,7 @@ versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" p
 check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
-# Migrations 0017 and 0019. Check structure through the catalogue, without reading a person's notices.
+# Migrations 0017, 0019 and 0034. Check structure through the catalogue, without reading a person's notices.
 notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
@@ -3844,10 +3844,13 @@ notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psq
     (select count(*) from pg_constraint where conrelid=t.oid and conname in ('notices_kind_check','notices_reference_check','notices_detail_check') and convalidated),
     (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null),
     (select count(*) from pg_constraint where conrelid=t.oid and (
-      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%') or
-      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%')))
+      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%' and pg_get_constraintdef(oid) like '%alert_fired%') or
+      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%' and pg_get_constraintdef(oid) like '%alertId%'))),
+    (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_alert_run')
+      and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%alert_fired%'
+      and pg_get_expr(indexprs,indrelid) like '%runId%')
   from pg_class t where t.oid=to_regclass('public.notices')" 2>/dev/null || true)"
-check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|3|2'
+check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|4|2|1'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -3996,7 +3999,7 @@ ACCESS_SPECS=(
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'GET /api/query-performance -'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
-  'GET /api/reports/0/alerts -' 'POST /api/reports/0/alerts {}' 'DELETE /api/reports/0/alerts/0 -' 'POST /api/reports/0/alerts/0/check {}'
+  'GET /api/reports/0/alerts -' 'POST /api/reports/0/alerts {}' 'PUT /api/reports/0/alerts/0 {}' 'DELETE /api/reports/0/alerts/0 -' 'POST /api/reports/0/alerts/0/check {}'
   'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'
   'POST /api/schedules/preview {}'

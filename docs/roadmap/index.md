@@ -27,7 +27,7 @@ Admins can inspect [daily usage](/guide/query-history#usage). Query history defa
 
 The Monitor menu gives Developers and Admins [query history](/guide/query-history) and [performance metrics](/guide/query-performance). Admins can also inspect [job runs](/guide/jobs).
 
-[Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Report alerts](/guide/report-alerts#check-history) show the latest 30 outcomes for each manual condition. Scheduling and notifications remain open.
+[Workbooks](/guide/workbooks) organize reports into tabs. The [model catalogue](/guide/semantic-model) links members to accessible content. [Report alerts](/guide/report-alerts#daily-checks) keep separate manual and daily histories. The optional worker sends a private Inbox link on each new match.
 
 ## How to read this
 

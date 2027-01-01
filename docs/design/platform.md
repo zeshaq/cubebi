@@ -55,7 +55,7 @@ without an external model provider or a model repository service.
 | `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. Production mode, its own database `keycloak` (set up by the one-shot `cubebi-db-setup`), `master` reconciled by the one-shot `cubebi-realm`; no published port: the sign-in pages are reached at `/auth` on 18450 and the admin console on a second proxy listener, `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). |
 | `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API and Postgres also publish ports on `127.0.0.1` for operators and tools; Cube's SQL API no longer does, since task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform and Keycloak's sign-in pages under `/auth` (a path guard and an allow-list), serves Keycloak's admin console on its second listener (`127.0.0.1:18456`, `Host: 127.0.0.1:18456` only), refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
 | `cubebi-agent` | Analytics Chat, dashboard analysis, scheduled AI summaries | Optional local agent with read-only Chat tools. See [AI design](#ai-design). |
-| `cubebi-worker` | Scheduled tasks | The [optional worker](/guide/jobs) dispatches daily and manual report runs from a [PostgreSQL queue](/decisions/0072-worker-queue). [Alert checks](/guide/report-alerts) run on demand. |
+| `cubebi-worker` | Scheduled tasks | The [optional worker](/guide/jobs) dispatches daily and manual report runs from a [PostgreSQL queue](/decisions/0072-worker-queue). [Report alerts](/guide/report-alerts) run on demand or daily with the optional alerts overlay. |
 | `cubebi-renderer` | PNG/PDF downloads and exports | Headless Chromium on the web app's print routes. |
 | `cubebi-gitea` (planned) | Model repository and branches | Standalone supports [local view drafts](/guide/semantic-model#edit-a-view-draft). Download a draft for review and build the model into the image. |
 
@@ -70,6 +70,8 @@ link requires sign-in and a fresh access check. An optional AI answer stays in t
 An interrupted delivery can have reached the mailbox even when its result is missing. The worker does
 not retry that delivery. [Check both the run and the mailbox](/guide/jobs#check-delivery-after-a-restart-or-restore)
 before requesting another one.
+
+The [daily alerts worker](/decisions/0078-daily-alerts) queries Cube for the owner using current local directory claims. It checks the account, report and schedule again before writing the outcome, any Inbox pointer and the successful run in one transaction. The Inbox resolves a recent crossing only with matching access. Daily and manual baselines are independent.
 
 ## Identity and data security
 
