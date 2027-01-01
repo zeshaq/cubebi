@@ -11704,3 +11704,9 @@ The disposable queue test captured one reminder, checked failed and disabled del
 The administrator’s [draft preview](/guide/semantic-model#review-affected-content) now links each affected object to a report or dashboard in a separate tab. It shows the removed members found in that item and counts active deliveries in the current sign-in provider. The cursor stays limited to kind and ID. No personal schedule settings are returned.
 
 Disposable PostgreSQL tests cover overlapping references, both views, hidden dashboard drafts, current and unrelated schedules, and the boundaries of the 101-item pages. The client also supports the earlier ID-only response. SQL references still require manual review.
+
+## 2027-01-01 · Verify date filters on saved numerical answers
+
+The [offline date check](/reference/testing#verify-the-dates-in-saved-chat-queries) matches a displayed query with the completed tool result and compares the filter before grouping with the question’s calendar window. It reports affected questions without copying private captures into Git.
+
+Replaying the [January repeat](/history/evals/2027-01-01-repeat) flagged one first-half orders query that included July 1. The [calendar follow-up](/history/evals/2027-01-01-calendar) used the requested dates in all 90 numerical trials. Both checks agreed with the recorded decisions. No new model calls were made.

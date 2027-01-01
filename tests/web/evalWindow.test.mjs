@@ -33,6 +33,14 @@ test('inclusive reference dates include leap day even across a receipt month cha
   assert.equal(check(sql, truth()), 'unsupported');
 });
 
+test('accepts ordinal grouping and sorting only for projected columns', () => {
+  const sql = "SELECT DATE_TRUNC('month', ordered_at), MEASURE(sales.revenue) FROM sales WHERE " + bounds;
+  assert.equal(check(sql + ' GROUP BY 1 ORDER BY 2 DESC LIMIT 3'), 'match');
+  for (const tail of [' GROUP BY 0', ' GROUP BY 3', ' ORDER BY 9', ' ORDER BY 1 AND 2']) {
+    assert.equal(check(sql + tail), 'unsupported');
+  }
+});
+
 test('rejects ambiguous filters, unsupported statements and invalid bounds', () => {
   for (const filter of [
     bounds.split(' AND ')[0], bounds.replace('AND', 'OR'), '(' + bounds + ')',

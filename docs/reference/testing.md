@@ -724,6 +724,26 @@ Each record must include all three trials for each current question. Both runs m
 
 The comparison reads only repository files. It cannot authenticate the original model calls, verify the private result rows or prove that another build would get the same score. A new provider evaluation requires separate authorization. The proposed pass bar remains open.
 
+## Verify the dates in saved Chat queries
+
+Two queries can return identical rows even if one includes an extra day. To check the recorded date decisions, use the public report and the **matching private capture directory** on the machine that ran the evaluation. Keep those captures outside Git and CI. For the January calendar report, set `STREAMS` to the absolute path of its directory and run
+
+```sh
+./scripts/run-evals.sh --check-dates 2027-01-01-calendar --streams "$STREAMS"
+```
+
+The command checks the report against the current question set. It reads the numbered files such as `001-stream.json` only for numerical trials. Each must be a regular file of at most 1 MiB with the matching build, trial number, capture and receipt times, completed query and displayed result. The SQL and rows must match the successful tool call. No SQL runs and no provider receives anything.
+
+The checker recognizes a single query on `sales.ordered_at` or `orders_overview.created_at` with an inclusive lower bound and exclusive upper bound in `WHERE`. It checks completed calendar months in UTC at capture time, or both dates of a fixed range. A January through June request must end **before** July 1. Grouping by quarter leaves the original dates intact. More complex queries, multiple displayed results and relative periods spanning a change of month need manual review.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Every numerical query uses the requested time window and the report agrees. |
+| 1 | A window differs or the report withheld credit. Check the question ID and zero-based repetition in `exceptions`. |
+| 2 | The evidence is missing, inconsistent or outside the supported query format. Resolve this before relying on the score. |
+
+The output omits SQL, rows and file paths. This checks the saved evidence for consistency. It cannot authenticate the capture or replace exact row grading and independent review.
+
 ## Agent tool access matrix
 
 Run `npm ci && npm test` in `agent/` for the offline tests. The additional `agent/test/access.mjs` integration test needs an isolated sample Cube with a loopback endpoint. Set `CUBE_URL` and `CUBEJS_API_SECRET` in the test process only, using the disposable instance's settings. Run `node agent/test/access.mjs` from the repository root after building the agent.

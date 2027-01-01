@@ -67,7 +67,9 @@ function readWindow(sql, dimension) {
   function projectionExpression() {
     return take('measure') ? take('(') && column() && take(')') : bucketOrColumn();
   }
+  let columns = 0;
   function projection() {
+    columns++;
     if (!projectionExpression()) return false;
     if (take('as')) return identifier();
     identifier(); // Optional bare alias.
@@ -92,8 +94,14 @@ function readWindow(sql, dimension) {
     bounds[op] = midnight(literal?.replace(/(?:T00:00:00Z| 00:00:00)$/, ''));
     return Number.isFinite(bounds[op]);
   }
+  // GROUP BY 1 and ORDER BY 2 refer to positions in the SELECT list.
+  function ordinal() {
+    if (!/^[1-9]\d*$/.test(tokens[i]) || Number(tokens[i]) > columns) return false;
+    i++;
+    return true;
+  }
   function order() {
-    if (!projectionExpression()) return false;
+    if (!ordinal() && !projectionExpression()) return false;
     take('asc') || take('desc');
     return true;
   }
@@ -102,7 +110,7 @@ function readWindow(sql, dimension) {
   do {
     if (!predicate()) return;
   } while (take('and'));
-  if (take('group') && !(take('by') && list(bucketOrColumn))) return;
+  if (take('group') && !(take('by') && list(() => ordinal() || bucketOrColumn()))) return;
   if (take('order') && !(take('by') && list(order))) return;
   if (take('limit') && !/^[1-9]\d*$/.test(tokens[i++])) return;
   take(';');
