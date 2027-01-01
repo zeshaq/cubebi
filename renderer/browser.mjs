@@ -3,18 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { routeFor } from './routes.mjs';
 import { capture } from './capture.mjs';
+import { ticketSocket } from './job.mjs';
 
 process.stdin.setEncoding('utf8');
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
-const { kind, id, format, ticket, tile, search } = JSON.parse(raw);
+const job = JSON.parse(raw);
+const socketPath = ticketSocket(job, process.env.CUBEBI_DELIVERY_FILES);
+const { kind, id, format, ticket, tile, search } = job;
 const origin = 'https://render.invalid';
 
 function read(request, path) {
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
-        socketPath: '/run/cubebi-tickets/read.sock',
+        socketPath,
         method: 'POST',
         path: '/read',
         headers: { 'Content-Type': 'application/json', 'X-Cubebi-Render': ticket },

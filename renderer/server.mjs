@@ -3,6 +3,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { rmSync, statSync, mkdtempSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { ticketSocket } from './job.mjs';
 
 if (Object.keys(networkInterfaces()).some((key) => key !== 'lo')) throw Error('Network isolation required');
 const socket = '/run/cubebi-renderer/renderer.sock';
@@ -65,16 +66,7 @@ const server = http.createServer(async (req, res) => {
       if (raw.length > 65536) throw Error();
     }
     const job = JSON.parse(raw);
-    if (
-      !['png', 'pdf'].includes(job.format) ||
-      !['dashboard', 'report'].includes(job.kind) ||
-      !Number.isSafeInteger(job.id) ||
-      job.id < 1 ||
-      !/^[a-f0-9]{64}$/.test(job.ticket) ||
-      (job.tile !== undefined && (!Number.isSafeInteger(job.tile) || job.tile < 1)) ||
-      (job.search !== undefined && (typeof job.search !== 'string' || /[#\s]/.test(job.search)))
-    )
-      throw Error();
+    ticketSocket(job, process.env.CUBEBI_DELIVERY_FILES);
     const file = await render(job);
     res.writeHead(200, { 'content-type': job.format === 'png' ? 'image/png' : 'application/pdf' }).end(file);
   } catch {
