@@ -201,6 +201,10 @@ jobs:
           echo "tests/ui modules checked: $n"
           [ "$n" -gt 0 ]
 
+      - name: Compile a downloaded view and verify the certified queries on a separate sample warehouse
+        working-directory: .
+        run: node --test 'tests/model-draft/*.test.mjs'
+
       - name: Exercise job recovery and query metrics on a disposable PostgreSQL instance
         working-directory: .
         run: ./scripts/test-worker.sh

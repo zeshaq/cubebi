@@ -121,6 +121,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [starts, setStarts] = useState([]);
   const [busy, setBusy] = useState('Loading draft…');
   const [message, setMessage] = useState('');
+  const [downloaded, setDownloaded] = useState(false);
   const [error, setError] = useState(null);
   const [stale, setStale] = useState(false);
   const controller = useRef(null);
@@ -167,6 +168,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   }, [dirty, draftGuard, tellUnsaved]);
 
   function clearFeedback() {
+    setDownloaded(false);
     setResult(null);
     setStarts([]);
     setMessage('');
@@ -193,6 +195,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     const { signal } = controller.current;
     const body = { yaml, revision: draft.revision };
     if (action === 'page') {
+      setDownloaded(false);
       if (nextStarts.length) body.after = nextStarts.at(-1);
       setError(null);
       setBusy('Loading affected content…');
@@ -226,6 +229,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           return;
         }
         downloadYaml(name, data.exportYaml);
+        setDownloaded(true);
         setMessage('Saved draft validated. Download started.');
       } else {
         setMessage(dirty ? 'YAML is valid. Changes remain unsaved.' : 'YAML is valid.');
@@ -284,6 +288,14 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
       </section>}
       <div role="status">{busy || message}</div>
+      {downloaded && saved && !stale && <section className="card model-editor-verify" aria-labelledby="verify-heading">
+        <h2 id="verify-heading">Verify the downloaded draft</h2>
+        <p>With Docker running and the platform built, run this command from the checkout root.
+          If you saved the file elsewhere, replace the quoted path.</p>
+        <code>{`scripts/check-model-draft.sh ${name} "$HOME/Downloads/${name}.yml"`}</code>
+        <p>The command compiles the file and checks the shipped certified queries against a disposable
+          PostgreSQL database with synthetic data. It leaves the running model untouched.</p>
+      </section>}
       {!stale && Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
         <DraftQueryPreview key={JSON.stringify([name, result.previewMembers])}
           view={name} members={result.previewMembers} />}
