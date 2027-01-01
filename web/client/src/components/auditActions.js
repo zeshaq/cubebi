@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = [
   'chat.schedule.save',
   'chat.schedule.delete',
   'chat.schedule.now',
+  'model.draft.save',
   'refused',
   'view-as.start',
   'view-as.stop',

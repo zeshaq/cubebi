@@ -60,6 +60,16 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Use the command shown after download to [compile the saved draft](#compile-a-downloaded-view). Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Review earlier drafts
+
+Open **Revision history** under the selected view. The newest 20 saves appear first. Use **Older** and **Newer** to browse the rest. The name comes from the author’s last recorded sign-in at or before the save. **Unknown author** means there was no usable name.
+
+Choose **Review** to compare a revision with the last saved YAML loaded in your editor. Minus lines would be removed and plus lines would be added. Line numbers refer to the saved and selected revisions respectively. Large changes can use a simplified comparison. The preview shows up to 200 changed lines. Expand **Revision … YAML** for the complete text.
+
+To bring back a different, older version, choose **Use this revision**. If you have edits, copy them first or cancel the confirmation to keep them. The replacement stays in your editor until you choose **Save draft**. Use **Validate** to check the impact first. A successful save creates a new revision and preserves every previous one. If you see a newer draft warning, keep a copy of any edits and choose **Reload latest** before trying again.
+
+Admins can find saves under [Audit log](/guide/audit-log#model-draft-saves). Comparing or restoring text in the editor does not publish a model.
+
 ### Review affected content
 
 For each affected report or dashboard, **Matched** lists removed members found in its definition or a linked report. A dashboard can match through a tile, an unpublished draft or a control. Follow a report or dashboard number to open it in a new tab without losing unsaved YAML. For an alert, the link opens the underlying report. Check entries marked **Review SQL** by hand because SQL can refer to fields indirectly.

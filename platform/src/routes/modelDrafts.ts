@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs';
 import type { Express } from 'express';
 import type pg from 'pg';
 import type { Config } from '../config.js';
-import { inTransaction } from '../db.js';
+import { actorOf, writeRecord } from '../audit.js';
+import { readModelHistory } from '../modelHistory.js';
+import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { certifiedImpact } from '../certifiedImpact.js';
 import { validateModelDraft } from '../modelDraft.js';
@@ -46,6 +48,11 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
     if (config.governed || config.provider.external) throw new HttpError(404, 'Standalone models only');
     const name = req.params.name;
     if (name !== 'sales' && name !== 'orders_overview') throw new HttpError(404, 'Unknown view');
+    if (Object.keys(req.query).length) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(400, 'History is read-only');
+      res.json(await inSnapshot(pool, (db) => readModelHistory(db, name, req.query)));
+      return;
+    }
     const original = await readFile(new URL(base + name + '.yml', import.meta.url), 'utf8');
     const result = await inTransaction(pool, async (db) => {
       if (req.method === 'PUT') await db.query('SELECT pg_advisory_xact_lock(73201,hashtext($1))', [name]);
@@ -70,13 +77,14 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
         throw new HttpError(400, e instanceof Error ? e.message : 'Invalid view');
       }
       const impact = await contentImpact(db, draft.removed, after, config.provider.issuer);
-      if (req.method === 'PUT')
-        await db.query('INSERT INTO model_drafts(name,revision,source,author_sub) VALUES($1,$2,$3,$4)', [
-          name,
-          ++revision,
-          draft.yaml,
-          session.userSub,
-        ]);
+      if (req.method === 'PUT') {
+        const inserted = await db.query(
+          'INSERT INTO model_drafts(name,revision,source,author_sub) VALUES($1,$2,$3,$4)',
+          [name, ++revision, draft.yaml, session.userSub],
+        );
+        if (inserted.rowCount !== 1) throw new Error('Draft was not saved');
+        await writeRecord(db, { actor: actorOf(res), action: 'model.draft.save', detail: { view: name, revision } });
+      }
       return {
         yaml: draft.yaml,
         added: draft.added,

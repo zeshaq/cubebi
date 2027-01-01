@@ -11746,3 +11746,9 @@ The PostgreSQL test left a schedule while the next delivery was checking account
 The [model editor](/guide/semantic-model#review-semantic-sql) flags dashboards that use SQL reports and links to those reports. A simple single-view statement can show possible removed fields. Every SQL report remains on the review list, including statements with no recognizable fields.
 
 The isolated PostgreSQL test checked both views, a dashboard mixing JSON and SQL, repeated links in nested drafts, pages crossing 101 items and a dashboard using seven SQL reports. Only the first five linked IDs and the full count appear on its row. The impact response omitted SQL text, filter values and subscriber details.
+
+## 2027-01-02 · Review and restore earlier model drafts
+
+Standalone admins can [compare a saved revision](/guide/semantic-model#review-earlier-drafts) with the version in their editor and load earlier YAML as unsaved text. They can validate the impact before saving a new revision. Migration 0044 adds `model.draft.save` to the audit actions. The entry identifies the view and revision without copying YAML into the log.
+
+The isolated PostgreSQL check covered both views, 41 saves, historical usernames, access refusals, a stale save and rollback when the audit insert failed. Browser checks covered comparison, paging, cancellation, a newer draft and explicit validation and save. Git publication and deployment stay separate.

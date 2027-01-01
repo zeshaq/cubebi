@@ -1,0 +1,101 @@
+.model-history {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-history summary {
+  padding-block: 0.375rem;
+}
+
+.model-history-panel,
+.model-history-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.model-history-panel > *,
+.model-history-review > * {
+  margin: 0;
+}
+
+.model-history-panel > button,
+.model-history-review > button {
+  justify-self: start;
+}
+
+.model-history-panel ul {
+  max-height: min(20rem, 45vh);
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.model-history-panel li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.375rem;
+  border-top: 1px solid var(--border);
+}
+
+.model-history-panel li[aria-current] {
+  box-shadow: inset 3px 0 var(--accent);
+  padding-inline-start: 0.75rem;
+}
+
+.model-history-review {
+  border-block: 1px solid var(--border);
+  padding-block: 1rem;
+}
+
+.model-history-panel li > div {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
+.model-history-panel time {
+  display: block;
+}
+
+.model-editor .model-history-review pre {
+  max-height: min(22rem, 45vh);
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+}
+
+.model-history-review pre span {
+  display: block;
+  min-width: max-content;
+  padding-inline: 0.375rem;
+}
+
+.model-history-add {
+  background: rgba(25, 165, 90, 0.16);
+}
+
+.model-history-remove {
+  background: rgba(220, 65, 65, 0.16);
+}
+
+@media (max-width: 36rem) {
+  .model-history-review pre span {
+    min-width: 0;
+    padding-inline-start: 3.5ch;
+    text-indent: -3ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .model-history summary,
+  .model-history button {
+    box-sizing: border-box;
+    min-height: 2.75rem;
+  }
+
+  .model-history-panel li button,
+  .model-history-review > button {
+    width: 100%;
+  }
+}

@@ -93,6 +93,7 @@ export const AUDIT_ACTIONS = [
   'chat.schedule.save',
   'chat.schedule.delete',
   'chat.schedule.now',
+  'model.draft.save',
   'refused',
   'view-as.start',
   'view-as.stop',
@@ -157,6 +158,7 @@ type DetailKind =
   | 'view-as-reason'
   | 'role'
   | 'principal-type'
+  | 'model-view'
   | 'id'
   | 'id-or-null'
   | 'count'
@@ -237,6 +239,7 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'chat.schedule.save': { outcome: 'ok', objectType: null, detail: {} },
   'chat.schedule.delete': { outcome: 'ok', objectType: null, detail: {} },
   'chat.schedule.now': { outcome: 'ok', objectType: null, detail: {} },
+  'model.draft.save': { outcome: 'ok', objectType: null, detail: { view: 'model-view', revision: 'id' } },
   refused: { outcome: 'refused', objectType: 'route', detail: { role: 'role' } },
   'view-as.start': {
     outcome: 'ok',
@@ -246,13 +249,14 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'view-as.stop': { outcome: 'ok', objectType: null, detail: { reason: 'view-as-reason' } },
 };
 
-type CodeKind = 'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role' | 'principal-type';
+type CodeKind = 'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role' | 'principal-type' | 'model-view';
 const CODES: Readonly<Record<CodeKind, ReadonlySet<string>>> = {
   'sign-in-reason': new Set(SIGN_IN_FAILURE_REASONS),
   'end-reason': new Set(SESSION_END_REASONS),
   'view-as-reason': new Set(VIEW_AS_STOP_REASONS),
   role: new Set(ROLE_ORDER),
   'principal-type': new Set(PRINCIPAL_TYPES),
+  'model-view': new Set(['sales', 'orders_overview']),
 };
 const LEVELS: ReadonlySet<unknown> = new Set(GRANT_LEVELS);
 

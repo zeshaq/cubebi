@@ -83,6 +83,7 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'chat.schedule.save': { actor: ACTOR, action: 'chat.schedule.save' },
   'chat.schedule.delete': { actor: ACTOR, action: 'chat.schedule.delete' },
   'chat.schedule.now': { actor: ACTOR, action: 'chat.schedule.now' },
+  'model.draft.save': { actor: ACTOR, action: 'model.draft.save', detail: { view: 'sales', revision: 17 } },
   'chat.delete-all': { actor: ACTOR, action: 'chat.delete-all', detail: { count: 0 } },
   'ai.check': { actor: ACTOR, action: 'ai.check', detail: {} },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
@@ -144,16 +145,36 @@ const refusedFor = (input: AuditInput): string => {
   }
 };
 
+it('records the view and revision of a draft save, refusing YAML, private text and invalid identities', () => {
+  const input = VALID['model.draft.save'];
+  for (const view of ['sales', 'orders_overview'])
+    expect(auditRecord({ ...input, detail: { view, revision: 1 } }).detail).toEqual({ view, revision: 1 });
+  for (const detail of [
+    { view: 'arbitrary', revision: 1 },
+    { view: 'sales', revision: 0 },
+    { view: 'sales', revision: '1' },
+    { view: 'sales', revision: 1, yaml: 'private text' },
+    { view: 'sales' },
+    { revision: 1 },
+  ]) {
+    expect(() => auditRecord({ ...input, detail })).toThrow(AuditRecordRefused);
+  }
+});
+
 describe('the lists', () => {
-  it('the actions and object types match 0043 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0044 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0043_dashboard_readers.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0044_model_draft_audit.sql', import.meta.url), 'utf8');
+    const readers = await readFile(new URL('../migrations/0043_dashboard_readers.sql', import.meta.url), 'utf8');
+    const readerActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(readers)?.[1] ?? '';
+    const beforeHistory = AUDIT_ACTIONS.filter((a) => a !== 'model.draft.save');
+    expect([...readerActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeHistory);
     const chat = await readFile(new URL('../migrations/0039_chat_schedule.sql', import.meta.url), 'utf8');
     const chatActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(chat)?.[1] ?? '';
-    const beforeReaders = AUDIT_ACTIONS.filter((a) => a !== 'dashboard.delivery.leave');
+    const beforeReaders = beforeHistory.filter((a) => a !== 'dashboard.delivery.leave');
     expect([...chatActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeReaders);
     const beforeChat = beforeReaders.filter((a) => !a.startsWith('chat.schedule.'));
     const dashboard = await readFile(new URL('../migrations/0035_dashboard_deliveries.sql', import.meta.url), 'utf8');
@@ -182,7 +203,7 @@ describe('the lists', () => {
     const presets = AUDIT_ACTIONS.filter((a) => a.startsWith('dashboard.preset.'));
     expect(presets).toEqual(['dashboard.preset.save', 'dashboard.preset.delete']);
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      [...AUDIT_ACTIONS].filter(
+      beforeHistory.filter(
         (a) =>
           a !== 'ai.check' &&
           a !== 'chat.delete-all' &&
@@ -198,7 +219,7 @@ describe('the lists', () => {
     // without the report actions (0007) and the two view-as actions (0006): nothing went.
     const types8 = await readFile(TYPES_MIGRATION, 'utf8');
     const eighth = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
-    const old = AUDIT_ACTIONS.filter(
+    const old = beforeHistory.filter(
       (a) =>
         !/\.(move|grant)$/.test(a) &&
         a !== 'ai.check' &&
@@ -295,6 +316,7 @@ describe('auditRecord: every action and its detail keys', () => {
       'chat.schedule.save': 'ok - ',
       'chat.schedule.delete': 'ok - ',
       'chat.schedule.now': 'ok - ',
+      'model.draft.save': 'ok - view,revision',
       'chat.delete-all': 'ok - count',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',
