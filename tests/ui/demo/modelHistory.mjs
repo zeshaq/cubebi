@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { checkContrast } from './contrast.mjs';
+import { modelIssueJourney } from './modelLocations.mjs';
 
 const current = 'views:\n  - name: sales\n    title: Sales by region\n    description: Orders, revenue and margin by region.\n';
 const earlier = current.replace('Sales by region','Monthly sales').replace('by region.', 'by month.');
@@ -29,6 +30,12 @@ export function modelHistoryFixture(req,res,url) {
   let raw='';
   req.on('data',chunk=>{raw+=chunk;});
   req.on('end',()=>{
+    if (active.issue) {
+      active.issue.methods.push(req.method);
+      assert.equal(JSON.parse(raw).revision,revision);
+      res.writeHead(active.issue.status,{'content-type':'application/json'}).end(JSON.stringify({error:active.issue.error}));
+      return;
+    }
     assert.deepEqual(JSON.parse(raw),{revision:21,yaml:earlier});
     active.writes.push(req.method);
     if(req.method==='PUT') {
@@ -115,6 +122,7 @@ export async function modelHistoryJourney(page,api) {
     await toggle();
     assert.deepEqual(active.writes,['POST','PUT']);
     await page.noOverflow();
+    await modelIssueJourney(page, active);
     console.log('Model history paging, comparison, mismatched response, unsaved edit protection and explicit save passed.');
   } finally {
     page.onDialog=null;

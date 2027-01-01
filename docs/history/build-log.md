@@ -11764,3 +11764,9 @@ Temporary examples verified that a renamed field fails until the restricted quer
 The [content preview](/guide/semantic-model#review-affected-content) checks fields in saved queries, formulas, Top N settings and nested controls. Exact names in unfamiliar JSON positions appear separately. Filter values and dashboard labels alone no longer count as field references. The results omit formulas, filter values and subscriber details.
 
 The PostgreSQL fixture reproduced a missed calculation input and an incidental filter value. It also checks query arrays, nested controls, published and draft report links, malformed inputs and alert references. Query planning on the small sample spent over a second compiling the JSON traversal. Disabling JIT locally for the draft transaction removed that delay without changing database defaults.
+
+## 2027-01-02 · Find a validation error in a standalone model draft
+
+[Go to line](/guide/semantic-model#find-a-validation-error) focuses the submitted YAML at a known problem. Positions come from the parser or the affected editable value. The API returns a safe message without source excerpts. Edits clear the old location.
+
+The checks include duplicate keys, invalid aliases, Unicode, Windows line endings, missing or invalid locations, keyboard navigation and an attempted stale save. A failed save leaves both the shared revision and its audit history unchanged. Compilation on a separate copy remains a distinct step.

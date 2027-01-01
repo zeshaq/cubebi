@@ -306,8 +306,10 @@ Successful mutations include `"ok":true`. Replacement during a pending or active
 Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` or `orders_overview`. See [Edit a view draft](/guide/semantic-model#edit-a-view-draft) for the allowed changes.
 
 - `GET` returns the bundled `original`, the latest `yaml` and its integer `revision`. Before the first save the revision is zero and the YAML is the original.
+- `GET ?history=1` returns up to 20 `revisions`, newest first, with `revision`, `createdAt` and `author`. The name is the last sign-in name recorded at or before that save, or null. For older entries, pass the returned `nextBefore` as `before` alongside `history=1`. A null cursor ends the list.
+- `GET ?revision=N` returns `revision` and `yaml` for a saved revision of this view. A missing revision returns 404. History parameters apply only to reads. To restore earlier text, validate it with the **current** revision, then save explicitly.
 - `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged. Revalidating the exact saved YAML also returns `exportYaml` with equivalent values and the bundled layout.
-- `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
+- `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. Each successful save writes [`model.draft.save`](/guide/audit-log#model-draft-saves) in the same transaction. It never deploys a model.
 
 Validation and save also return `previewMembers`, one pair of qualified names per retained member. For a renamed product the pair is `{"draft":"sales.item","live":"sales.product"}`. The server derives `live` from the original view’s public name. The [query preview](/guide/semantic-model#try-a-query-before-saving) matches these pairs to the current catalogue, then runs a normal Cube request on demand. Validating the YAML alone never requests data.
 
@@ -315,13 +317,15 @@ On both validation and save, `affected` contains up to 101 distinct references p
 
 For the current page, `affectedDetails` maps each `kind:id` to details. For example, `"dashboard:42": {"members":["sales.city"],"activeDeliveries":2}` identifies the matched field and the number of active deliveries for this dashboard in the current issuer. Referenced report fields and controls are deduplicated. Alerts include a `reportId` in place of a delivery count. A `sql-review` entry has an empty member list and requires manual review. A response with no matches has an empty details object. Only the two original reference fields belong in the cursor.
 
+JSON report entries can include `formulaMembers` and `topNMembers` for fields also used in calculated results or ranking settings. For reports, alerts and dashboards, `possibleMembers` lists other unconfirmed references outside recognized JSON positions. On `sql-review` rows it lists field hints for simple SQL statements. A dashboard with SQL tiles includes `sqlReportCount` and up to five distinct `sqlReportIds`. See [Review affected content](/guide/semantic-model#review-affected-content).
+
 The separate `certified` object includes `checked` (number of eligible public examples in the shipped index), `affected` (an array of `{name, members}` with only the lost references) and `reviewRequired` (other shipped examples need offline review). This list is independent of the content limit. It covers both shipped views and excludes local configuration changes and conditional examples.
 
 When more matches follow, `affectedNext` is the last visible reference, for example `{"kind":"report","id":175}`. Otherwise it is null. To continue, repeat the validation `POST` with the same `yaml` and `revision` and set `after` to the returned reference. Omit `after` to start over. Each request reads current content. Revalidate from the start if the content changes during review. Invalid references and `PUT` with `after` return 400.
 
 Removing a member sets `sqlReviewRequired`. Dashboard matches include unpublished drafts and controls. A `sql-review` entry identifies a Semantic SQL report whose dependencies need manual review. It does not confirm a broken reference.
 
-An invalid draft returns 400. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.
+An invalid draft returns 400 with an `error` string. When an error can be located in the submitted text, the message begins with `Line N, column M. ` (one-based line and UTF-16 column). The server omits source excerpts and parser diagnostics. Clients should keep showing the message when a position is unavailable. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.
 
 ## Dashboards
 

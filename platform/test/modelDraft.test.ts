@@ -266,23 +266,28 @@ describe('validateModelDraft', () => {
     expect(() => validateModelDraft(sales, draft)).toThrow(Error);
   });
 
+  const duplicate = 'Duplicate key. Keep just one entry with this name.';
   const syntax = 'Use one valid YAML document without duplicate keys, directives, tags, anchors or aliases.';
   const identifier =
     'Use a lowercase letter followed by lowercase letters, digits or underscores, up to 63 characters.';
 
-  it.each<[string, number, number]>([
-    ['views: [private_marker', 1, 23],
-    ['# comment\r\n{é😀: secret, é😀: hidden}', 2, 15],
-    [sales.replace('Sales', 'Sales\n    title: private_marker'), 4, 5],
+  it.each<[string, number, number, string?]>([
+    ['views: [private_marker', 1, 23, 'Use valid YAML. Check indentation and closing brackets or braces.'],
+    ['# comment\r\n{é😀: secret, é😀: hidden}', 2, 15, duplicate],
+    [sales.replace('Sales', 'Sales\n    title: private_marker'), 4, 5, duplicate],
+    ['views:\n\t- name: private_marker', 2, 1, 'Use spaces for YAML indentation. Remove the tab.'],
     [sales.replace('Sales', '!!str private_marker'), 3, 12],
     [sales.replace('Sales', '&private_marker Sales'), 3, 12],
     [sales.replace('views:', 'views: &private_marker'), 1, 8],
     [sales.replace('Sales', '*private_marker'), 3, 12],
     [sales.replace('Sales', 'Sales\n    <<: private_marker'), 4, 5],
     ['# comment\n%YAML 1.1\n---\n' + sales, 2, 1],
-  ])('locates invalid YAML without echoing parser diagnostics or source %#', (draft, line, column) => {
-    expect(() => validateModelDraft(sales, draft)).toThrow(new Error(`Line ${line}, column ${column}. ${syntax}`));
-  });
+  ])(
+    'locates invalid YAML without echoing parser diagnostics or source %#',
+    (draft, line, column, message = syntax) => {
+      expect(() => validateModelDraft(sales, draft)).toThrow(new Error(`Line ${line}, column ${column}. ${message}`));
+    },
+  );
 
   it.each<[string, number, number, string]>([
     [
@@ -335,7 +340,7 @@ describe('validateModelDraft', () => {
     expect(() => validateModelDraft(sales.replace('alias: product', 'alias: Private'), sales)).toThrow(
       new Error(identifier),
     );
-    expect(() => validateModelDraft(sales, sales.replace(/    title: Sales\n/, ''))).toThrow(
+    expect(() => validateModelDraft(sales, sales.replace('    title: Sales\n', ''))).toThrow(
       /^Use short, single-line plain text/,
     );
   });

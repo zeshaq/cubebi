@@ -26,6 +26,18 @@ export async function modelHistory({pool,request,owner}) {
     "SELECT actor_sub,action,detail FROM audit_log WHERE action='model.draft.save' ORDER BY id DESC")).rows;
   const before=await records();
   assert.equal(before.length,3);
+  // Invalid saves and validations carry only an actionable position and a safe error.
+  const duplicate = 'views:\n  - name: sales\n    title: Sales\n    title: private_marker\n';
+  for (const method of ['POST','PUT']) {
+    const rejected = await write(method,{revision:current.revision,yaml:duplicate},400);
+    assert.deepEqual(Object.keys(rejected),['error']);
+    assert.equal(rejected.error,'Line 4, column 5. Duplicate key. Keep just one entry with this name.');
+    assert.doesNotMatch(rejected.error,/private_marker|views:|title:|YAMLParseError|\n/);
+  }
+  const stale = await write('PUT',{revision:0,yaml:duplicate},409);
+  assert.doesNotMatch(stale.error,/Line 4|private_marker/);
+  assert.deepEqual(await read(),current);
+  assert.deepEqual(await records(),before);
   assert.equal((await read('?history=1')).revisions[0].author,null);
   const signIn = (name)=>pool.query(
     "INSERT INTO audit_log(actor_sub,actor_name,action,outcome) VALUES ($1,$2,'sign-in','ok')",[owner,name]);

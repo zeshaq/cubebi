@@ -366,7 +366,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         </div>
         {stale && <p role="alert">This draft has changed since you loaded it. Copy any edits you want to keep,
           then use Reload latest above and reapply them before saving.</p>}
-        {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p id="model-editor-error" role="alert">{error}</p>)}
+        {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p className="error" id="model-editor-error" role="alert">{error}</p>)}
         {location && <Button type="button" aria-controls="model-editor-yaml"
           onClick={() => revealLocation(editor.current, location)}>Go to line {location.line}</Button>}
       </section>}

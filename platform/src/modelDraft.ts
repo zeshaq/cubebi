@@ -37,7 +37,7 @@ function draftError(message: string, text: string, offset?: number): Error {
     return new Error(message);
   }
   // YAML offsets and JS string indices both count UTF-16 code units.
-  const lines = text.slice(0, offset).split('\n');
+  const lines = text.slice(0, offset).split(/\r\n?|\n/);
   return new Error(`Line ${lines.length}, column ${lines[lines.length - 1]!.length + 1}. ${message}`);
 }
 
@@ -46,6 +46,7 @@ function parseModel(text: string, submitted = false) {
   let model: unknown;
   let problem: Problem = generic;
   let offset: number | undefined;
+  let syntax = invalidYaml;
   function reject(at?: number): never {
     offset = at;
     throw new Error();
@@ -55,7 +56,29 @@ function parseModel(text: string, submitted = false) {
     if (directive) reject(directive.index + directive[0].length - 1);
     const doc = parseDocument(text, { prettyErrors: false, strict: true, uniqueKeys: true });
     const issue = doc.errors[0] ?? doc.warnings[0];
-    if (issue) reject(issue.pos[0]);
+    if (issue) {
+      // Only our own wording may cross the HTTP boundary. In particular, a
+      // duplicate key, a tag or an escape can include private draft text.
+      switch (issue.code) {
+        case 'DUPLICATE_KEY':
+          syntax = 'Duplicate key. Keep just one entry with this name.';
+          break;
+        case 'TAB_AS_INDENT':
+          syntax = 'Use spaces for YAML indentation. Remove the tab.';
+          break;
+        case 'BAD_INDENT':
+          // This code also covers an unfinished flow collection at EOF.
+          syntax = 'Use valid YAML. Check indentation and closing brackets or braces.';
+          break;
+        case 'MULTIPLE_DOCS':
+          syntax = 'Use a single YAML document for this view.';
+          break;
+        case 'BAD_DQ_ESCAPE':
+          syntax = 'Check the escape sequence in the double-quoted value.';
+          break;
+      }
+      reject(issue.pos[0]);
+    }
 
     // Inspect the tree before converting keys or resolving any references.
     let count = 0;
@@ -89,7 +112,7 @@ function parseModel(text: string, submitted = false) {
     }
   } catch {
     // Parser diagnostics may contain source text.
-    throw submitted ? draftError(invalidYaml, text, offset) : new Error(invalidYaml);
+    throw submitted ? draftError(syntax, text, offset) : new Error(invalidYaml);
   }
   return { model: fields(model, problem), problem };
 }
@@ -126,9 +149,7 @@ function identifier(value: unknown, problem: Problem = generic): string {
     value === 'constructor' ||
     value === 'prototype'
   ) {
-    throw problem(
-      'Use a lowercase letter followed by lowercase letters, digits or underscores, up to 63 characters.',
-    );
+    throw problem('Use a lowercase letter followed by lowercase letters, digits or underscores, up to 63 characters.');
   }
   return value;
 }
