@@ -85,13 +85,16 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         const body = (req.body === undefined ? {} : req.body) as Body;
         if (board && method !== 'GET') {
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object');
-          if (method === 'PUT') onlyKeys(body, ['form', 'updatedAt', 'view']);
-          else if (Object.keys(body).length) throw new HttpError(400, 'No delivery settings can be given here');
+          if (method === 'PUT') {
+            onlyKeys(body, ['form', 'updatedAt', 'view', 'email']);
+            if (Object.hasOwn(body, 'email') && typeof body.email !== 'boolean')
+              throw new HttpError(400, 'Invalid reminder setting');
+          } else if (Object.keys(body).length) throw new HttpError(400, 'No delivery settings can be given here');
         }
         const args = [id, owner, issuer];
         if (method === 'GET') {
           const fields = board
-            ? `${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view`
+            ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view`
             : `d.email,d.prompt,CASE WHEN d.prompt<>'' THEN d.ai_provider END AS "aiProvider",
              CASE WHEN d.prompt_condition IS NOT NULL THEN ${currentCondition} END AS "conditionCurrent",
              CASE WHEN d.prompt_condition IS NOT NULL THEN d.id END AS "conditionId",
@@ -112,7 +115,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               board ? [...args, context, board.published_version] : [...args, context, report?.version, aiEnabled],
             )
           ).rows[0];
-          if (board) return { enabled, delivery: row ?? null };
+          if (board) return { enabled, emailEnabled, delivery: row ?? null };
           const target = aiEnabled && report ? alertTarget(report) : null;
           return {
             emailEnabled,
@@ -132,13 +135,14 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
           await db.query<{
             id: number;
             email: boolean;
+            inbox_reminder: boolean;
             prompt: string;
             ai_provider: string;
             run_now: boolean;
             current?: boolean;
             conditioned?: boolean;
           }>(
-            `SELECT id,email,prompt,ai_provider,run_now${
+            `SELECT id,email,inbox_reminder,prompt,ai_provider,run_now${
               board
                 ? ', ' + currentView + ' AS current'
                 : ', prompt_condition IS NOT NULL AS conditioned, (prompt_condition IS NULL OR (condition_context=$4::jsonb AND condition_version=$5)) AS current'
@@ -161,7 +165,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
           if (
             !old ||
             (board
-              ? !enabled || !old.current
+              ? !enabled || !old.current || (old.inbox_reminder && !emailEnabled)
               : old.current === false ||
                 (!old.email && !old.prompt) ||
                 (old.email && !emailEnabled) ||
@@ -208,13 +212,15 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             let insert: { text: string; values: unknown[] };
             if (board) {
               const view = presetView(body);
-              if (!enabled) throw new HttpError(409, 'Delivery unavailable');
+              if (!enabled || (body.email && !emailEnabled)) throw new HttpError(409, 'Delivery unavailable');
+              if (old?.inbox_reminder && body.email === undefined)
+                throw new HttpError(409, 'Review the email reminder and save again');
               if (body.updatedAt !== board.updated_at.toISOString())
                 throw new HttpError(409, 'Reload the dashboard and check your controls');
               insert = {
-                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,email,prompt)
-                VALUES($1,$2,$3,$4,$5,$6,false,'') RETURNING id`,
-                values: [...args, board.published_version, view, context],
+                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt)
+                VALUES($1,$2,$3,$4,$5,$6,$7,false,'') RETURNING id`,
+                values: [...args, board.published_version, view, context, body.email === true],
               };
             } else {
               if (

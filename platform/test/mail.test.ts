@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mailConfigured, sendReportMail } from '../src/jobs/mail.js';
+import { mailConfigured, sendInboxReminder, sendReportMail } from '../src/jobs/mail.js';
 
 const smtp = vi.hoisted(() => {
   const sendMail = vi.fn<() => Promise<void>>();
@@ -33,6 +33,32 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetAllMocks();
+});
+
+describe('Inbox reminders', () => {
+  it('sends only the fixed authenticated Inbox address to the verified recipient', async () => {
+    await sendInboxReminder(owner, 'https://analytics.example.test', new AbortController().signal);
+    expect(smtp.sendMail).toHaveBeenCalledExactlyOnceWith({
+      from: sender,
+      to: owner,
+      subject: 'Check your CubeBI Inbox',
+      text: 'Sign in to CubeBI to check your Inbox.\n\nhttps://analytics.example.test/#/inbox',
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    expect(smtp.close).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    'https://analytics.example.test/path',
+    'https://analytics.example.test/?filter=private',
+    'https://analytics.example.test/#/dashboards/4',
+    'https://user@analytics.example.test',
+    'http://analytics.example.test',
+  ])('refuses an invalid public origin %s before creating a transport', async (origin) => {
+    await expect(sendInboxReminder(owner, origin, new AbortController().signal)).rejects.toThrow();
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
 });
 
 describe('report mail', () => {

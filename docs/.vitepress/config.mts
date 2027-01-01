@@ -80,6 +80,7 @@ const adrs = [
   ['0079-dashboard-deliveries', '0079 Personal dashboard links'],
   ['0080-report-answers', '0080 Private report answers'],
   ['0081-prompt-conditions', '0081 Conditional report prompts'],
+  ['0082-dashboard-reminders', '0082 Dashboard Inbox reminders'],
 ]
 
 export default defineConfig({

@@ -11692,3 +11692,9 @@ The isolated database test withheld the file after access or controls changed du
 Open a published dashboard directly or from a delivery link and choose [CSV](/guide/downloads#save-the-rows-from-one-tile) on one tile. The browser uses the existing report exporter and the query’s current result. The platform checks the dashboard, report, role and revisions, then records a download without filters or row values.
 
 The isolated PostgreSQL test covers role and sharing changes, SQL visibility and out-of-date content. Browser checks cover filtered data, refusals and changing the range while a response is pending. Unattended CSV attachments remain outside this change.
+
+## 2027-01-01 · Email a reminder to check the Inbox
+
+On standalone PostgreSQL, a subscriber can [request an Inbox reminder](/guide/jobs#schedule-a-dashboard) for a dashboard. Migration 0038 leaves reminders off by default. The worker checks the verified address and current access. Email contains only a generic sign-in link. No recipient field, attachment or saved filter crosses into mail.
+
+The disposable queue test captured one reminder, checked failed and disabled delivery cases, and verified that the owner can return to Inbox-only delivery. An isolated Mailpit test received exactly one text message with the Inbox link and no files. Browser checks cover the default, saving, running and switching off a reminder after mail is disabled.

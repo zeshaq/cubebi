@@ -103,6 +103,8 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The Mailpit overlay enables mail for the platform and the worker. It sends to `mailpit:1025` inside Compose without SMTP credentials. Open **Reports → Schedule** for the saved report, select **Email report link**, choose a time and zone, then choose **Save schedule → Run now**. Wait for a worker tick and choose **Refresh**. In Mailpit at <http://127.0.0.1:18570>, check the recipient and open the link in a signed-out browser. CubeBI should require sign-in. The message contains no report rows, attachments or AI answer. Choose **Remove schedule** to end the daily test.
 
+To check [dashboard reminders](/decisions/0082-dashboard-reminders) on the same copy, choose **Schedule** on a published dashboard. Check that **Email an Inbox reminder** starts unchecked. Select it and save. Choose **Run now**. Verify that Mailpit shows only a sign-in link to `/#/inbox` for the subscriber's verified address, without a title, filter, attachment or result. Open the Inbox as that subscriber and check the saved controls. Remove the schedule when done.
+
 **Keep external mail off during rehearsal.** The standalone HTTPS profile below connects sign-in and delivery to the same origin. Production certificate, browser and relay acceptance are still pending. See the [relay settings](/reference/configuration#standalone-delivery-settings).
 
 ## Rehearse HTTPS with local Keycloak
@@ -173,7 +175,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
 
-Before upgrading, stop the worker and back up the database. Apply migrations 0036 and 0037 with the matching platform and worker. They link future answers to their runs and add optional prompt conditions. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
+Before upgrading, stop the worker and back up the database. Apply migrations 0036 through 0038 with the matching platform and worker. They link future answers to their runs, add optional prompt conditions and leave dashboard email reminders off on existing schedules. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
 
 In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for recurring calls. Read the latest answer in the [Inbox](/guide/inbox#private-report-answers) or [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
 

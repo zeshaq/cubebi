@@ -15,30 +15,35 @@ export function deliveryContext(owner: Owner) {
 
 // No dashboard data is rendered here. The normal dashboard and per-tile
 // permissions, including current Cube policy, apply when the owner follows the link.
-export function dashboardPublisher(job: Job, owner: Owner) {
-  return async (db: pg.PoolClient) => {
-    const who = contentIdentity(owner);
-    const {
-      rows: [row],
-    } = await db.query<DashboardRow & { current: boolean }>(
-      `SELECT b.id,b.folder_id,b.owner_sub,
+export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner: Owner) {
+  const who = contentIdentity(owner);
+  const {
+    rows: [row],
+  } = await db.query<DashboardRow & { current: boolean; inbox_reminder: boolean }>(
+    `SELECT b.id,b.folder_id,b.owner_sub,d.inbox_reminder,
         (b.published_version=d.dashboard_version AND d.dashboard_context=$5::jsonb) AS current
        FROM report_deliveries d JOIN dashboards b ON b.id=d.dashboard_id
        JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
        WHERE d.id=$1 AND d.owner_sub=$2 AND d.issuer=$3 AND s.id=$4 AND s.state='active'
        FOR SHARE OF b,d FOR UPDATE OF s`,
-      [job.target_id, job.person_sub, job.issuer, job.schedule_id, deliveryContext(owner)],
-    );
-    if (!row) throw new Error('Schedule unavailable');
-    if (
-      !row.current ||
-      who.sub !== job.person_sub ||
-      !(await loadContent(db, [dashboardObject(row)])).mayView(who, dashboardObject(row))
-    )
-      throw new StopDelivery();
-    await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [who.sub]);
+    [job.target_id, job.person_sub, job.issuer, job.schedule_id, deliveryContext(owner)],
+  );
+  if (!row) throw new Error('Schedule unavailable');
+  if (
+    !row.current ||
+    who.sub !== job.person_sub ||
+    !(await loadContent(db, [dashboardObject(row)])).mayView(who, dashboardObject(row))
+  )
+    throw new StopDelivery();
+  return row.inbox_reminder;
+}
+
+export function dashboardPublisher(job: Job, owner: Owner) {
+  return async (db: pg.PoolClient) => {
+    await checkDashboardDelivery(db, job, owner);
+    await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [job.person_sub]);
     await db.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)", [
-      who.sub,
+      job.person_sub,
       { deliveryId: job.target_id, runId: job.id },
     ]);
   };

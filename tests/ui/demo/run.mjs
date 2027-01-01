@@ -51,6 +51,7 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 let schedule = null;
 let dashboardDelivery=null;
 let dashboardDeliveryEnabled=true;
+let reminderEnabled=true;
 const deliveryView='range=last%2090%20days';
 const dashboardStamp='2026-12-31T11:00:00.000Z';
 const modelYaml = 'views:\n  - name: sales\n';
@@ -106,8 +107,9 @@ const server = createServer((req, res) => {
       if (req.method === 'PUT') {
         const body=JSON.parse(raw);
         const calendar=dashboardDelivery ? {every:'month',day:31} : {every:'week',days:[1,5]};
-        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
-        dashboardDelivery = {form:body.form, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
+        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:reminderEnabled?deliveryView:'',
+          email:!!dashboardDelivery && reminderEnabled,updatedAt:dashboardStamp});
+        dashboardDelivery = {form:body.form, email:body.email, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
         return answer({ok:true});
       }
       if (req.method === 'POST') {
@@ -121,7 +123,7 @@ const server = createServer((req, res) => {
         dashboardDelivery=null;
         return answer({ok:true,cancelled:false});
       }
-      return answer({enabled:dashboardDeliveryEnabled,delivery:dashboardDelivery});
+      return answer({enabled:dashboardDeliveryEnabled,emailEnabled:reminderEnabled,delivery:dashboardDelivery});
     });
   }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
@@ -397,6 +399,7 @@ async function journey() {
     // A Viewer gets only the public timestamp, never editor revision fields.
     api.set('/api/dashboards/1',{...dashboard,updated_at:dashboardStamp});
     dashboardDeliveryEnabled=true;
+    reminderEnabled=true;
     dashboardDelivery=null;
     const openSchedule=async () => {
       await page.click('button[aria-label="Schedule Sales overview"]');
@@ -409,6 +412,10 @@ async function journey() {
       await openSchedule();
       const repeat='dialog[open] select[name=frequency]';
       const weekday='.report-delivery-days input';
+      const reminder='dialog[open] input[type=checkbox][aria-describedby]';
+      assert.equal(await page.eval(s=>document.querySelector(s).checked,reminder),false);
+      assert.ok(await page.eval(()=>document.querySelector('dialog[open]').innerText.includes('verified address')));
+      assert.equal(await page.count('dialog[open] input[type=email]'),0);
       assert.equal(await page.eval(s=>document.querySelector(s).value,repeat),'day');
       await page.choose(repeat,'Weekly');
       await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===5,'default weekdays');
@@ -426,6 +433,10 @@ async function journey() {
       await page.click('dialog[open] button','Close');
       await openSchedule();
       await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===2,'stored weekdays');
+      assert.equal(dashboardDelivery.email,false);
+      await page.click(reminder);
+      await page.waitFor(()=>[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Run now' && b.disabled),
+        'a reminder change requires saving');
       await page.choose(repeat,'Monthly');
       await page.choose('dialog[open] select[name=month-day]','31');
       await page.waitFor(()=>document.body.innerText.includes('31st of every month (last day of shorter months)') &&
@@ -433,6 +444,7 @@ async function journey() {
       await page.click('dialog[open] button','Save schedule');
       await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') && document.body.innerText.includes('Run now'),'month saved');
       assert.equal(dashboardDelivery.form.day,31);
+      assert.equal(dashboardDelivery.email,true);
       await page.click('dialog[open] button','Close');
       await page.goto('#/dashboards/1');
       await openSchedule();
@@ -440,6 +452,17 @@ async function journey() {
       await page.click('dialog[open] button','Run now');
       await page.waitFor(()=>document.body.innerText.includes('Manual run · The run finished successfully.'),'dashboard run');
       assert.equal(dashboardDelivery.view,deliveryView);
+      assert.equal(await page.eval(s=>document.querySelector(s).checked,reminder),true);
+      reminderEnabled=false;
+      await page.click('dialog[open] button','Refresh');
+      await page.waitFor(()=>document.body.innerText.includes('Turn off the reminder'), 'mail unavailable');
+      assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog button')]
+        .filter(b=>['Save schedule','Run now'].includes(b.textContent.trim())).every(b=>b.disabled)));
+      await page.click(reminder);
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') &&
+        !document.body.innerText.includes('Email an Inbox reminder'),'Inbox without a reminder');
+      assert.equal(dashboardDelivery.email,false);
       dashboardDelivery.form={every:'week',days:[]};
       dashboardDelivery.current=false;
       dashboardDelivery.view=null;

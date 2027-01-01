@@ -156,6 +156,7 @@ describe('readMigrations', () => {
       '0035_dashboard_deliveries.sql',
       '0036_report_answers.sql',
       '0037_prompt_conditions.sql',
+      '0038_inbox_reminder.sql',
     ]);
   });
 
