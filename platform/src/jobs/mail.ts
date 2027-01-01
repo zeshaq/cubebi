@@ -101,6 +101,19 @@ export async function sendReportMail(to: string, url: string, signal: AbortSigna
   });
 }
 
+// No delivery ID, dashboard name, controls, data or attachment belongs in mail.
+// The authenticated Inbox resolves each private notice when the owner opens it.
+export async function sendInboxReminder(to: string, origin: string, signal: AbortSignal): Promise<void> {
+  return send(to, signal, () => {
+    const base = new URL(reportLink(origin));
+    if (origin !== base.origin && origin !== base.origin + '/') throw new Error('Invalid Inbox origin');
+    return {
+      subject: 'Check your CubeBI Inbox',
+      text: 'Sign in to CubeBI to check your Inbox.\n\n' + base.origin + '/#/inbox',
+    };
+  });
+}
+
 // The host supplies only changes for the services in collect-status.py.
 // Never interpolate inspection detail, an endpoint, a log line or a recipient.
 const services = new Set([

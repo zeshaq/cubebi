@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import assert from 'node:assert/strict';
 import { assertAccessible } from '../accessibility.mjs';
+import { filteredTileCsv } from './tile-csv.mjs';
 import { demoJourney } from './journey.mjs';
 import { visual } from './visual.mjs';
 import { checkContrast } from './contrast.mjs';
@@ -50,6 +51,7 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
 let schedule = null;
 let dashboardDelivery=null;
 let dashboardDeliveryEnabled=true;
+let reminderEnabled=true;
 const deliveryView='range=last%2090%20days';
 const dashboardStamp='2026-12-31T11:00:00.000Z';
 const modelYaml = 'views:\n  - name: sales\n';
@@ -105,8 +107,9 @@ const server = createServer((req, res) => {
       if (req.method === 'PUT') {
         const body=JSON.parse(raw);
         const calendar=dashboardDelivery ? {every:'month',day:31} : {every:'week',days:[1,5]};
-        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
-        dashboardDelivery = {form:body.form, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
+        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:reminderEnabled?deliveryView:'',
+          email:!!dashboardDelivery && reminderEnabled,updatedAt:dashboardStamp});
+        dashboardDelivery = {form:body.form, email:body.email, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
         return answer({ok:true});
       }
       if (req.method === 'POST') {
@@ -120,7 +123,7 @@ const server = createServer((req, res) => {
         dashboardDelivery=null;
         return answer({ok:true,cancelled:false});
       }
-      return answer({enabled:dashboardDeliveryEnabled,delivery:dashboardDelivery});
+      return answer({enabled:dashboardDeliveryEnabled,emailEnabled:reminderEnabled,delivery:dashboardDelivery});
     });
   }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
@@ -324,6 +327,7 @@ async function journey() {
     } finally {
       api.set('/api/dashboards/1', dashboard);
     }
+    await filteredTileCsv(page, { dashboard, dashboardStamp, deliveryView, api, me, loads });
     await retailJourney(page, loads);
     for (const [route, title] of [['home', 'Home'], ['dashboards', 'Dashboards'], ['reports', 'Saved reports'], ['reports/7', 'Top products']]) {
       if (width === 'desktop' && !route.includes('/')) {
@@ -395,6 +399,7 @@ async function journey() {
     // A Viewer gets only the public timestamp, never editor revision fields.
     api.set('/api/dashboards/1',{...dashboard,updated_at:dashboardStamp});
     dashboardDeliveryEnabled=true;
+    reminderEnabled=true;
     dashboardDelivery=null;
     const openSchedule=async () => {
       await page.click('button[aria-label="Schedule Sales overview"]');
@@ -407,6 +412,10 @@ async function journey() {
       await openSchedule();
       const repeat='dialog[open] select[name=frequency]';
       const weekday='.report-delivery-days input';
+      const reminder='dialog[open] input[type=checkbox][aria-describedby]';
+      assert.equal(await page.eval(s=>document.querySelector(s).checked,reminder),false);
+      assert.ok(await page.eval(()=>document.querySelector('dialog[open]').innerText.includes('verified address')));
+      assert.equal(await page.count('dialog[open] input[type=email]'),0);
       assert.equal(await page.eval(s=>document.querySelector(s).value,repeat),'day');
       await page.choose(repeat,'Weekly');
       await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===5,'default weekdays');
@@ -424,6 +433,10 @@ async function journey() {
       await page.click('dialog[open] button','Close');
       await openSchedule();
       await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===2,'stored weekdays');
+      assert.equal(dashboardDelivery.email,false);
+      await page.click(reminder);
+      await page.waitFor(()=>[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Run now' && b.disabled),
+        'a reminder change requires saving');
       await page.choose(repeat,'Monthly');
       await page.choose('dialog[open] select[name=month-day]','31');
       await page.waitFor(()=>document.body.innerText.includes('31st of every month (last day of shorter months)') &&
@@ -431,6 +444,7 @@ async function journey() {
       await page.click('dialog[open] button','Save schedule');
       await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') && document.body.innerText.includes('Run now'),'month saved');
       assert.equal(dashboardDelivery.form.day,31);
+      assert.equal(dashboardDelivery.email,true);
       await page.click('dialog[open] button','Close');
       await page.goto('#/dashboards/1');
       await openSchedule();
@@ -438,6 +452,17 @@ async function journey() {
       await page.click('dialog[open] button','Run now');
       await page.waitFor(()=>document.body.innerText.includes('Manual run · The run finished successfully.'),'dashboard run');
       assert.equal(dashboardDelivery.view,deliveryView);
+      assert.equal(await page.eval(s=>document.querySelector(s).checked,reminder),true);
+      reminderEnabled=false;
+      await page.click('dialog[open] button','Refresh');
+      await page.waitFor(()=>document.body.innerText.includes('Turn off the reminder'), 'mail unavailable');
+      assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog button')]
+        .filter(b=>['Save schedule','Run now'].includes(b.textContent.trim())).every(b=>b.disabled)));
+      await page.click(reminder);
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') &&
+        !document.body.innerText.includes('Email an Inbox reminder'),'Inbox without a reminder');
+      assert.equal(dashboardDelivery.email,false);
       dashboardDelivery.form={every:'week',days:[]};
       dashboardDelivery.current=false;
       dashboardDelivery.view=null;
@@ -504,6 +529,56 @@ async function journey() {
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
     assert.deepEqual(read.at(-1), { through: 8 });
+    // Delivery links use current data and the saved view from this notice.
+    // A shared dashboard or an expired entry cannot offer a delivery download.
+    const group = 'main [role=group][aria-label="Download dashboard Sales overview"]';
+    assert.equal(await page.count(group),0);
+    const ready = api.get('/api/inbox').items.find(item => item.id === 6);
+    const priorRead = ready.readAt;
+    const writes = read.length;
+    me.permissions.push('content.download');
+    me.downloads = true;
+    ready.readAt = null;
+    api.get('/api/inbox/unread').count = 1;
+    try {
+      await page.goto('#/inbox');
+      await page.waitFor(() => document.body.innerText.includes('Saved view with current data'), 'Inbox download controls');
+      assert.equal(await page.count('main [role=group][aria-label^="Download"]'),1);
+      await checkContrast(page,'Inbox download controls');
+      await page.noOverflow();
+      await page.eval(() => {
+        const original = window.fetch;
+        window.files = [];
+        window.transfers = [];
+        HTMLAnchorElement.prototype.click = function () { window.files.push(this.download); };
+        window.fetch = async (url, init) => {
+          if (!String(url).endsWith('/download')) return original(url,init);
+          window.transfers.push([new URL(url,location.href).pathname, JSON.parse(init.body)]);
+          if (window.transfers.length === 1)
+            return new Response('{"error":"Not found"}',{status:404,headers:{'Content-Type':'application/json'}});
+          return new Response('fixture');
+        };
+      });
+      await page.click(group + ' button','PDF');
+      await page.waitFor(() => document.body.innerText.includes('Please refresh the Inbox.'),'unavailable download');
+      assert.equal(read.length,writes);
+      assert.deepEqual(await page.eval(() => window.files),[]);
+      await page.click(group + ' button','PNG');
+      await page.waitFor(() => window.files.length === 1 && !document.querySelector('.inbox-dashboard-row .list-main')
+        .innerText.includes('Unread'), 'download marked read');
+      assert.deepEqual(read.at(-1),{ids:[6]});
+      await page.click(group + ' button','PDF');
+      await page.waitFor(() => window.files.length === 2, 'second download');
+      assert.deepEqual(await page.eval(() => window.files),['dashboard-1.png','dashboard-1.pdf']);
+      assert.deepEqual(await page.eval(() => window.transfers), ['pdf','png','pdf']
+        .map(format => ['/api/dashboards/1/download',{format,noticeId:6}]));
+      assert.equal(read.length,writes+1);
+    } finally {
+      me.permissions.pop();
+      delete me.downloads;
+      ready.readAt = priorRead;
+      api.get('/api/inbox/unread').count = 0;
+    }
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');

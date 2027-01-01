@@ -211,10 +211,11 @@ button.link:hover { text-decoration: underline; background: none; }
 .tile-title:hover { color: var(--accent); }
 /* The tile's action row (pattern 4; plan 2.0 package 3): on hover and on focus within the tile, always where the device has
    no hover. Hidden by opacity only, never display: none, so it keeps its place and its controls stay in the Tab order. */
-.tile-row { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; opacity: 0; transition: opacity .12s; }
+.tile-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 24px; opacity: 0; transition: opacity .12s; }
+.tile-row:has(.tile-csv-status) { opacity: 1; }
 .tile:hover .tile-row, .tile:focus-within .tile-row { opacity: 1; }
 @media (hover: none) { .tile-row { opacity: 1; } }
-.tile-fresh { flex: 1; min-width: 0; }
+.tile-fresh { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
 .tile-slow { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 @media (max-width: 900px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); }

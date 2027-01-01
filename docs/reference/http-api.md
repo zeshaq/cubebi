@@ -233,10 +233,11 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 
 Use `/api/dashboards/:id/delivery` with your own standalone session and view access to a published dashboard. Use normal CSRF protection for changes. The server derives the recipient, issuer and account context. View As and external identity providers cannot schedule deliveries.
 
-- `GET` returns `enabled` and a nullable `delivery`. An existing delivery has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
-- `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
+- `GET` returns `enabled`, `emailEnabled` and a nullable `delivery`. An existing delivery includes the `email` reminder preference and has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
+- `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Send the three fields below. To request a reminder at your verified address, add `email: true` when `emailEnabled` is true. New schedules default to Inbox only. When replacing a schedule with a reminder, supply an explicit boolean. Set it to false to switch off the reminder, including when mail is disabled. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
 - `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
 - `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
+- `POST /api/dashboards/:id/download` with `{"format":"pdf","noticeId":6}` renders the saved view of a current `dashboard_ready` item. Use the dashboard ID in the path and the notification ID in the body. The alternative format is `png`. This interactive request requires `content.download`, CSRF protection and the renderer. Never add `tile` or `search` to a notice request. The server resolves the controls from the schedule, checks the recipient before and after rendering, and records a successful `dashboard.download`. The browser marks the notice as read separately.
 
 ```json
 {
@@ -307,6 +308,9 @@ An invalid draft returns 400. A stale revision returns 409. Fetch the latest rev
 | `POST /api/dashboards` | `content.write` | 201 with the new dashboard |
 | `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404. With `folder_id` alone it only moves the dashboard ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
+| `POST /api/dashboards/:id/download` | `content.download` | For a tile CSV, 200 with `{"ready":true}` after checking the dashboard and report. For a rendered dashboard, see [personal delivery](#personal-dashboard-delivery). |
+
+On standalone PostgreSQL, the tile CSV request contains only `{"format":"csv","tile":3,"reportId":7,"reportVersion":4,"updatedAt":"2027-01-01T00:00:00.000Z"}`. Use the item ID, its report ID and version, and the dashboard's public `updated_at`. The signed-in person must retain access to both objects and any required Semantic SQL permission. **View as** is unavailable. Refresh after a revision conflict (409). A successful check records `dashboard.download`. The browser saves the rows already on screen. The request carries no rows, filters, query or render ticket.
 
 For the editor workflow, create with `draft: true`. The dashboard starts with `published_version: 0` and only editors can
 see it. After the first publication the regular detail route serves the last publication. The editor opens the shared

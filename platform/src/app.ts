@@ -202,7 +202,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
   if (!governed) registerAlerts(app, pool, onRefused, overrides.alertLoad ?? alertLoader(config), alertIssuer);
-  registerDownloads(app, pool, onRefused);
+  registerDownloads(app, pool, onRefused, alertIssuer);
   registerFolders(app, pool, onRefused);
   registerDashboards(
     app,

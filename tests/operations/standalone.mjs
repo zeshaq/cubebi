@@ -7,6 +7,9 @@ import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import { registerInbox } from './dist/routes/inbox.js';
+import * as downloads from './dist/routes/downloads.js';
+import { tileCsv } from '../tests/operations/tile-csv.mjs';
+import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
@@ -33,7 +36,7 @@ const app = express();
 app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
-  res.locals.session={username:'fixture',userSub:req.headers.person||owner,
+  res.locals.session={username:'fixture',userSub:req.headers.person||owner,governed:req.headers.governed==='yes',
     viewAs:req.headers.simulate?{role:'viewer',groups:[],country:null}:null,
     claims:{roles:[req.headers.role||'developer'],groups:req.headers.group?[req.headers.group]:[],country:req.headers.country||null}};
   next();
@@ -42,6 +45,7 @@ app.use(requirePermission(ROUTE_TABLE,()=>{}));
 registerDeliveries(app,pool,config,()=>{});
 registerInbox(app,pool,config.provider.issuer,!!config.aiAgentSecret);
 registerModelDrafts(app,pool,config);
+const files = downloadFixture({app,pool,issuer:config.provider.issuer,downloads,fetchLocal:globalThis.fetch});
 app.use(finalErrorHandler);
 const server=app.listen(0,'127.0.0.1');
 const localFetch=globalThis.fetch;
@@ -51,11 +55,11 @@ let enabled=true,changed=false,turns=0;
 let observed = 12, afterCheck;
 const facts = [];
 const observe = (value,hook) => { observed=value; afterCheck=hook; };
-let directoryUnavailable=false,disableDuringSummary=false;
+let directoryUnavailable=false,disableDuringSummary=false,verified=true;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
   if(url.endsWith(owner)&&directoryUnavailable)return new Response(null,{status:503});
-  if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:true,email:'subscriber@example.test'});
+  if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:verified,email:'subscriber@example.test'});
   if(url.includes('/groups?'))return Response.json([]);
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
   if(url.endsWith('/load')){
@@ -100,6 +104,7 @@ try{
     assert.equal(response.status,status,JSON.stringify(result));
     return result;
   }
+  await tileCsv({pool,request,owner});
   const draft='/admin/model-drafts/sales';
   const original=await request('GET',undefined,200,draft,'admin');
   assert.equal((await request('PUT',original,200,draft,'admin')).revision,1);
@@ -465,7 +470,7 @@ try{
   await boardRequest('PUT',dashboardForm,403);
   await grant();
   assert.equal(await saved(),null);
-  for (const change of [{email:true},{prompt:'Explain'},{recipients:['other']},{view:'#next'},{view:null},{view:'x'.repeat(8001)}])
+  for (const change of [{email:1},{email:'true'},{email:null},{to:'someone@example.test'},{prompt:'Explain'},{recipients:['other']},{view:'#next'},{view:null},{view:'x'.repeat(8001)}])
     await boardRequest('PUT',{...dashboardForm,...change},400);
   await boardRequest('PUT',{...dashboardForm,updatedAt:'old'},409);
   await boardRequest('PUT',dashboardForm,409,'admin',{simulate:'yes'});
@@ -482,6 +487,7 @@ try{
     assert.deepEqual((await saved()).form,form);
   }
   await boardRequest('PUT',dashboardForm);
+  assert.equal((await saved()).email,false);
   assert.equal((await saved()).view,dashboardForm.view);
   assert.equal((await saved()).current,true);
   assert.equal(await saved('admin',{person:'other'}),null);
@@ -511,6 +517,7 @@ try{
   await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
     [owner,{...notice,view:dashboardForm.view}]),{code:'23514'});
   await assert.rejects(pool.query("UPDATE report_deliveries SET email=true WHERE dashboard_id=$1",boardId),{code:'23514'});
+  await files.verify({server,dashboard,noticeId:notices[0].id,view:dashboardForm.view,revoke,grant});
   // A fresh scheduled run gets a second link. An access loss removes both
   // views and the next run stops, even after a previous successful manual run.
   await due();
@@ -561,15 +568,96 @@ try{
   assert.deepEqual((await pool.query(`SELECT DISTINCT object_type,detail FROM audit_log
     WHERE actor_sub=$1 AND action LIKE 'dashboard.delivery.%'`,[owner])).rows,[{object_type:'dashboard',detail:{}}]);
   const fresh = (await pool.query("SELECT updated_at FROM dashboards WHERE id=$1",boardId)).rows[0];
-  await boardRequest('PUT',{...dashboardForm,updatedAt:fresh.updated_at.toISOString()});
+  // Reminder mail never contains the title, a dashboard URL, a filter or data.
+  assert.deepEqual([turns,loads.length,mail.length],beforeDashboard);
+  const updated = {...dashboardForm,updatedAt:fresh.updated_at.toISOString()};
+  const remind = {...updated,email:true};
+  process.env.CUBEBI_MAIL_ENABLED='false';
+  assert.equal((await boardRequest('GET')).emailEnabled,false);
+  await boardRequest('PUT',remind,409);
+  process.env.CUBEBI_MAIL_ENABLED='true';
+  await boardRequest('PUT',remind);
+  await boardRequest('PUT',updated,409); // A client missing the setting cannot silently disable it.
+  assert.equal((await saved()).email,true);
+  const beforeReminder = mail.length;
+  await due();
+  assert.equal((await saved()).lastStatus,'ok');
+  assert.deepEqual((await inbox())[0].detail,{view:updated.view});
+  assert.deepEqual(mail.slice(beforeReminder),[{
+    from:process.env.CUBEBI_SMTP_FROM,to:'subscriber@example.test',subject:'Check your CubeBI Inbox',
+    text:'Sign in to CubeBI to check your Inbox.\n\n'+origin+'/#/inbox',disableUrlAccess:true,disableFileAccess:true
+  }]);
+  verified=false;
+  await due();
+  verified=true;
+  assert.equal((await saved()).lastStatus,'failed');
+  process.env.CUBEBI_MAIL_ENABLED='false';
+  await boardRequest('PUT',remind,409);
+  await request('POST',{},409,dashboardNow);
+  await due();
+  assert.equal((await saved()).lastStatus,'failed');
+  await boardRequest('PUT',{...updated,email:false});
+  assert.equal((await saved()).email,false);
+  await due();
+  assert.equal((await saved()).lastStatus,'ok');
+  process.env.CUBEBI_MAIL_ENABLED='true';
+  await boardRequest('PUT',remind);
+  await revoke();
+  await due();
+  await grant();
+  await assertStopped();
+  await boardRequest('PUT',remind);
+  changed=true;
+  await due();
+  changed=false;
+  await assertStopped();
+  await boardRequest('PUT',remind);
+  enabled=false;
+  await due();
+  enabled=true;
+  await assertStopped();
+  assert.equal(mail.length,beforeReminder+1);
+  // A relay failure must not be retried. A changed directory identity after
+  // submission must stop publication of the corresponding dashboard link.
+  const relay = nodemailer.createTransport;
+  let submissions = 0;
+  try {
+    await boardRequest('PUT',remind);
+    const countLinks = async () => Number((await pool.query(
+      "SELECT count(*) FROM notices WHERE kind='dashboard_ready' AND person_sub=$1",[owner])).rows[0].count);
+    const beforeLinks = await countLinks();
+    nodemailer.createTransport=()=>({sendMail:async ()=>{
+      submissions++;
+      throw new Error('Refused by fixture');
+    },close(){}});
+    await due();
+    await recover(pool,boss,handlers);
+    await dispatch(pool,boss,handlers);
+    assert.equal((await saved()).lastStatus,'failed');
+    assert.equal(submissions,1);
+    assert.equal(await countLinks(),beforeLinks);
+    nodemailer.createTransport=()=>({sendMail:async ()=>{
+      submissions++;
+      changed=true;
+    },close(){}});
+    await due();
+    await assertStopped();
+    assert.equal(submissions,2);
+    assert.equal(await countLinks(),beforeLinks);
+  } finally {
+    changed=false;
+    nodemailer.createTransport=relay;
+  }
+  console.log('Only an opted-in owner with current access and a verified address received a generic Inbox reminder.');
   await pool.query('DELETE FROM dashboards WHERE id=$1',boardId);
   assert.equal((await pool.query('SELECT id FROM schedules WHERE owner_sub=$1',[owner])).rowCount,0);
   await unavailable();
-  assert.deepEqual([turns,loads.length,mail.length],beforeDashboard);
+  assert.deepEqual([turns,loads.length,mail.length - 1],beforeDashboard);
   console.log('Private dashboard links, current controls, manual and daily runs, access loss, failures and cleanup passed.');
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();
+  files.close();
   await boss.stop();
   await pool.end();
 }

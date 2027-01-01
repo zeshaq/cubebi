@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import DownloadButtons from '../components/DownloadButtons.jsx';
 import { notice } from '../components/inbox/notices.js';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
@@ -50,6 +51,19 @@ function Answer({ id, unread, writing, onRead }) {
       {text === undefined ? strings.loading : text ?? strings.unavailable}
     </div>
   );
+}
+
+function DashboardDownloads({ item, writing, onRead }) {
+  const [downloaded, setDownloaded] = useState(false);
+
+  useEffect(() => {
+    if (!downloaded || writing) return;
+    setDownloaded(false);
+    if (!item.readAt) onRead();
+  }, [downloaded, writing, item.readAt, onRead]);
+
+  return <DownloadButtons kind="dashboard" id={item.object.id} noticeId={item.id}
+    dashboardName={item.object.name} onDownloaded={() => setDownloaded(true)} />;
 }
 
 export default function Inbox() {
@@ -117,6 +131,8 @@ export default function Inbox() {
       <div className="list">
         {page?.items.map((item) => {
           const { title, caption, href, answerId } = notice(item);
+          const dashboardReady = !page.viewAs && item.kind === 'dashboard_ready' && href &&
+            item.object && Number.isSafeInteger(item.id) && item.id > 0;
           const expanded = item === openItem;
           const detail = (
             <>
@@ -129,7 +145,8 @@ export default function Inbox() {
             </>
           );
           return (
-            <div key={item.id} className={answerId ? 'list-row inbox-answer-row' : 'list-row'}>
+            <div key={item.id} className={answerId ? 'list-row inbox-answer-row' :
+              dashboardReady ? 'list-row inbox-dashboard-row' : 'list-row'}>
               {href ? <a className="list-main" href={href} onClick={() => { if (!item.readAt) mark(item); }}>{detail}</a>
                 : <div className="list-main">{detail}</div>}
               {answerId && <Button aria-expanded={expanded} aria-controls={expanded ? `answer-${answerId}` : undefined}
@@ -138,6 +155,7 @@ export default function Inbox() {
               </Button>}
               {!item.readAt &&
                 <Button disabled={writing} onClick={() => mark(item)}>{strings.read}</Button>}
+              {dashboardReady && <DashboardDownloads item={item} writing={writing} onRead={() => mark(item)} />}
               {expanded && <Answer id={answerId} unread={!item.readAt} writing={writing} onRead={() => mark(item)} />}
             </div>
           );

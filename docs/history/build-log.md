@@ -11680,3 +11680,21 @@ Local tests replayed both published reports and rejected mismatched revisions, m
 After validating a standalone view, an administrator can [preview a measure and optional grouping](/guide/semantic-model#try-a-query-before-saving). Cube runs the existing public names under the current session. The table shows draft names and up to ten rows.
 
 The isolated database test checked aliases across both views. Desktop and narrow browser tests checked the live member names on the request and the draft name on the result. They also covered a refused query, an empty result after retry and clearing old data on edit. Draft compilation and publication remain separate.
+
+## 2027-01-01 · Download a scheduled dashboard from the Inbox
+
+[PDF and PNG](/guide/downloads#download-a-scheduled-view) use the saved controls and the recipient’s current permissions. Only a file request invokes the renderer. The worker stores no attachment.
+
+The isolated database test withheld the file after access or controls changed during rendering. The browser tests checked the notice ID, a failed request and marking the first successful transfer as read. A separate run used network-isolated Chromium and synthetic results to render both formats. All seven queries ran for each export and the saved 90-day filter reached the data request.
+
+## 2027-01-01 · Export filtered rows from a dashboard tile
+
+Open a published dashboard directly or from a delivery link and choose [CSV](/guide/downloads#save-the-rows-from-one-tile) on one tile. The browser uses the existing report exporter and the query’s current result. The platform checks the dashboard, report, role and revisions, then records a download without filters or row values.
+
+The isolated PostgreSQL test covers role and sharing changes, SQL visibility and out-of-date content. Browser checks cover filtered data, refusals and changing the range while a response is pending. Unattended CSV attachments remain outside this change.
+
+## 2027-01-01 · Email a reminder to check the Inbox
+
+On standalone PostgreSQL, a subscriber can [request an Inbox reminder](/guide/jobs#schedule-a-dashboard) for a dashboard. Migration 0038 leaves reminders off by default. The worker checks the verified address and current access. Email contains only a generic sign-in link. No recipient field, attachment or saved filter crosses into mail.
+
+The disposable queue test captured one reminder, checked failed and disabled delivery cases, and verified that the owner can return to Inbox-only delivery. An isolated Mailpit test received exactly one text message with the Inbox link and no files. Browser checks cover the default, saving, running and switching off a reminder after mail is disabled.

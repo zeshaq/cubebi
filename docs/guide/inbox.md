@@ -20,6 +20,12 @@ as read or returning to the tab still requests a count immediately.
 
 A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
 
+A dashboard email reminder takes you to this page. Sign in as the person who saved the schedule. The [reminder preference](/guide/jobs#schedule-a-dashboard) is off by default and the message includes no dashboard details.
+
+If downloads are enabled and you have permission, choose [PDF or PNG](/guide/downloads#download-a-scheduled-view) to export the saved view with current data. A successful download also marks the notification as read.
+
+To [save one tile as CSV](/guide/downloads#save-the-rows-from-one-tile), open the dashboard, check its filters and choose **CSV** on the tile. This action needs download permission and works even if image downloads are off.
+
 A removed or replaced schedule invalidates older links. A paused or stopped schedule, lost access, a changed data role, group or country, or a new published version can also make a link unavailable. In that case the Inbox hides the dashboard name and controls.
 
 ## Private report answers

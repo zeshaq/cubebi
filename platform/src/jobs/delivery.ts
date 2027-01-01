@@ -1,11 +1,11 @@
 import type pg from 'pg';
 import { parseAiProvider, parseAiRows } from '../config.js';
 import { contentIdentity, loadContent, reportObject } from '../contentAccess.js';
-import { inSnapshot } from '../db.js';
+import { inSnapshot, inTransaction } from '../db.js';
 import { identityFor } from '../viewAs.js';
-import { sendReportMail, mailConfigured } from './mail.js';
+import { sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
-import { dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
+import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { scheduledSummary } from './summary.js';
 import { answerPublisher } from './reportAnswer.js';
 import { checkPrompt, type ConditionalReport } from './promptCondition.js';
@@ -35,13 +35,30 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           if (error instanceof DisabledOwnerError) await stopForNoAccess();
           throw error;
         });
-      const dashboard = await pool.query(
-        'SELECT 1 FROM report_deliveries WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND dashboard_id IS NOT NULL',
+      const dashboard = await pool.query<{ inbox_reminder: boolean }>(
+        'SELECT inbox_reminder FROM report_deliveries WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND dashboard_id IS NOT NULL',
         [job.target_id, job.person_sub, job.issuer],
       );
       if (dashboard.rowCount) {
         const owner = await resolve();
         signal.throwIfAborted();
+        if (dashboard.rows[0]?.inbox_reminder) {
+          // Never hold a database lock while talking to the relay. Recheck the
+          // saved view and schedule at publication, after the send completes.
+          const wanted = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, owner));
+          if (
+            !wanted ||
+            !owner.email ||
+            env.CUBEBI_DELIVERIES !== 'true' ||
+            env.CUBEBI_MAIL_ENABLED !== 'true' ||
+            !mailConfigured()
+          )
+            throw Error('Email unavailable');
+          await sendInboxReminder(owner.email, origin, signal);
+          const current = await resolve();
+          signal.throwIfAborted();
+          return dashboardPublisher(job, current);
+        }
         return dashboardPublisher(job, owner);
       }
       const read = async () => {

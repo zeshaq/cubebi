@@ -101,7 +101,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
           const calendar = deliveryCalendar(saved?.form);
           setTiming(calendar ? scheduleToForm(calendar)
             : { ...defaultScheduleForm(), timeZone: currentMe()?.timeZones?.[0] ?? 'UTC' });
-          if (!isDashboard) {
+          if (isDashboard) {
+            setEmail(saved?.email === true);
+          } else {
             setEmail(result.emailEnabled && (saved?.email ?? true));
             setPrompt(result.aiEnabled ? saved?.prompt ?? '' : '');
           }
@@ -144,15 +146,17 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const form = timing.time && timing.timeZone && (timing.every !== 'week' || timing.days.length)
     ? formToSchedule(timing) : null;
   const updatedAt = target.updated_at;
+  const savedReminder = isDashboard && saved?.email === true;
+  const showReminder = isDashboard && (data?.emailEnabled === true || savedReminder || email);
   const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
-    ? data?.enabled && typeof view === 'string' && typeof updatedAt === 'string'
+    ? data?.enabled && (!email || data.emailEnabled) && typeof view === 'string' && typeof updatedAt === 'string'
     : fields && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
   const canRun = schedule.canRun && !needsRefresh && (isDashboard
-    ? data.enabled && saved.current && typeof saved.view === 'string'
+    ? data.enabled && saved.current && typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
     : valid && !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
   const savedCalendar = deliveryCalendar(saved?.form);
@@ -160,7 +164,8 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     form.time !== savedCalendar.time || form.timeZone !== savedCalendar.timeZone ||
     (form.every === 'month' && form.day !== savedCalendar.day) ||
     (form.every === 'week' && form.days.join(',') !== savedCalendar.days.join(',')) ||
-    (!isDashboard && (email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields))));
+    (isDashboard ? email !== savedReminder
+      : email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields)));
 
   function confirm() {
     if (busy) return;
@@ -171,6 +176,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     if (!valid) return;
     const body = isDashboard ? { form, view, updatedAt }
       : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
+    if (isDashboard && (data.emailEnabled || savedReminder)) body.email = email;
     if (!isDashboard && !fields.condition && saved?.conditionId) body.removeConditionId = saved.conditionId;
     run('Saving…', {
       action: options => api.put(path, body, isDashboard ? options
@@ -208,6 +214,18 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
           <DeliveryTime value={timing} onChange={setTiming} form={form} disabled={editingLocked} />
           {isDashboard ? <>
             <div>Saving replaces the scheduled view with your current view.</div>
+            {showReminder && <div>
+              <Field inline label="Email an Inbox reminder">
+                <input type="checkbox" aria-describedby={disclosure} checked={email}
+                  disabled={!!busy || !data.enabled || (!data.emailEnabled && !email)}
+                  onChange={e => setEmail(e.target.checked)} />
+              </Field>
+              <div id={disclosure} className="muted small">
+                Only a sign-in link to your Inbox goes to your verified address. No dashboard name, filters, rows or attachment.
+              </div>
+              {!data.emailEnabled && <div role="status">Email is unavailable.
+                {' '}{email ? 'Turn off the reminder and save for Inbox only.' : 'Save for Inbox only.'}</div>}
+            </div>}
             {!data.enabled && <div role="status">Delivery is disabled. Ask an administrator to enable the delivery worker, then refresh.</div>}
             {typeof view !== 'string' && <div role="status">This view is too long to save. Clear some controls and try again.</div>}
             {saved && (!saved.current || typeof saved.view !== 'string')

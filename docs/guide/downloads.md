@@ -22,7 +22,23 @@ the buttons are available and choose the format again. A timed-out request canno
 If a chart fails, the layout is too large, you lose access, or someone edits the object during rendering,
 refresh before trying again.
 
-A file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
+A rendered file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
+
+## Save the rows from one tile
+
+On a published standalone dashboard, hover over a data tile or move keyboard focus into it. Choose **CSV** to save the loaded rows, including rows beyond the table preview. You can also open a scheduled dashboard from the Inbox, check the saved filters and choose **CSV** on a tile. This works without the image renderer.
+
+The file uses the tile’s current selection and query limit. It includes the selected rows when the chart compares them with all rows. It excludes the comparison series. Refresh the dashboard first if you need newer data. While a query is running or has no rows, the action is hidden.
+
+You need `content.download` and current access to both the dashboard and its report. The action is unavailable during **View as**, editing, print and temporary chat previews. CubeBI checks access and revisions with the server and writes the CSV in your browser. If the report changed or access expired, reload before trying again.
+
+## Download a scheduled view
+
+In **Inbox**, find **Dashboard ready** and choose **PDF** or **PNG** beside **Saved view with current data**. These buttons require an enabled renderer and the download permission. Opening the link first lets you check the dashboard before exporting it.
+
+CubeBI uses the controls saved with the schedule. It queries data when you request the file. A relative date range such as the last 90 days moves with the date. Edits in another browser tab have no effect. The worker sends a private link, so there is no stored file or email attachment.
+
+If a download fails, refresh the Inbox. A later publication, replaced schedule, change of role or lost access can invalidate the notice. A file that you already downloaded stays on your device.
 
 ## Enable on one Linux Docker host
 
@@ -52,7 +68,7 @@ docker compose -f docker-compose.yml -f docker-compose.renderer.yml stop rendere
 
 ## Access and isolation
 
-The effective role must hold `content.download`, and the user must have view access.
+For PNG and PDF the effective role must hold `content.download`, and the user must have view access.
 A tile also requires access to its report. The normal print view enforces content visibility,
 Semantic SQL restrictions, row policies, masking and the active view-as context.
 The platform rechecks the session and visible content before handing over the file and records
@@ -63,4 +79,4 @@ interface beyond loopback. The platform and renderer communicate through Unix so
 A temporary in-memory ticket lets the renderer request the signed-in identity, one content
 object and the Cube reads used by the page. The platform keeps the session cookie, checks
 the effective identity on each request and revokes the ticket on completion or disconnect.
-These tickets are for interactive downloads only. Scheduled delivery needs a separate identity flow.
+The same interactive checks apply to downloads from the Inbox. The platform verifies the notice, successful run, schedule, published version, saved controls and recipient again before returning a file. Unattended rendering would need a separate identity flow.
