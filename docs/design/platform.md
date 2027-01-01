@@ -75,6 +75,8 @@ A [dashboard delivery](/decisions/0079-dashboard-deliveries) shares the report q
 
 A successful [scheduled report analysis](/decisions/0080-report-answers) writes an Inbox reference to the specific run. Opening an answer checks current report access and the owner’s data scope in one snapshot. The schedule holds the only saved copy of the latest answer. The Inbox never stores the prompt or the result.
 
+A [conditional analysis](/decisions/0081-prompt-conditions) checks one report measure before any model reservation. It uses the alert evaluator with private comparison history bound to the delivery. The worker checks access again after the query and after any model call. A successful check commits the comparison state and any answer with the job outcome.
+
 The [daily alerts worker](/decisions/0078-daily-alerts) queries Cube for the owner using current local directory claims. It checks the account, report and schedule again before writing the outcome, any Inbox pointer and the successful run in one transaction. The Inbox resolves a recent crossing only with matching access. Daily and manual baselines are independent.
 
 ## Identity and data security

@@ -202,6 +202,7 @@ describe('personal deliveries', () => {
     const user = await app.session('explorer');
     const prompt = 'Describe this report';
     const owner = 'made-up-sub-explorer';
+    Object.assign(app.world.reports[0]!, { version: 3 });
     const issuer = 'http://127.0.0.1:18550/auth/realms/cubebi';
     const identity = [ID, owner, issuer];
     app.answer = (sql, values) => {
@@ -219,6 +220,8 @@ describe('personal deliveries', () => {
       aiEnabled: true,
       aiProvider: 'anthropic',
       rowLimit: 100,
+      conditionMeasures: ['made.up'],
+      reportVersion: 3,
     });
     expect(app.seen.find((q) => q.text.includes('FROM report_deliveries d'))?.values?.slice(0, 3)).toEqual(identity);
     expect((await app.send(user, 'PUT', path, { ...body, prompt })).status).toBe(200);

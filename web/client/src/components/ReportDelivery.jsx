@@ -171,6 +171,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     if (!valid) return;
     const body = isDashboard ? { form, view, updatedAt }
       : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
+    if (!isDashboard && !fields.condition && saved?.conditionId) body.removeConditionId = saved.conditionId;
     run('Saving…', {
       action: options => api.put(path, body, isDashboard ? options
         : { ...options, aiProvider: body.prompt ? aiProvider : undefined }),

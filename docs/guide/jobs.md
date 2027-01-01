@@ -45,6 +45,16 @@ An AI prompt starts a fresh analysis under your access rules and [AI limits](/gu
 
 Each AI schedule keeps its saved provider. Earlier schedules use Anthropic. If the administrator switches providers, review the new destination under **Schedule** and choose **Save schedule** again to allow future runs. Until then, the schedule cannot send data to the new provider.
 
+## Run a prompt only when a condition holds
+
+To ask for an explanation only when a number changes, start with a saved report that supports [report alerts](/guide/report-alerts). For example, choose total revenue without splitting it by product. In **Reports → Schedule**, leave **Email report link** unchecked, enter an AI prompt and select **Only when a condition holds**. Choose a measure and a rule. Review the provider and schedule before saving.
+
+An **Above** threshold of 20 skips the analysis at 20. At 21 the worker sends the rule, checked values, prompt and bounded report data to the approved provider and delivers the answer to your [Inbox](/guide/inbox#private-report-answers). Each matching check can incur a charge, even if the last check also matched. **Run now** uses the same rule.
+
+**Last condition check** explains when the worker skipped analysis. A false condition or insufficient data makes no model request and clears the previous answer. A skipped analysis counts as a completed check. A failed query or a spending refusal fails the run.
+
+A time series uses complete periods in the report’s time zone. For a single total, a change rule needs a previous observation and an unusual-value rule needs at least eight. This schedule keeps its own history, separate from alerts. Saving again resets it. If your role, groups, country or report version changes, review and save the condition again. To remove the condition while keeping the prompt, clear the checkbox and save. The prompt will then run on every occurrence.
+
 ## Preview a schedule
 
 On an updated development stack run the following from the project root to see the next five times.

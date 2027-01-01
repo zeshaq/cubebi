@@ -11656,3 +11656,9 @@ The core API suite also runs the shipped orders by channel and revenue by city q
 [Private report answers](/guide/inbox#private-report-answers) now open on demand. A notice points to a specific successful run. The list contains no answer text and the server checks the owner’s current access again on opening.
 
 The isolated PostgreSQL worker tests covered expiry, access changes, replacement, a zero daily budget and failed notice insertion. The browser tests checked that long answers wrap, link-shaped text stays plain and reopening an unavailable answer clears the previous result. All model replies were simulated.
+
+## 2027-01-01 · Skip report analysis until a condition holds
+
+[Conditional prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) check a saved measure before requesting analysis. Skipped checks retire the earlier answer. Changing the report or access requires another review.
+
+The isolated worker counted model requests, reservations, mail submissions and answer notices. False and missing conditions made no model request or reservation. Repeated matches ran independently. Tests also covered access revoked during the check and an older tab trying to remove a newer condition. All model responses were simulated.

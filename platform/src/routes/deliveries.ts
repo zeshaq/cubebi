@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { parseAlert } from '../alerts/definition.js';
+import { alertTarget } from '../alerts/target.js';
 import type { Express } from 'express';
 import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
@@ -26,6 +28,7 @@ import { DASHBOARD_SQL } from './dashboards.js';
 import { presetView } from './presets.js';
 import { REPORT_SQL } from './reports.js';
 
+const currentCondition = '($6 AND d.condition_context=$4::jsonb AND d.condition_version=$5)';
 const unfinished = "status IN ('queued','running','waiting','held')";
 const busy = `(d.run_now OR EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND ${unfinished}))`;
 // The two resource kinds share quota and job state, but have separate
@@ -90,6 +93,10 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
           const fields = board
             ? `${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view`
             : `d.email,d.prompt,CASE WHEN d.prompt<>'' THEN d.ai_provider END AS "aiProvider",
+             CASE WHEN d.prompt_condition IS NOT NULL THEN ${currentCondition} END AS "conditionCurrent",
+             CASE WHEN d.prompt_condition IS NOT NULL THEN d.id END AS "conditionId",
+             CASE WHEN ${currentCondition} THEN d.prompt_condition END AS condition,
+             CASE WHEN ${currentCondition} THEN d.condition_state->'latest' END AS "conditionResult",
              CASE WHEN $6 AND d.answer_context=$4::jsonb AND d.answer_version=$5 AND d.answered_at>now()-interval '1 day' THEN d.answer END AS answer`;
           const row = (
             await db.query<Record<string, unknown>>(
@@ -106,10 +113,18 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             )
           ).rows[0];
           if (board) return { enabled, delivery: row ?? null };
+          const target = aiEnabled && report ? alertTarget(report) : null;
           return {
             emailEnabled,
             aiEnabled,
-            ...(aiEnabled ? { aiProvider, rowLimit: config.aiMaxRows ?? 100 } : {}),
+            ...(aiEnabled
+              ? {
+                  aiProvider,
+                  rowLimit: config.aiMaxRows ?? 100,
+                  reportVersion: report?.version,
+                  conditionMeasures: target && 'target' in target ? target.target.measures : [],
+                }
+              : {}),
             delivery: row ?? null,
           };
         }
@@ -121,9 +136,14 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             ai_provider: string;
             run_now: boolean;
             current?: boolean;
+            conditioned?: boolean;
           }>(
-            `SELECT id,email,prompt,ai_provider,run_now${board ? ', ' + currentView + ' AS current' : ''} FROM report_deliveries${board ? ' d' : ''} WHERE ${field}=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
-            board ? [...args, context, board.published_version] : args,
+            `SELECT id,email,prompt,ai_provider,run_now${
+              board
+                ? ', ' + currentView + ' AS current'
+                : ', prompt_condition IS NOT NULL AS conditioned, (prompt_condition IS NULL OR (condition_context=$4::jsonb AND condition_version=$5)) AS current'
+            } FROM report_deliveries${board ? ' d' : ''} WHERE ${field}=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
+            [...args, context, board ? board.published_version : report?.version],
           )
         ).rows[0];
         // Serialize with scheduled tick before taking a fresh snapshot of runs.
@@ -142,7 +162,10 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             !old ||
             (board
               ? !enabled || !old.current
-              : (!old.email && !old.prompt) || (old.email && !emailEnabled) || (old.prompt && !aiEnabled))
+              : old.current === false ||
+                (!old.email && !old.prompt) ||
+                (old.email && !emailEnabled) ||
+                (old.prompt && !aiEnabled))
           )
             throw new HttpError(409, 'Schedule unavailable');
           if (old.prompt) {
@@ -203,15 +226,36 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
                 body.prompt.includes('\0')
               )
                 throw new HttpError(400, 'Invalid report delivery');
+              onlyKeys(body, ['form', 'email', 'prompt', 'condition', 'reportVersion', 'removeConditionId']);
+              // A stale tab must not silently turn a filtered prompt into a recurring unconditional one.
+              if (Object.hasOwn(body, 'removeConditionId') && (Object.hasOwn(body, 'condition') || !old?.conditioned))
+                throw new HttpError(409, 'Refresh and review the current condition');
+              if (old?.conditioned && !Object.hasOwn(body, 'condition') && body.removeConditionId !== old.id)
+                throw new HttpError(409, 'Refresh and confirm removal of the current condition');
               const prompt = body.prompt.trim();
               if (!body.email && !prompt) throw new HttpError(400, 'Choose email or AI');
               if ((body.email && !emailEnabled) || (prompt && !aiEnabled))
                 throw new HttpError(409, 'Channel unavailable');
               if (prompt) requireAiProvider(req, aiProvider);
-              insert = {
-                text: 'INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt,ai_provider) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
-                values: [...args, body.email, prompt, aiProvider],
-              };
+              if (Object.hasOwn(body, 'condition') || Object.hasOwn(body, 'reportVersion')) {
+                if (!prompt || body.email || !Number.isSafeInteger(body.reportVersion) || !body.condition)
+                  throw new HttpError(400, 'A condition requires a report version and an AI prompt without email');
+                if (body.reportVersion !== report.version)
+                  throw new HttpError(409, 'Reload the report and review the condition');
+                const plan = alertTarget(report);
+                if (!('target' in plan)) throw new HttpError(400, 'This report cannot be checked');
+                const condition = parseAlert(body.condition, plan.target.measures);
+                insert = {
+                  text: `INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt,ai_provider,
+                    prompt_condition,condition_context,condition_version) VALUES($1,$2,$3,false,$4,$5,$6,$7,$8) RETURNING id`,
+                  values: [...args, prompt, aiProvider, condition, context, report.version],
+                };
+              } else {
+                insert = {
+                  text: 'INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt,ai_provider) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',
+                  values: [...args, body.email, prompt, aiProvider],
+                };
+              }
             }
             const form = parseSchedule(body.form, { forms: ['day', 'week', 'month'] });
             await db.query('SELECT pg_advisory_xact_lock(73114,hashtext($1))', [owner]);

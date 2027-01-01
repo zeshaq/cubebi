@@ -48,6 +48,9 @@ const localFetch=globalThis.fetch;
 const mail=[];
 nodemailer.createTransport=()=>({sendMail:async message=>mail.push(message),close(){}});
 let enabled=true,changed=false,turns=0;
+let observed = 12, afterCheck;
+const facts = [];
+const observe = (value,hook) => { observed=value; afterCheck=hook; };
 let directoryUnavailable=false,disableDuringSummary=false;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
@@ -57,10 +60,17 @@ globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
   if(url.endsWith('/load')){
     loads.push(init.headers['x-request-id']);
-    return Response.json({data:[{'sales.revenue':12}]});
+    if (afterCheck) {
+      const hook=afterCheck;
+      afterCheck=undefined;
+      await hook();
+    }
+    return Response.json({data:[{'sales.revenue':observed}]});
   }
   assert.equal(url,'http://agent:8080/turn');
   assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
+  const initial = JSON.parse(init.body).messages[0].content[0].text;
+  facts.push(JSON.parse(initial.slice(initial.indexOf('{'))).condition);
   if(++turns===2)changed=true;
   if(disableDuringSummary)enabled=false;
   return new Response([
@@ -372,6 +382,10 @@ try{
   await request('DELETE');
   assert.ok((await answersFor()).every(n=>n.object===null));
   console.log('Private answers, one-day expiry, changed access, disabled AI, budget refusal, replacement and failed notices passed.');
+
+  const { promptConditions } = await import('../tests/operations/prompt-conditions.mjs');
+  await promptConditions({pool,owner,request,due,observe,calls:()=>turns,facts,loads,mail,
+    manual:async()=>{ await tick(pool,boss,handlers); await dispatch(pool,boss,handlers); }});
 
   await request('PUT',emailOnly);
   await pool.query('DELETE FROM content_grants WHERE report_id=$1',[id]);

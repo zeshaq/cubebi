@@ -259,6 +259,13 @@ The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/repo
 - `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. The response includes `requestId`. Poll the delivery resource for a matching `manual.requestId` and read its `status`. The overall `lastStatus` can refer to a separate scheduled occurrence. A busy, paused, recently run or unavailable schedule returns 409.
 - `DELETE` removes the personal schedule and its answer. The response includes `cancelled`, true when removal also cancelled pending or queued work. A missing schedule returns 404.
 
+For a [conditional prompt](/guide/jobs#run-a-prompt-only-when-a-condition-holds), use `email: false` and a nonempty prompt. Add the current `reportVersion` and a `condition` to the three fields below. The report delivery GET includes the version and eligible `conditionMeasures` when scheduled AI is available. The condition uses the report alert format, for example `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":20}}`.
+
+On a conditional schedule, `conditionCurrent` tells you whether the rule still applies. When true, `condition` holds the rule and `conditionResult` gives the last successful check as `{answer, checkedAt}` or null before the first check. Only `holds` runs the prompt. Both `holds-not` and `no-data` skip it. When false, the rule and result are hidden and an immediate request is refused.
+
+To switch to an unconditional schedule, omit `condition` and `reportVersion`, then send the current `delivery.conditionId` as `removeConditionId`. An outdated or missing acknowledgement returns 409. Removing the whole schedule still uses DELETE.
+
+
 ```json
 {
   "form": { "every": "day", "time": "09:00", "timeZone": "UTC" },

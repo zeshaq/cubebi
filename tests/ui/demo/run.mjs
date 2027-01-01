@@ -120,7 +120,18 @@ const server = createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
     return req.on('end', () => {
-      if (req.method === 'PUT') schedule = { ...JSON.parse(raw), aiProvider: req.headers['x-cubebi-ai-provider'], state: 'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      if (req.method === 'PUT') {
+        const body = JSON.parse(raw);
+        if (body.condition) {
+          assert.equal(body.reportVersion,4);
+          assert.equal(body.email,false);
+          assert.deepEqual(body.condition,{measure:'sales.revenue',rule:{kind:'level',is:'above',line:-1.5}});
+        } else assert.ok(!Object.hasOwn(body,'reportVersion'));
+        if (schedule?.conditionId && !body.condition) assert.equal(body.removeConditionId,schedule.conditionId);
+        else assert.ok(!Object.hasOwn(body,'removeConditionId'));
+        schedule = { ...body, conditionId:body.condition ? 29 : null, conditionCurrent:body.condition ? true : null,
+          aiProvider: req.headers['x-cubebi-ai-provider'], state:'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      }
       if (req.method === 'POST') {
         if (schedule.prompt) assert.equal(req.headers['x-cubebi-ai-provider'], 'deepseek');
         schedule.lastStatus = 'queued';
@@ -132,7 +143,7 @@ const server = createServer((req, res) => {
         schedule = null;
         return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({ok:true,cancelled:true}));
       }
-      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, delivery:schedule}));
+      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, reportVersion:4, conditionMeasures:['sales.revenue'], delivery:schedule}));
     });
   }
   if (path.startsWith('/api/threads')) return chatFixture(req, res, path, api.get('/api/chat/status').aiProvider);
@@ -694,6 +705,40 @@ async function journey() {
     await page.click('dialog[open] button', 'Save schedule');
     await page.waitFor(() => !document.querySelector('.report-delivery [role="alert"]') && document.body.innerText.includes('Run now'), 'new provider saved');
     assert.equal(schedule.aiProvider, 'deepseek');
+    // A matching prompt is private. Email, incomplete thresholds and stale
+    // conditions cannot turn it into an unconditional request by accident.
+    const toggle = '.prompt-condition input[type=checkbox]';
+    const threshold = '.prompt-condition input[type=number]';
+    const disabled = async label => page.eval(name =>
+      [...document.querySelectorAll('dialog[open] button')].find(b=>b.innerText===name)?.disabled, label);
+    await page.eval(s=>document.querySelector(s).click(),toggle);
+    await page.waitFor(()=>document.querySelector('.prompt-condition input[type=number]'),'prompt condition editor');
+    assert.ok(await disabled('Save schedule'));
+    await page.eval(()=>document.querySelector('dialog[open] input[type=checkbox]').click());
+    assert.ok(await disabled('Save schedule'));
+    await page.fill(threshold,'-1.5');
+    await page.waitFor(()=>document.body.innerText.includes('Only matching checks send'),'review conditional data disclosure');
+    assert.ok(await disabled('Run now'));
+    await checkContrast(page,'Conditional report prompt');
+    await page.noOverflow();
+    await page.click('dialog[open] button','Save schedule');
+    await page.waitFor(()=>document.querySelector('.prompt-condition input[type=number]')?.value==='-1.5' &&
+      [...document.querySelectorAll('dialog[open] button')].some(b=>b.innerText==='Run now' && !b.disabled),'saved conditional prompt');
+    assert.equal(schedule.conditionCurrent,true);
+    schedule.conditionResult={answer:'holds-not',checkedAt:'2027-01-01T12:00:00Z'};
+    await page.click('dialog[open] button','Refresh');
+    await page.waitFor(()=>document.body.innerText.includes('Condition did not hold. Analysis skipped.'),'explain skipped prompt');
+    Object.assign(schedule,{conditionCurrent:false,condition:null,conditionResult:null});
+    await page.click('dialog[open] button','Refresh');
+    await page.waitFor(()=>document.body.innerText.includes('The saved condition is out of date.'),'stale prompt');
+    assert.ok(await disabled('Save schedule'));
+    assert.ok(await disabled('Run now'));
+    assert.ok(await page.eval(s=>document.querySelector(s).checked,toggle));
+    await page.eval(s=>document.querySelector(s).click(),toggle);
+    await page.click('dialog[open] button','Save schedule');
+    await page.waitFor(()=>!document.body.innerText.includes('The saved condition is out of date.') &&
+      [...document.querySelectorAll('dialog[open] button')].some(b=>b.innerText==='Run now' && !b.disabled),'explicit condition removal');
+    assert.equal(schedule.conditionCurrent,null);
     await page.click('dialog[open] button', 'Run now');
     await page.waitFor(() => document.body.innerText.includes('Manual run · The run is queued'), 'queued summary');
     await page.click('dialog[open] button', 'Remove schedule');

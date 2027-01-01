@@ -82,7 +82,7 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.7.1 | A scheduled prompt whose answer is delivered to a channel or the inbox, run as its owner, within spend limits | M | 3.3.2, 4.1.4 | ☐ |
-| 4.7.2 | Conditional tasks: run the prompt only when an alert-style condition holds | S | 4.7.1, 4.5.2 | ☐ |
+| 4.7.2 | [Conditional standalone prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) run only when an alert-style condition holds on the saved report. | S | 4.7.1, 4.5.2 | ✅ |
 | 4.7.3 | Optional AI summary at the top of a dashboard delivery | S | 4.4.1, 3.9.3 | ☐ |
 
 ### 4.8 Documentation and close-out
@@ -121,3 +121,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-01 · Completed standalone 4.5.4 with opt-in daily checks and private Inbox links. Tested independent manual checks, delayed runs, lost access, recovery and a failed notice write on an isolated database.
 - 2027-01-01 · For 4.4.1 and 4.4.2, added [private dashboard deliveries](/decisions/0079-dashboard-deliveries) with saved controls, immediate runs, access checks and cancellation. Tested a disabled account, revoked access, changed filters and failed Inbox writes on a copy.
 - 2027-01-01 · For 4.7.1, the Inbox can open a private report answer after a successful scheduled or manual delivery. The access and spending tests use simulated model replies.
+- 2027-01-01 · Completed 4.7.2 for standalone reports. Checked true, false and missing results, independent comparisons, changed access and rejection of a stale attempt to remove a condition.

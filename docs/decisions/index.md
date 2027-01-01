@@ -61,6 +61,7 @@ one's status is updated to say so.
 | [0078](0078-daily-alerts) | Private daily report alerts on standalone PostgreSQL | Accepted | 2027-01-01 |
 | [0079](0079-dashboard-deliveries) | Personal dashboard links on standalone PostgreSQL | Accepted | 2027-01-01 |
 | [0080](0080-report-answers) | Private report answers in the standalone Inbox | Accepted | 2027-01-01 |
+| [0081](0081-prompt-conditions) | Conditional prompts on standalone reports | Accepted | 2027-01-01 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
