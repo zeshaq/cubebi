@@ -9,7 +9,7 @@ node --test tests/web/evals.test.mjs
 
 The **CI** workflow's **static** job runs the offline rehearsal and the unpaid preflight after building the agent.
 To repeat them in GitHub Actions, select **CI → Run workflow** and choose the reviewed branch.
-This checks the grader and the local tool registry. A provider baseline and score comparison still require a separate authorized run.
+This checks the grader and the local tool registry. Use [the offline comparison](../../docs/reference/testing.md#compare-saved-chat-evaluations) for two saved DeepSeek reports. A new provider measurement still requires separate authorization.
 
 Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview shows separate totals for answering and reviewing all questions. It uses assumed token counts. The default Anthropic scenario allows twelve Opus calls and one Sonnet review per repetition, including a possible review of a numerical mismatch. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
 
