@@ -20,7 +20,11 @@ as read or returning to the tab still requests a count immediately.
 
 If you [requested a private summary](/guide/jobs#add-a-private-dashboard-summary), choose **Read summary** to see the analysis above the download buttons. **Hide summary** clears it from the page. The latest result is available for up to 24 hours. CubeBI checks the dashboard and every chart again when you open it. A report change can hide the summary even when the link still works. Downloads use current data and omit the summary.
 
-A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
+Your own [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
+
+If someone else scheduled it, the link opens the published dashboard with your own access. You receive no private filters, files, emails or AI answers from that person. To get your own view or attachments, [create a personal schedule](/guide/jobs#schedule-a-dashboard).
+
+Choose **Leave schedule** and confirm to stop links to this dashboard from this sender permanently. You can leave even if you have lost access and the name is hidden. This also marks the matching entries read. If the sender has already replaced the schedule, use the latest entry. Recreating a schedule cannot undo your choice.
 
 A dashboard email reminder takes you to this page. Sign in as the person who saved the schedule. The [reminder preference](/guide/jobs#schedule-a-dashboard) is off by default and the message includes no dashboard details. If you chose a [dashboard attachment](/guide/jobs#receive-a-dashboard-file-by-email) instead, the PDF, PNG or CSV files are in your email. The Inbox keeps the link.
 

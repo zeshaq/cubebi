@@ -22,6 +22,7 @@ export function deliveryState(saved) {
     canRun: active && !busy && !saved.recent,
     reason: !saved ? '' : !active ? jobReason(saved.reason)
       : busy ? 'A run is already in progress. Refresh to check its status.'
+      : saved.recent && saved.readerId ? 'Shared schedules allow one manual run every five minutes. Refresh to check availability.'
       : saved.recent ? 'A run was requested recently. Refresh after a minute to check availability.'
       : '',
     missedSchedule: saved?.lastStatus === 'missed' && !!saved.manual && saved.manual.status !== 'missed',

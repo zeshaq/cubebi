@@ -26,7 +26,19 @@ Email is off by default. A reminder carries only a sign-in link to your Inbox. I
 
 Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
 
-Dashboard, report and question schedules share a limit of 20 per person. Each dashboard schedule belongs to one person. You cannot add other recipients. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+Dashboard, report and question schedules share a limit of 20 per person. Each dashboard schedule has one owner. Keep your own link private. Its address can contain filter values.
+
+## Send an Inbox link to colleagues
+
+Explorers, Developers and Admins can add up to 19 other people to a published dashboard schedule on a standalone installation.
+
+1. Under **Schedule**, expand **Other Inbox recipients**. Enter the exact username of someone who has signed in to this installation. Choose **Find**, check the name and choose **Add**. Repeat for each person.
+2. Review the list and choose **Save schedule**. Removing a name takes effect when you save. If the list changed in another tab, close and reopen the dialog first.
+3. Choose **Run now** or wait for the scheduled time. Shared schedules allow one manual run every five minutes. Choose **Refresh** to check again.
+
+Only people who can view the dashboard receive a [link in their own Inbox](/guide/inbox#dashboard-links). It opens the published dashboard with each person’s own permissions. Adding someone does not grant access. Your controls, private summary, email reminder and attachments stay yours. Each reader can set up a personal schedule for their own view.
+
+Readers can leave permanently. The list shows the names you chose, even if someone left or lost access. A successful run confirms your own delivery. It does not tell you who else received a link. If you lose permission to name people, choose **Remove all** to save a personal schedule.
 
 ## Receive a dashboard file by email
 

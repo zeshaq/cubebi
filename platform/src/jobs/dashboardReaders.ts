@@ -6,6 +6,15 @@ import { onlyKeys, type Body } from '../validate.js';
 
 const subject = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+export function validReaderIds(value: unknown, owner: string): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 19 &&
+    new Set(value).size === value.length &&
+    value.every((sub: unknown) => typeof sub === 'string' && sub !== owner && subject.test(sub))
+  );
+}
+
 export async function displayReaders(
   db: pg.PoolClient,
   owner: string,

@@ -16,6 +16,7 @@ import {
 } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
+import { resolveReaders } from './publishReaders.js';
 import { chatDelivery } from './chatDelivery.js';
 import { StopDelivery } from './policy.js';
 import { scheduledDashboard, scheduledSummary } from './summary.js';
@@ -59,8 +60,9 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = 
       const lookup = () => resolveOwner(directory, job.person_sub, signal, send);
       const {
         rows: [route],
-      } = await pool.query<{ inbox_reminder: boolean; chat: boolean; summary: boolean }>(
-        `SELECT inbox_reminder,chat_context IS NOT NULL AS chat,dashboard_summary IS NOT NULL AS summary FROM report_deliveries
+      } = await pool.query<{ inbox_reminder: boolean; chat: boolean; summary: boolean; shared: boolean }>(
+        `SELECT inbox_reminder,chat_context IS NOT NULL AS chat,dashboard_summary IS NOT NULL AS summary,
+           cardinality(dashboard_readers)>0 AS shared FROM report_deliveries
          WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND (dashboard_id IS NOT NULL OR chat_context IS NOT NULL)`,
         [job.target_id, job.person_sub, job.issuer],
       );
@@ -76,12 +78,16 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = 
       if (route) {
         let owner = await resolve();
         signal.throwIfAborted();
-        if (!route.inbox_reminder && !route.summary) return dashboardPublisher(job, owner);
+        if (!route.inbox_reminder && !route.summary && !route.shared) return dashboardPublisher(job, owner);
         // The local checks finish and release their locks before any network call.
         const inspect = async (current: typeof owner) => {
           const approval = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, current));
           signal.throwIfAborted();
-          if (approval.reminder !== route.inbox_reminder || !!approval.summary !== route.summary)
+          if (
+            approval.reminder !== route.inbox_reminder ||
+            !!approval.summary !== route.summary ||
+            !!approval.readers.length !== route.shared
+          )
             throw new StopDelivery();
           if (env.CUBEBI_DELIVERIES !== 'true') throw Error('Delivery disabled');
           if (approval.file && (env.CUBEBI_DELIVERY_FILES !== 'true' || !cube.cubeApiSecret.trim()))
@@ -129,7 +135,12 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = 
           await sendInboxReminder(owner.email, origin, signal);
           await recheck();
         }
-        return dashboardPublisher(job, owner, approved, answer);
+        if (!approved.readers.length) return dashboardPublisher(job, owner, approved, answer);
+        const readers = await resolveReaders(pool, job, approved.board.id, approved.readers, signal, (sub) =>
+          resolveOwner(directory, sub, signal, send),
+        );
+        await recheck();
+        return dashboardPublisher(job, owner, approved, answer, readers);
       }
       const read = async () => {
         const owner = await resolve();

@@ -16,7 +16,9 @@ import { dashboardAnswers, dashboardNotices } from '../jobs/dashboardDelivery.js
 import { chatAnswers } from '../jobs/chatAnswer.js';
 import { reportAnswers } from '../jobs/reportAnswer.js';
 import { alertNotices } from '../alerts/notice.js';
-import { inSnapshot } from '../db.js';
+import { inSnapshot, inTransaction } from '../db.js';
+import { actorOf, writeRecord } from '../audit.js';
+import { leaveReader, readerNotices } from '../jobs/readerNotices.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
 import { sessionOf } from '../session.js';
@@ -138,6 +140,7 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
         }
         const matches = await alertNotices(db, sessionOf(res)!, alertIssuer, rows);
         const links = await dashboardNotices(db, sessionOf(res)!, alertIssuer, rows);
+        const shared = await readerNotices(db, who, alertIssuer, rows);
         const summaries = await dashboardAnswers(db, sessionOf(res)!, answerIssuer(), [...links.keys()]);
         const answers = await reportAnswers(
           db,
@@ -168,7 +171,10 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
               : r.kind === 'alert_fired'
                 ? (matches.get(r.id) ?? { object: null })
                 : r.kind === 'dashboard_ready'
-                  ? { ...(links.get(r.id) ?? { object: null }), ...(summaries.has(r.id) && { summaryAvailable: true }) }
+                  ? (shared.get(r.id) ?? {
+                      ...(links.get(r.id) ?? { object: null }),
+                      ...(summaries.has(r.id) && { summaryAvailable: true }),
+                    })
                   : r.kind === 'report_answer'
                     ? answerLink(r.id)
                     : { object: resolve(r) }),
@@ -176,6 +182,31 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
         return { items, hasQuestion };
       });
       res.json({ items, viewAs: false, ...(hasQuestion && { hasQuestion: true }) });
+    }),
+  );
+  app.post(
+    PATHS.inboxLeave,
+    wrap(async (req, res) => {
+      const who = identity(res);
+      const sub = who.sub;
+      if (!sub) throw new HttpError(409, 'Leave view as before updating the inbox');
+      const id = parseDbId(req.params.id);
+      if (!alertIssuer || who.governed) throw new HttpError(404, 'Not found');
+      const body: unknown = req.body;
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length ||
+        Object.keys(req.query).length
+      )
+        throw new HttpError(400, 'Expected an empty object');
+      await inTransaction(pool, async (db) => {
+        await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [sub]);
+        const dashboard = await leaveReader(db, who, alertIssuer, id);
+        await writeRecord(db, { actor: actorOf(res), action: 'dashboard.delivery.leave', objectId: dashboard });
+      });
+      res.sendStatus(204);
     }),
   );
   app.post(

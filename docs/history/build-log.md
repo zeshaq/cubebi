@@ -11734,3 +11734,9 @@ The browser shows the command after a saved download and clears it after an edit
 Standalone subscribers can [schedule a PDF, a PNG or a CSV per visible chart](/guide/jobs#receive-a-dashboard-file-by-email). The operator and subscriber both opt in. Migrations 0041 and 0042 leave existing schedules unchanged. The account, current reports, saved view and verified mailbox govern delivery. [ADR 0085](/decisions/0085-dashboard-attachments) describes the temporary render tickets, approval checks and audit record.
 
 An isolated run delivered three messages to Mailpit. The seven CSV attachments included the selected country and the same return rate as PostgreSQL. The two tables with a masked gross margin kept it blank. The worker also refused a mismatched tile, lost access and a changed address. Delivery to another person remains open.
+
+## 2027-01-02 · Send dashboard links to local Inboxes
+
+[Named Inbox links](/decisions/0086-dashboard-inbox-readers) let an Explorer add up to 19 colleagues without sharing saved controls, email, files or AI answers. Migration 0043 makes each notice unique per person and run. An opt-out survives replacement and recreation of the schedule.
+
+The PostgreSQL test left a schedule while the next delivery was checking accounts. A final check under the Inbox lock prevented a new link. The tests also covered changed grants, disabled accounts, private answers and downloads, list replacement and manual request limits. Desktop and narrow browser checks covered the sender and reader actions.

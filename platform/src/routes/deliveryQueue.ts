@@ -18,9 +18,13 @@ function recentRun(target: Target) {
       : target === 'dashboard'
         ? 'object_id=d.dashboard_id::text'
         : 'object_id=d.report_id::text';
+  const interval =
+    target === 'dashboard'
+      ? "CASE WHEN cardinality(d.dashboard_readers)>0 THEN interval '5 minutes' ELSE interval '1 minute' END"
+      : "interval '1 minute'";
   return `(EXISTS(SELECT 1 FROM audit_log WHERE action='${action}' AND actor_sub=d.owner_sub
-    AND ${object} AND at>now()-interval '1 minute')
-  OR EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND created_at>now()-interval '1 minute'))`;
+    AND ${object} AND at>now()-${interval})
+  OR EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND created_at>now()-${interval}))`;
 }
 
 export function deliveryStatus(target: Target) {

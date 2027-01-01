@@ -102,10 +102,10 @@ export default function DashboardReaders({ data, draft, state, onChange, disable
       <summary>Other Inbox recipients{readers && ` (${readers.length} of ${readerLimit})`}</summary>
       <fieldset aria-label="Other Inbox recipients" className="dashboard-readers" disabled={!!disabled}>
         <div>
-          Each person gets only a link in their CubeBI Inbox. It opens the published default view
-          with their current permissions. Your saved controls and answers stay private. No email is sent to them.
+          Only people with access get an Inbox link. It opens the published dashboard with their permissions.
+          Your filters, answers and files stay private. They get no email.
         </div>
-        <div>People can leave permanently. You won’t see who has access or who left.</div>
+        <div>People can leave permanently. Their access and choice stay private.</div>
         {readers?.length > 0 && (
           <ul>
             {readers.map(({ sub, username }, index) => (

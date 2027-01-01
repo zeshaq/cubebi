@@ -66,6 +66,7 @@ one's status is updated to say so.
 | [0083](0083-recurring-questions) | Recurring personal questions on standalone PostgreSQL | Accepted | 2027-01-02 |
 | [0084](0084-dashboard-summaries) | Private summaries for scheduled dashboards | Accepted | 2027-01-02 |
 | [0085](0085-dashboard-attachments) | Personal dashboard attachments | Accepted | 2027-01-02 |
+| [0086](0086-dashboard-inbox-readers) | Dashboard links for named Inbox recipients | Accepted | 2027-01-02 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

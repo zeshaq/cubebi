@@ -541,6 +541,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   ...both(PATHS.inbox, { exempt: 'own notices, object names checked when read' }),
   ...both(PATHS.inboxUnread, { exempt: 'own notice count' }),
   ...both(PATHS.inboxAnswer, { exempt: 'own answer, current access checked when read' }),
+  [`POST ${PATHS.inboxLeave}`, { exempt: 'own Inbox subscription, checked against the originating notice' }],
   [`POST ${PATHS.inboxRead}`, { exempt: 'own read state' }],
   ...both(PATHS.people, { exempt: 'exact sign-in name lookup by role, no content' }),
   ...both(PATHS.reportGrants, { needs: 'full', on: 'report' }),

@@ -6,11 +6,11 @@ import { leaveReader, readerNotices } from '../src/jobs/readerNotices.js';
 
 vi.mock('../src/contentAccess.js', () => ({
   dashboardObject: ({ id }: { id: number }) => ({ kind: 'dashboard', id }),
-  loadContent: vi.fn(async () => ({})),
+  loadContent: vi.fn(() => Promise.resolve({})),
   visibleDashboard: vi.fn(),
 }));
 
-const who: ContentIdentity = { role: 'viewer' as ContentIdentity['role'], groups: [], sub: 'reader' };
+const who: ContentIdentity = { role: 'viewer', groups: [], sub: 'reader' };
 const issuer = 'issuer';
 const items = [{ id: 7, kind: 'dashboard_ready' }];
 const dashboard = {
@@ -24,7 +24,7 @@ const dashboard = {
 };
 
 function client(rows: unknown[] = []) {
-  const query = vi.fn().mockResolvedValue({ rows });
+  const query = vi.fn<(sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>>().mockResolvedValue({ rows });
   return { db: { query } as unknown as pg.PoolClient, query };
 }
 

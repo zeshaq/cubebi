@@ -34,6 +34,13 @@ test('a share is a private, access-checked, coalesced inbox entry', async (t) =>
   assert.equal(unavailable.status, 404);
   assert.match(unavailable.headers.get('cache-control'), /no-store/);
   assert.deepEqual(unavailable.body, { error: 'Not found' });
+  // A direct grant is never a dashboard subscription and cannot be left as one.
+  const leave = '/' + first.id + '/leave';
+  assert.equal((await reader('POST', leave, {}, false)).status, 403);
+  const unrelated = await reader('POST', leave, {});
+  assert.equal(unrelated.status, 404);
+  assert.match(unrelated.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(unrelated.body, { error: 'Not found' });
   await share('edit');
   assert.deepEqual((await list())[0], first);
   await share(null);
