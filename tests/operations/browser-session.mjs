@@ -149,13 +149,17 @@ async function checkSession(context, passwords) {
   }
 
   async function logout() {
-    stage = 'sign out through the account menu';
+    stage = 'opening the account menu to sign out';
     await account.click();
+    stage = 'choosing Sign out';
     const [logout] = await Promise.all([
       page.waitForResponse(r => r.url() === origin + '/api/auth/logout' && r.request().method() === 'POST'),
-      page.getByRole('menuitem', { name: 'Sign out', exact: true }).click(),
+      page.getByRole('menuitem', { name: 'Sign out', exact: true }).click().then(() => {
+        stage = 'waiting for the sign-out response';
+      }),
     ]);
     check(logout.status() === 200, 'Logout failed');
+    stage = 'showing the signed-out page';
     await page.getByRole('heading', { name: 'You are signed out', exact: true }).waitFor();
     stage = 'signed-out cookies and identity';
     check((await sessions()).length === 0, 'Session cookie retained after logout');

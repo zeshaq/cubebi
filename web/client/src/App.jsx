@@ -2,7 +2,10 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import AiBanner from './components/AiBanner.jsx';
 import { printRoute } from './components/printRoute.js';
 import './print.css';
-import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
+import {
+  api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn,
+  sentToSignIn, sessionExpired, sessionMarker, setSession,
+} from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
 import NoAccess from './ui/NoAccess.jsx';
@@ -10,7 +13,6 @@ import ErrorState from './ui/ErrorState.jsx';
 import Shell from './ui/Shell.jsx';
 import ViewAsBanner, { ViewChangedNotice } from './ui/ViewAsBanner.jsx';
 import Skeleton from './ui/Skeleton.jsx';
-import { sessionMarker } from './api.js';
 
 // A tab open through a deployment may request an old hashed file. Leave the
 // navigation and session controls available if that page cannot be loaded.
@@ -149,7 +151,7 @@ function useSessionInStep(drawn, unsaved) {
       }
     } catch (e) {
       // After a sign-out of this tab its own view is shown, so a 401 that arrives then sends nobody to the sign-in.
-      if (e.status === 401 && stillHere() && !sentToSignIn()) redirectToSignIn();
+      if (e.status === 401 && stillHere() && !sentToSignIn()) sessionExpired(session);
     } finally {
       asking.current = null;
       if (run.again && stillHere()) ask();

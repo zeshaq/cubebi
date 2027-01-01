@@ -105,6 +105,10 @@ go on, but a later sign-in there that would reuse a Keycloak sign-in from before
 again. **Sign out everywhere** asks for confirmation, ends every CubeBI session of that user, revokes each browser's
 Keycloak session, and makes the next sign-in in every browser require the password again.
 
+After either action succeeds, CubeBI shows a signed-out page. You can close the tab or choose **Sign in**.
+A request that finishes late leaves this page in place. If the session expires while you are still using
+CubeBI, the next request for private content takes you to sign-in.
+
 On first start Postgres seeds a sample retail warehouse: two years of orders, about 71k orders and 179k line items.
 For the full procedure, including an exact copy of the original data, see the [rebuild runbook](/runbooks/rebuild).
 
