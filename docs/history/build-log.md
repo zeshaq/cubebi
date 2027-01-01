@@ -11758,3 +11758,9 @@ The isolated PostgreSQL check covered both views, 41 saves, historical usernames
 The model editor now shows the [offline command](/guide/semantic-model#check-local-certified-queries) after download. It validates the selected view against the checkout, loads the supplied configuration with the agent’s parser and checks public names for all audiences. The command uses no network or database and leaves the files unchanged.
 
 Temporary examples verified that a renamed field fails until the restricted query uses the new name. Empty, invalid or partially supported configurations fail without disclosing query names, filter values or unknown fields. Runtime results and access checks still require a separate copy.
+
+## 2027-01-02 · Explain model changes to calculated fields and rankings
+
+The [content preview](/guide/semantic-model#review-affected-content) checks fields in saved queries, formulas, Top N settings and nested controls. Exact names in unfamiliar JSON positions appear separately. Filter values and dashboard labels alone no longer count as field references. The results omit formulas, filter values and subscriber details.
+
+The PostgreSQL fixture reproduced a missed calculation input and an incidental filter value. It also checks query arrays, nested controls, published and draft report links, malformed inputs and alert references. Query planning on the small sample spent over a second compiling the JSON traversal. Disabling JIT locally for the draft transaction removed that delay without changing database defaults.

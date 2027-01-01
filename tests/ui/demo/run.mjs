@@ -698,7 +698,7 @@ async function journey() {
       'delivery-areas would lose sales.city.',
     ]);
     assert.ok(preview.includes('Other shipped examples need offline review.'));
-    const reminder = 'Review local edits, formulas, external uses and Semantic SQL separately.';
+    const reminder = 'Check local examples offline and review external uses separately.';
     assert.ok(preview.includes(reminder));
     assert.equal(await page.count('.model-editor-pages'), 0);
     const toggleModelEdit = () => page.eval(() => {

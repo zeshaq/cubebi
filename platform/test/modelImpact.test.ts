@@ -3,11 +3,11 @@ import { test } from 'vitest';
 import { contentImpact } from '../src/modelImpact.js';
 
 function client(rows: object[]) {
-  const calls: unknown[][] = [];
+  const calls: unknown[] = [];
   const db = {
-    async query(_sql: string, args: unknown[]) {
-      calls.push(args);
-      return { rows };
+    query(sql: string, args?: unknown[]) {
+      calls.push(args ?? sql);
+      return Promise.resolve({ rows });
     },
   } as unknown as Parameters<typeof contentImpact>[0];
   return { db, calls };
@@ -17,9 +17,17 @@ test('impact projects field hints and restricts result details to reports', asyn
   const members = ['sales.city', 'sales.revenue'];
   const possibleMembers = ['sales.region'];
   const row = {
-    members, possibleMembers, formulaMembers: ['sales.revenue'], topNMembers: members,
-    reportId: null, activeDeliveries: 2, sqlReportIds: null, sqlReportCount: 0,
-    statement: 'private statement', formula: 'private formula', values: ['private value'],
+    members,
+    possibleMembers,
+    formulaMembers: ['sales.revenue'],
+    topNMembers: members,
+    reportId: null,
+    activeDeliveries: 2,
+    sqlReportIds: null,
+    sqlReportCount: 0,
+    statement: 'private statement',
+    formula: 'private formula',
+    values: ['private value'],
   };
   const { db } = client([
     { ...row, kind: 'alert', id: 1, reportId: 3 },
@@ -33,7 +41,13 @@ test('impact projects field hints and restricts result details to reports', asyn
   assert.deepEqual(result.affectedDetails, {
     'alert:1': { members, possibleMembers, reportId: 3 },
     'dashboard:2': { members, possibleMembers, activeDeliveries: 2, sqlReportIds: [5], sqlReportCount: 1 },
-    'report:3': { members, possibleMembers, activeDeliveries: 2, formulaMembers: ['sales.revenue'], topNMembers: members },
+    'report:3': {
+      members,
+      possibleMembers,
+      activeDeliveries: 2,
+      formulaMembers: ['sales.revenue'],
+      topNMembers: members,
+    },
     'report:4': { members: [], possibleMembers, activeDeliveries: 2 },
     'sql-review:5': { members: [], possibleMembers: ['sales.city'], activeDeliveries: 2 },
     'sql-review:6': { members: [], activeDeliveries: 2 },
@@ -45,12 +59,20 @@ test('impact projects field hints and restricts result details to reports', asyn
 
 test('impact keeps the lookahead row and its details off the page', async () => {
   const removed = ['sales.city'];
-  const { db, calls } = client(Array.from({ length: 102 }, (_, i) => ({
-    kind: 'report', id: i + 8, reportId: null, activeDeliveries: 0, members: removed,
-    possibleMembers: [], formulaMembers: null, topNMembers: null,
-  })));
+  const { db, calls } = client(
+    Array.from({ length: 102 }, (_, i) => ({
+      kind: 'report',
+      id: i + 8,
+      reportId: null,
+      activeDeliveries: 0,
+      members: removed,
+      possibleMembers: [],
+      formulaMembers: null,
+      topNMembers: null,
+    })),
+  );
   const result = await contentImpact(db, removed, { kind: 'report', id: 7 }, 'site');
-  assert.deepEqual(calls, [[removed, 102, 'report', 7, 'site']]);
+  assert.deepEqual(calls, ['SET LOCAL jit = off', [removed, 102, 'report', 7, 'site']]);
   assert.equal(result.affected.length, 101);
   assert.equal(result.affectedTruncated, true);
   assert.deepEqual(result.affectedNext, { kind: 'report', id: 108 });
@@ -62,7 +84,10 @@ test('impact keeps the lookahead row and its details off the page', async () => 
 test('impact skips the scan when no fields were removed', async () => {
   const { db, calls } = client([]);
   assert.deepEqual(await contentImpact(db, [], null, 'site'), {
-    affected: [], affectedDetails: {}, affectedTruncated: false, affectedNext: null,
+    affected: [],
+    affectedDetails: {},
+    affectedTruncated: false,
+    affectedNext: null,
   });
   assert.equal(calls.length, 0);
 });

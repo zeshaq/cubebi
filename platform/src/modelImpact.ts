@@ -93,7 +93,7 @@ const query = String.raw`
         THEN r.viz #> '{result,calculated}' END) AS calc(item)
       CROSS JOIN LATERAL regexp_matches(
         (CASE WHEN jsonb_typeof(item->'formula')='string' THEN item->>'formula' END) COLLATE "C",
-        '(?<![A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)[ \t\r\n]*[.][ \t\r\n]*([A-Za-z_$][A-Za-z0-9_$]*)(?![A-Za-z0-9_$])',
+        '([A-Za-z0-9_$]+)[ \t\r\n]*[.][ \t\r\n]*([A-Za-z0-9_$]+)',
         'g') AS token(parts)
       JOIN removed m ON m.member=parts[1] || '.' || parts[2]
       WHERE r.query_kind='json'
@@ -153,6 +153,10 @@ export async function contentImpact(
   after: Reference | null,
   issuer: string,
 ) {
+  // This is always called inside the model draft transaction. PostgreSQL's
+  // recursive JSON cardinality estimates trigger expensive JIT compilation
+  // even for an empty catalogue. Keep the setting local to this transaction.
+  if (removed.length) await db.query('SET LOCAL jit = off');
   const rows = removed.length
     ? (await db.query<Match>(query, [removed, limit + 1, after?.kind ?? null, after?.id ?? null, issuer])).rows
     : [];
