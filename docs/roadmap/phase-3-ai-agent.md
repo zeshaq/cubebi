@@ -105,7 +105,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update. [Chat](/guide/chat-history), [configuration](/guide/agent-config), [limits](/guide/ai-usage), [off switch](/guide/ai-check) and [architecture](/design/platform#ai-design) for the supported profile. | M | all | ✅ |
-| 3.10.2 | `scripts/verify.sh` checks disabled AI and a governed answer with Chat enabled. [Run the scripted question](/guide/ai-check#check-chat-on-a-rehearsal-copy) on a standalone sample copy with `--ai-copy`. Live model acceptance remains separate. | S | all | ☐ |
+| 3.10.2 | `scripts/verify.sh` checks disabled AI and a governed answer with Chat enabled. [Run the scripted question](/guide/ai-check#check-chat-on-a-rehearsal-copy) on a standalone sample copy with `--ai-copy`. Live model acceptance remains separate. | S | all | ✅ |
 | 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria
@@ -138,3 +138,4 @@ See the [backlog](backlog).
 - 2027-01-01 · For 3.6.2 and 3.6.3, the [January retest](/history/evals/2027-01-01-repeat) passed all 66 judged responses and 89 of 90 numerical trials. Added calendar half-year guidance and tested which turns receive it. R18 remains open pending a complete evaluation of the changed candidate.
 - 2027-01-01 · For 3.6.2 and 3.6.3, [all 156 standalone trials passed](/history/evals/2027-01-01-calendar) on `5471333`. The supported runner still lacks a paid mode. The shared O5 decision and final candidate evaluation remain separate.
 - 2027-01-01 · For 3.6.2, both offline previews now show the separate Flash and V4 Pro costs for the [standalone scenario](/history/evals/2027-01-01-calendar). The rehearsal reserves only eligible reviews and keeps numerical mismatches final. Paid execution remains disabled.
+- 2027-01-01 · Completed 3.10.2 on an isolated sample installation. The [optional Chat check](/guide/ai-check#check-chat-on-a-rehearsal-copy) covered five synthetic identities, masked values, country filters, an empty answer and a Viewer without the query tool. No live provider was involved.
