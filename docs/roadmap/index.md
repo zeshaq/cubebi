@@ -18,9 +18,9 @@ The governed load run (5.10.6) and DataMesh lab acceptance (5.10.5) remain open.
 
 [Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. The CLI creates private copies with browser approval. In-place updates, dashboard attachments and production signing remain open.
 
-The [inbox](/guide/inbox) shows direct shares and terminal job failures. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser).
-The [worker guide](/guide/jobs#check-delivery-after-a-restart-or-restore) covers daily and manual deliveries after a restart.
-Operators can [investigate missing or slow results](/runbooks/service-status#stale-or-missing-results-and-elevated-latency).
+The [Inbox](/guide/inbox) shows direct shares, dashboard links, private report answers, daily alert matches and job failures. Reports support [schedule previews](/guide/jobs#preview-in-the-browser).
+The [worker guide](/guide/jobs#check-delivery-after-a-restart-or-restore) covers delivery after a restart. A [conditional report prompt](/guide/jobs#run-a-prompt-only-when-a-condition-holds) requests analysis only when its check matches.
+Operators can [email service health changes](/runbooks/service-status#email-changes-to-an-administrator) and [investigate missing or slow results](/runbooks/service-status#stale-or-missing-results-and-elevated-latency).
 The [AI design](/design/platform#ai-design) describes the optional provider boundary. Keep AI disabled for standalone qualification.
 
 Admins can inspect [daily usage](/guide/query-history#usage). Query history defaults to 30 days. The [recovery commands](/runbooks/backup-restore#backup-and-restore-commands) cover both databases. Operators can enable [daily backups](/runbooks/backup-restore#daily-backups-and-retention) and [recover a matching offline release](/runbooks/offline-bundle#recover-on-a-clean-host).

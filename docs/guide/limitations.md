@@ -152,14 +152,14 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 | Email contains a link. Attachments and per-recipient render tickets remain open. | Download a file interactively and check permissions before sharing it. | [Phase 4](/roadmap/phase-4-scheduling-alerts), [Downloads](/guide/downloads) | 4.4.1, 4.4.2, 4.2.3 |
 | PDF downloads show at most 500 rows per table and images show 100. | Export CSV for data analysis. | [Downloads](/guide/downloads) | Accepted, by design |
 | The job queue is not backed up or restored: dispatch entries are rebuilt from stored runs on restart, and a restored database cannot prove whether an external action happened after a backup. The worker still shares the application database role. | Stop dispatch before restoring. [Reconcile each receipt](/runbooks/version-upgrade#reconcile-delivery-receipts) before restarting. | [ADR 0072](/decisions/0072-worker-queue) | No roadmap task |
-| The Inbox covers direct shares and terminal job failures. It does not poll continuously or notify every group member of group shares. | Open the Inbox to refresh it and check group access separately. | [Inbox](/guide/inbox) | Accepted, by design |
+| The Inbox refreshes on navigation and when you return to the tab. Group shares do not notify every member. | Open the Inbox to refresh it and check group access separately. | [Inbox](/guide/inbox) | Accepted, by design |
 
 ## Operations, model workflow and governed data
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
 | A short retention period can leave gaps in query totals on the Usage page. Older metrics may have no recorded value. | Check the retention window and distinguish unavailable values from measured zeros. | [Usage](/guide/query-history#usage) | Operational limit |
-| Operator alerts on service health are not built. The status page is read by hand. | Check the status page manually. | [Phase 5](/roadmap/phase-5-ops-modeling-lakes) | 5.3.2 |
+| Health mail needs a running worker, directory and mail relay. Only an explicit check can announce a change. | Monitor these dependencies separately and inspect unknown states locally. | [Operator notices](/runbooks/service-status#email-changes-to-an-administrator) | Operational limit |
 | The standalone editor covers the two shipped views. Impact previews are advisory. They cover the shipped public examples. SQL, local agent changes, restricted examples, full compilation and branch deployment need separate checks. | Review the YAML diff and run model checks before deployment. | [View drafts](/guide/semantic-model#edit-a-view-draft) | 5.5.1, 5.5.4 |
 | Production integration and acceptance are pending. | Use only sample data on the development stack. | [Phase 5](/roadmap/phase-5-ops-modeling-lakes) | 5.10.2, 5.10.3, 5.10.5, 5.10.6 |
 

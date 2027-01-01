@@ -1,5 +1,9 @@
 """Synthetic Docker and curl results for the local status collector."""
+import fcntl
 import importlib.util
+import os
+import stat
+import tempfile
 import json
 from pathlib import Path
 import subprocess
@@ -144,6 +148,132 @@ class StatusTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "^Cannot list Docker containers"):
                 status.collect("demo", "18553")
             runner.assert_called_once()
+
+
+class NotificationTests(unittest.TestCase):
+    user = "acbca101-3142-4123-8123-123456789abc"
+    prefix = "cubebi-rb2"
+
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.directory = Path(root.name) / "status"
+
+    def notify(self, states, user=None, prefix=None):
+        report = {"services": [{"name": name, "state": state, "detail": "private diagnostics"}
+                               for name, state in states.items()]}
+        with patch.object(status, "collect", return_value=report):
+            return status.notify(prefix or self.prefix, "18570", user or self.user, self.directory)
+
+    def test_only_confirmed_health_changes_are_emailed(self):
+        with patch.object(status, "send_changes") as send:
+            for state in ("healthy", "starting", "unknown", "off"):
+                self.notify({"db": state})
+            send.assert_not_called()
+            self.notify({"db": "failed", "cube": "failed"})
+            send.assert_called_once_with(self.prefix, self.user, ["cube", "db"], [])
+            for state in ("unknown", "starting", "failed"):
+                self.notify({"db": state, "cube": "failed"})
+            self.assertEqual(send.call_count, 1)
+            self.notify({"db": "healthy", "cube": "failed", "proxy": "failed"})
+            send.assert_called_with(self.prefix, self.user, ["proxy"], ["db"])
+            self.notify({"cube": "healthy", "db": "healthy", "proxy": "healthy"})
+            send.assert_called_with(self.prefix, self.user, [], ["cube", "proxy"])
+            self.notify({"cube": "healthy"})
+            self.assertEqual(send.call_count, 3)
+            self.notify({"cube": "failed"})
+            self.assertEqual(send.call_count, 4)
+        path, = self.directory.iterdir()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
+        self.assertNotIn(self.user, str(path))
+        self.assertEqual(path.read_text(), '["cube"]')
+
+    def test_retiring_optional_services_does_not_announce_recovery(self):
+        with patch.object(status, "send_changes") as send:
+            self.notify({"docs": "failed", "mailpit": "failed"})
+            self.notify({"docs": "off"})
+            self.assertEqual(send.call_count, 1)
+            self.notify({"docs": "failed"})
+            send.assert_called_with(self.prefix, self.user, ["docs"], [])
+
+    def test_separate_accounts_and_installations(self):
+        with patch.object(status, "send_changes") as send:
+            for user, prefix in ((self.user, "cubebi"), (self.user, self.prefix), ("f" + self.user[1:], self.prefix)):
+                self.notify({"db": "failed"}, user, prefix)
+                self.notify({"db": "failed"}, user, prefix)
+            self.assertEqual(send.call_count, 3)
+
+    def test_manual_retry_after_unconfirmed_send(self):
+        with patch.object(status, "send_changes", side_effect=SystemExit("not confirmed")) as send:
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "failed"})
+            send.assert_called_once()
+        with patch.object(status, "send_changes") as send:
+            self.notify({"db": "failed"})
+            send.assert_called_once()
+        with patch.object(status, "send_changes", side_effect=SystemExit("lost reply")):
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "healthy"})
+        with patch.object(status, "send_changes") as send:
+            self.notify({"db": "healthy"})
+            send.assert_called_once_with(self.prefix, self.user, [], ["db"])
+
+    def test_sender_uses_running_worker_id_and_limits_input(self):
+        worker = "d" * 64
+        identity = worker + "|true|" + self.prefix + "|worker"
+        with patch.object(status, "command", return_value=identity) as inspect, \
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "accepted\n")) as sent:
+            self.notify({"db": "failed"})
+        self.assertEqual(inspect.call_args.args[-1], self.prefix + "-worker")
+        self.assertEqual(sent.call_args.args[0], ["docker", "exec", "-i", worker, "node", "dist/status-mail-main.js"])
+        self.assertEqual(json.loads(sent.call_args.kwargs["input"]), {
+            "sub": self.user, "copy": True, "failed": ["db"], "recovered": []})
+        self.assertIs(sent.call_args.kwargs["stderr"], subprocess.DEVNULL)
+        self.assertEqual(sent.call_count, 1)
+
+    def test_unexpected_project_or_worker_is_refused(self):
+        for identity in (None, "invalid", "a"*64 + "|true|cubebi|worker", "b"*64 + "|false|cubebi-rb2|worker",
+                         "c"*64 + "|true|cubebi-rb2|platform"):
+            with self.subTest(identity=identity), patch.object(status, "command", return_value=identity), \
+                    patch.object(subprocess, "run") as sent, self.assertRaises(SystemExit):
+                self.notify({"db": "failed"})
+            sent.assert_not_called()
+
+    def test_nonlocal_inputs_or_unsafe_state_are_refused(self):
+        with patch.object(status, "send_changes") as send:
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "failed"}, "admin@example.test")
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "failed"}, prefix="other")
+            self.directory.mkdir()
+            self.directory.chmod(0o755)
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "failed"})
+            self.directory.chmod(0o700)
+            self.notify({"db": "healthy"})
+            send.assert_not_called()
+
+    def test_concurrent_collector_and_damaged_cache_do_not_send(self):
+        with patch.object(status, "send_changes"):
+            self.notify({"db": "failed"})
+        path, = self.directory.iterdir()
+        with patch.object(status, "send_changes") as send:
+            lock = os.open(self.directory, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(SystemExit, "in progress"):
+                    self.notify({"db": "healthy"})
+            finally:
+                os.close(lock)
+            path.write_text('["not a service"]')
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "healthy"})
+            path.unlink()
+            path.symlink_to("nonexistent")
+            with self.assertRaises(SystemExit):
+                self.notify({"db": "healthy"})
+            send.assert_not_called()
 
 
 if __name__ == "__main__":

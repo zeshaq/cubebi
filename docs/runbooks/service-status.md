@@ -26,6 +26,32 @@ the command exits with a diagnostic. Discard any empty output file and restore c
 - **Off** applies to optional services such as documentation, rendering and the worker with no container and no enabled overlay requiring them.
 - **Queue depth** counts queued CubeBI job runs. Unknown means the query or the table was unavailable. It excludes active runs and Cube's analytical queries.
 
+## Email changes to an administrator
+
+Use `--notify` for one check when you intend to send mail. The HTML and JSON commands never send mail. This command installs no timer. Run it again under the same host account to check for changes.
+
+First enable the standalone worker, deliveries and [mail transport](standalone#test-scheduled-mail-locally). In the local Keycloak realm, find the **ID** of an enabled CubeBI administrator with a verified email address. Use the user ID, a UUID. The worker looks up the account, role and verified mailbox again before each send.
+
+From the main checkout on the Docker host, use Bash to run
+
+```bash
+(
+  read -r -p 'Local administrator user ID? ' CUBEBI_STATUS_ADMIN_SUB
+  export CUBEBI_STATUS_ADMIN_SUB
+  CUBEBI_SLOT=0 ./scripts/status.sh --notify
+)
+```
+
+The first check lists any failed services. Later checks send one message for new failures and confirmed recoveries. Only service names and their changes appear in the message. **Starting** and **Unknown** leave a failure open. Turning off an optional service clears it without announcing a recovery. Check the local report for queue depth and probe details.
+
+- **Status mail accepted** means the relay accepted the message. Check the mailbox to confirm delivery.
+- **No new service failures or recoveries** means there was no change to email. The command skips the directory and mail transport in this case.
+- If the command fails, check the report, worker, directory, relay and mailbox before retrying. A lost response or failure to save local state after acceptance can cause a duplicate. Keep a separate monitoring path for loss of the host, Docker, worker, directory or mail service.
+
+The host stores only unresolved service names in a private file per Compose project and administrator under `$XDG_STATE_HOME/cubebi-status` (default `~/.local/state/cubebi-status`). Keep the directory at mode `0700` and files at `0600`. Only one notification check can use the directory at a time. Removing state makes the next check treat current failures as new.
+
+For a rehearsal use the matching slot with `--copy --notify`. A copy requires the worker and local Mailpit at `mailpit:1025` and refuses external SMTP. The default rehearsal does not enable delivery.
+
 ## Stale or missing results and elevated latency
 
 For standalone PostgreSQL installations, follow these checks in order.

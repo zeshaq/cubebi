@@ -11662,3 +11662,9 @@ The isolated PostgreSQL worker tests covered expiry, access changes, replacement
 [Conditional prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) check a saved measure before requesting analysis. Skipped checks retire the earlier answer. Changing the report or access requires another review.
 
 The isolated worker counted model requests, reservations, mail submissions and answer notices. False and missing conditions made no model request or reservation. Repeated matches ran independently. Tests also covered access revoked during the check and an older tab trying to remove a newer condition. All model responses were simulated.
+
+## 2027-01-01 · Check for changes in service health
+
+Operators can [email new failures and recoveries](/runbooks/service-status#email-changes-to-an-administrator) to a verified standalone administrator. A private file on the host tracks outstanding failures. Regular status reports keep their existing behavior.
+
+Tests used simulated directory and mail responses. They covered missing or revoked access, external mail on a copy, unchanged failures, partial recoveries, unavailable probes, overlapping checks and unconfirmed delivery. No automatic checks or real mail were enabled.

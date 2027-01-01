@@ -411,6 +411,10 @@ in slot 1 to `.191` in slot 9).
 
 Check the [script environment variables](/reference/testing#script-environment-variables) for the defaults and restrictions on `CUBEBI_URL`, `CUBEBI_PREFIX`, `CUBEBI_ENV_FILE` and `CUBEBI_ADMIN_URL`.
 
+### Service status mail
+
+Set `CUBEBI_STATUS_ADMIN_SUB` in the operator's shell for [status notifications](/runbooks/service-status#email-changes-to-an-administrator). It has no default and takes one local Keycloak administrator's UUID. It applies only to `scripts/status.sh --notify`. The worker uses the standalone directory and existing delivery settings. `XDG_STATE_HOME`, if set, must be absolute.
+
 ### Demo users (`seed-users.sh`)
 
 `./scripts/seed-users.sh` creates the seventeen demo users of realm `cubebi` ([Demo users](/guide/demo-users)) through

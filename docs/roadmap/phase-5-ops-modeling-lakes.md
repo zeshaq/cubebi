@@ -41,7 +41,7 @@ The [status collector](/runbooks/service-status) checks the configured TLS origi
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 5.3.1 | Status page for every service (`/readyz`, `/livez`, database, Cube Store, queue depth) | S | | ✅ |
-| 5.3.2 | Operator alerts on service health through the Phase 4 channels | S | 5.3.1, 4.3.1 | ☐ |
+| 5.3.2 | [Standalone service health notices](/runbooks/service-status#email-changes-to-an-administrator) through the Phase 4 mail worker | S | 5.3.1, 4.3.1 | ✅ |
 
 ## Track 5B: Model workflow (2–3 weeks)
 

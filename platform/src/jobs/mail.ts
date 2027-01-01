@@ -86,27 +86,83 @@ function reportLink(value: string): string {
 }
 
 export async function sendReportMail(to: string, url: string, signal: AbortSignal): Promise<void> {
-  const config = smtpConfig();
-  if (!config) throw new Error('Report mail is not configured');
-  if (!isMailbox(to)) throw new Error('Invalid report recipient');
-  if (signal.aborted) throw new Error('Report mail cancelled');
-
-  try {
+  return send(to, signal, () => {
     const link = reportLink(url);
     const href = link
       .replaceAll('&', '&amp;')
       .replaceAll('"', '&quot;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
+    return {
+      subject: 'Your saved CubeBI report is ready',
+      text: `Sign in to CubeBI to view your saved report.\n\n${link}`,
+      html: `<p>Sign in to CubeBI to view your saved report.</p><p><a href="${href}">View saved report</a></p>`,
+    };
+  });
+}
+
+// The host supplies only changes for the services in collect-status.py.
+// Never interpolate inspection detail, an endpoint, a log line or a recipient.
+const services = new Set([
+  'proxy',
+  'platform',
+  'db',
+  'keycloak',
+  'cube',
+  'cube-refresh',
+  'cubestore',
+  'db-setup',
+  'migrate',
+  'realm',
+  'worker',
+  'renderer',
+  'docs',
+  'mailpit',
+  'https-entry',
+  'smtp-egress',
+  'directory-egress',
+  'agent',
+  'egress',
+]);
+
+function serviceNames(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((name: unknown) => typeof name === 'string' && services.has(name));
+}
+
+export function serviceNotice(failed: unknown, recovered: unknown) {
+  if (!serviceNames(failed) || !serviceNames(recovered)) throw Error('Invalid status change');
+  const all = [...failed, ...recovered];
+  if (!all.length || new Set(all).size !== all.length) throw Error('Invalid status change');
+  const lines = [
+    ...(failed.length ? ['Failed · ' + failed.join(', ')] : []),
+    ...(recovered.length ? ['Recovered · ' + recovered.join(', ')] : []),
+    '',
+    'Run the CubeBI service status check on the Docker host for current details.',
+  ];
+  const text = lines.join('\n');
+  return (to: string, signal: AbortSignal) =>
+    send(to, signal, () => ({ subject: 'CubeBI service status changed', text }));
+}
+
+async function send(
+  to: string,
+  signal: AbortSignal,
+  message: () => { subject: string; text: string; html?: string },
+): Promise<void> {
+  const config = smtpConfig();
+  if (!config) throw new Error('Report mail is not configured');
+  if (!isMailbox(to)) throw new Error('Invalid report recipient');
+  if (signal.aborted) throw new Error('Report mail cancelled');
+
+  try {
+    const content = message();
     const transport = nodemailer.createTransport(config.options);
     const finished = new AbortController();
     try {
       const delivery = transport.sendMail({
         from: config.from,
         to,
-        subject: 'Your saved CubeBI report is ready',
-        text: `Sign in to CubeBI to view your saved report.\n\n${link}`,
-        html: `<p>Sign in to CubeBI to view your saved report.</p><p><a href="${href}">View saved report</a></p>`,
+        ...content,
         disableFileAccess: true,
         disableUrlAccess: true,
       });
