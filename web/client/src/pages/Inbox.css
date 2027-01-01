@@ -1,11 +1,19 @@
+.list-row.inbox-dashboard-row,
 .list-row.inbox-answer-row {
   flex-wrap: wrap;
 }
 
+.inbox-dashboard-row .list-main,
 .inbox-answer-row .list-main {
   flex: 1 1 16rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.inbox-dashboard-row > [role="group"] {
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .inbox-answer {
