@@ -840,14 +840,18 @@ async function journey() {
       await page.waitFor(() => document.querySelector('.model-editor-verify code'), 'draft verification command');
       assert.equal(await page.eval(() => document.querySelector('.model-editor-verify code').textContent),
         'scripts/check-model-draft.sh sales "$HOME/Downloads/sales.yml"');
+      await page.click('.model-editor-verify summary');
+      assert.equal(await page.eval(() => document.querySelector('.model-editor-verify details code').textContent),
+        'node scripts/check-draft-examples.mjs sales "$HOME/Downloads/sales.yml" "./agents"');
       const instructions = await page.eval(() => document.querySelector('.model-editor-verify').innerText);
+      assert.ok(instructions.includes('restricted examples') && instructions.includes('without running queries'));
       assert.ok(instructions.includes('checkout root') && instructions.includes('Docker'));
       assert.ok(instructions.includes('shipped certified queries') && instructions.includes('synthetic data'));
       assert.ok(!instructions.includes(exportYaml.trim()));
       await page.noOverflow();
       assert.ok(await page.eval(() => {
         const section = document.querySelector('.model-editor-verify');
-        const fits = () => [section, section.querySelector('code')].every(el => el.scrollWidth <= el.clientWidth);
+        const fits = () => [section, ...section.querySelectorAll('code')].every(el => el.scrollWidth <= el.clientWidth);
         const fullWidthFits = fits();
         const previous = section.style.maxWidth;
         try {

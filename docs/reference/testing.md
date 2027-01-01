@@ -709,7 +709,7 @@ The script reads the image digests from the checkout. Its disposable PostgreSQL,
 
 The checker compares issued queries with independent totals from the warehouse. Country-scoped readers use Germany, all-country readers see the complete sample, and readers lacking both scopes must receive no rows. For each of seven ordinary identities, order counts by channel must match exactly and revenue by city must be within 0.05 of the reference total. Cost must be null for restricted readers and match within 0.05 for authorized finance readers. Each added alias gets a one-row query. The city dimension keeps the sales probes on the raw warehouse, so the check can run before a daily rollup exists.
 
-Run `node --test 'tests/model-draft/*.test.mjs'` to repeat the CI checks, including a real compiled export. The narrower `node --test tests/model-draft/draft.test.mjs` exercises the validator and result comparisons without Docker. Keep the full API access matrix for malformed identities, proxy and SQL coverage.
+After building both `platform` and `agent`, run `node --test 'tests/model-draft/*.test.mjs'` to repeat the CI checks, including a real compiled export. Use `node --test tests/model-draft/local-examples.test.mjs` for the [offline check of local certified queries](/guide/semantic-model#check-local-certified-queries). This uses temporary configuration copies and checks privacy, aliases, missing members and unsupported queries. The narrower `node --test tests/model-draft/draft.test.mjs` exercises the validator and result comparisons without Docker. Keep the full API access matrix for malformed identities, proxy and SQL coverage.
 
 ## Compare saved Chat evaluations
 

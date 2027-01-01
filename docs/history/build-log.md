@@ -11752,3 +11752,9 @@ The isolated PostgreSQL test checked both views, a dashboard mixing JSON and SQL
 Standalone admins can [compare a saved revision](/guide/semantic-model#review-earlier-drafts) with the version in their editor and load earlier YAML as unsaved text. They can validate the impact before saving a new revision. Migration 0044 adds `model.draft.save` to the audit actions. The entry identifies the view and revision without copying YAML into the log.
 
 The isolated PostgreSQL check covered both views, 41 saves, historical usernames, access refusals, a stale save and rollback when the audit insert failed. Browser checks covered comparison, paging, cancellation, a newer draft and explicit validation and save. Git publication and deployment stay separate.
+
+## 2027-01-02 · Check a downloaded draft against local certified queries
+
+The model editor now shows the [offline command](/guide/semantic-model#check-local-certified-queries) after download. It validates the selected view against the checkout, loads the supplied configuration with the agent’s parser and checks public names for all audiences. The command uses no network or database and leaves the files unchanged.
+
+Temporary examples verified that a renamed field fails until the restricted query uses the new name. Empty, invalid or partially supported configurations fail without disclosing query names, filter values or unknown fields. Runtime results and access checks still require a separate copy.

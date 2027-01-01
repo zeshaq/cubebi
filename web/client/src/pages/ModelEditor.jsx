@@ -331,6 +331,13 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         <code>{`scripts/check-model-draft.sh ${name} "$HOME/Downloads/${name}.yml"`}</code>
         <p>The command compiles the file and checks the shipped certified queries against a disposable
           PostgreSQL database with synthetic data. It leaves the running model untouched.</p>
+        <details>
+          <summary>Check local certified queries</summary>
+          <p>Build the agent as well. Replace the last path with your local agent configuration directory.</p>
+          <code>{`node scripts/check-draft-examples.mjs ${name} "$HOME/Downloads/${name}.yml" "./agents"`}</code>
+          <p>This offline check includes restricted examples. It checks field names without running queries
+            or contacting an AI provider.</p>
+        </details>
       </section>}
       {!stale && Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
         <DraftQueryPreview key={JSON.stringify([name, result.previewMembers])}

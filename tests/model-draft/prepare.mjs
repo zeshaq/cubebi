@@ -1,34 +1,14 @@
-import {
-  constants,
-  openSync,
-  fstatSync,
-  readFileSync,
-  closeSync,
-  mkdirSync,
-  writeFileSync,
-  chmodSync,
-  readdirSync,
-} from 'node:fs';
+import { readFileSync, mkdirSync, writeFileSync, chmodSync, readdirSync } from 'node:fs';
+import { readDraft } from './view.mjs';
 import { validateModelDraft } from '../../platform/dist/modelDraft.js';
 import { certifiedQueries } from '../api/certified.mjs';
 
 const [view, path, work] = process.argv.slice(2);
 
-function readDraft() {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size < 1 || stat.size > 65536) throw Error();
-    return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(fd));
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function prepare() {
   if (!['sales', 'orders_overview'].includes(view)) throw Error();
   const original = readFileSync('cube/model/views/' + view + '.yml', 'utf8');
-  const proposed = readDraft();
+  const proposed = readDraft(path);
   let draft;
   try {
     draft = validateModelDraft(original, proposed);
