@@ -100,6 +100,11 @@ describe('validateModelDraft', () => {
     expect(validateModelDraft(sales, result.yaml)).toEqual(result);
   });
 
+  it('preserves the result for valid Unicode edits with CRLF line endings', () => {
+    const draft = sales.replace('title: Sales', 'title: Ventes à Montréal');
+    expect(validateModelDraft(sales, draft.replace(/\n/g, '\r\n'))).toEqual(validateModelDraft(sales, draft));
+  });
+
   it.each([19, 20, 200, 201])('checks the repository description boundary at %i characters', (length) => {
     const draft = sales.replace(/description: .*/, 'description: ' + 'a'.repeat(length));
     const validate = () => validateModelDraft(sales, draft);
@@ -261,10 +266,90 @@ describe('validateModelDraft', () => {
     expect(() => validateModelDraft(sales, draft)).toThrow(Error);
   });
 
-  it('never returns source text in parser errors', () => {
-    const malformed = 'views: [private_marker';
-    const action = () => validateModelDraft(sales, malformed);
-    expect(action).toThrow(/valid YAML/);
-    expect(action).not.toThrow(/private_marker/);
+  const duplicate = 'Duplicate key. Keep just one entry with this name.';
+  const syntax = 'Use one valid YAML document without duplicate keys, directives, tags, anchors or aliases.';
+  const identifier =
+    'Use a lowercase letter followed by lowercase letters, digits or underscores, up to 63 characters.';
+
+  it.each<[string, number, number, string?]>([
+    ['views: [private_marker', 1, 23, 'Use valid YAML. Check indentation and closing brackets or braces.'],
+    ['# comment\r\n{é😀: secret, é😀: hidden}', 2, 15, duplicate],
+    [sales.replace('Sales', 'Sales\n    title: private_marker'), 4, 5, duplicate],
+    ['views:\n\t- name: private_marker', 2, 1, 'Use spaces for YAML indentation. Remove the tab.'],
+    [sales.replace('Sales', '!!str private_marker'), 3, 12],
+    [sales.replace('Sales', '&private_marker Sales'), 3, 12],
+    [sales.replace('views:', 'views: &private_marker'), 1, 8],
+    [sales.replace('Sales', '*private_marker'), 3, 12],
+    [sales.replace('Sales', 'Sales\n    <<: private_marker'), 4, 5],
+    ['# comment\n%YAML 1.1\n---\n' + sales, 2, 1],
+  ])(
+    'locates invalid YAML without echoing parser diagnostics or source %#',
+    (draft, line, column, message = syntax) => {
+      expect(() => validateModelDraft(sales, draft)).toThrow(new Error(`Line ${line}, column ${column}. ${message}`));
+    },
+  );
+
+  it.each<[string, number, number, string]>([
+    [
+      sales.replace('Sales', '"private_marker@"'),
+      3,
+      12,
+      'Use short, single-line plain text without code or templates (title up to 160 characters, description 20 to 200).',
+    ],
+    [
+      '# note\n' + sales.replace(/description: .*/, 'description: short'),
+      5,
+      18,
+      'Use a description of 20 to 200 characters.',
+    ],
+    [sales.replace('category, brand', 'category, private.bad'), 10, 30, identifier],
+    [sales.replace('name: name', 'name: Private'), 10, 44, identifier],
+    [sales.replace('alias: product', 'alias: Private'), 10, 57, identifier],
+    [sales.replace('alias: product', 'alias: "null"'), 10, 57, 'Use an alias other than true, false or null.'],
+    [
+      sales.replace('ordered_at, revenue', 'ordered_at, ordered_at, revenue'),
+      7,
+      32,
+      'Keep every policy member and its original alias. Do not reuse policy names.',
+    ],
+    [
+      sales.replace('alias: product', 'alias: shared').replace('alias: order_id', 'alias: shared'),
+      12,
+      38,
+      "Use unique member names across the view. Do not reuse another member's original name.",
+    ],
+    [
+      sales.replace('category, brand', 'category, category, brand'),
+      10,
+      30,
+      'Keep includes in their original cube and order. Only remove, restore or alias original members.',
+    ],
+    [
+      sales.replace('[category, brand, {name: name, alias: product}]', '[]'),
+      10,
+      19,
+      'Keep at least one member in each join path.',
+    ],
+  ])('locates the offending draft value on CRLF lines %#', (draft, line, column, message) => {
+    const validate = () => validateModelDraft(sales, draft.replace(/\n/g, '\r\n'));
+    expect(validate).toThrow(new Error(`Line ${line}, column ${column}. ${message}`));
+  });
+
+  it('does not attribute original model errors or missing values to a draft position', () => {
+    expect(() => validateModelDraft('views: [private_marker', sales)).toThrow(new Error(syntax));
+    expect(() => validateModelDraft(sales.replace('alias: product', 'alias: Private'), sales)).toThrow(
+      new Error(identifier),
+    );
+    expect(() => validateModelDraft(sales, sales.replace('    title: Sales\n', ''))).toThrow(
+      /^Use short, single-line plain text/,
+    );
+  });
+
+  it('keeps size errors unlocated for oversized submissions and generated exports', () => {
+    const limit = 64 * 1024;
+    const padded = sales + '# ' + 'x'.repeat(limit - Buffer.byteLength(sales) - 3) + '\n';
+    const sizeError = new Error('Keep the view YAML under 64 KiB.');
+    expect(() => validateModelDraft(sales, padded + '\n')).toThrow(sizeError);
+    expect(() => validateModelDraft(padded, sales.replace('Sales', 'A'.repeat(160)))).toThrow(sizeError);
   });
 });

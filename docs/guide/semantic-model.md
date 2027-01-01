@@ -60,6 +60,12 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Use the command shown after download to [compile the saved draft](#compile-a-downloaded-view). Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Find a validation error
+
+If **Validate** or **Save draft** identifies a problem in your YAML, choose **Go to line** with the indicated number. The editor moves the cursor to that line and column. Correct the text and validate again. For example, if a second `title` appears under the same view, the error points to the duplicate key. Remove that entry or combine the titles.
+
+The link disappears when you edit the text. A failed save leaves your edits in the editor and the shared revision unchanged. Some issues, including a missing required field or an oversized document, have no single location. Compare with **Original YAML** to find the difference.
+
 ### Review earlier drafts
 
 Open **Revision history** under the selected view. The newest 20 saves appear first. Use **Older** and **Newer** to browse the rest. The name comes from the author’s last recorded sign-in at or before the save. **Unknown author** means there was no usable name.

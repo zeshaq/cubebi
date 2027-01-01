@@ -22,8 +22,15 @@
   overflow-wrap: anywhere;
 }
 
-.model-editor-preview > button {
+.model-editor-preview > button,
+.model-editor-workspace > button {
   justify-self: start;
+}
+
+.model-editor-measure {
+  position: fixed;
+  visibility: hidden;
+  width: max-content;
 }
 
 .model-editor-preview .model-editor-row {
@@ -61,6 +68,11 @@
   width: 100%;
   max-height: 60vh;
   overflow: auto;
+}
+
+.model-editor pre,
+.model-editor textarea,
+.model-editor .model-editor-measure {
   white-space: pre;
   font: 0.9375rem/1.5 ui-monospace, monospace;
   tab-size: 2;
@@ -155,7 +167,8 @@
     min-width: 0;
   }
 
-  .model-editor textarea {
+  .model-editor textarea,
+  .model-editor .model-editor-measure {
     font-size: 1rem;
   }
 }
