@@ -11776,3 +11776,9 @@ The checks include duplicate keys, invalid aliases, Unicode, Windows line ending
 The [patch download](/guide/semantic-model#download-a-git-patch) targets a fixed view path and includes full context. The exporter preserves untouched source lines, including folded descriptions and policy comments, while retaining the check that the resulting YAML matches the validated model. The editor refuses a stale or changed base.
 
 Both sample views passed Git checks in disposable repositories. The tests applied and reversed a single alias change and refused an unrelated change to the base. The desktop and narrow browser downloads of a sample title edit matched the same checked patch. Its YAML compiled in the isolated warehouse and both shipped examples passed for seven sample identities.
+
+## 2027-01-02 · Check a date field in a model draft
+
+The [query preview](/guide/semantic-model#try-a-query-before-saving) can show the latest ten periods for a date field under its draft name. Choosing another interval clears the result. A new query runs only on request.
+
+Tests cover all five intervals, dates excluded by the current metadata, renamed measures and dimensions, rejected selections and the ten-row limit. Desktop and narrow browser runs exercise a monthly result, switching to quarters and returning to an aggregate. A separate run matched all 105 combinations of three measures, five intervals and seven sample identities against PostgreSQL, including masked cost and empty results.

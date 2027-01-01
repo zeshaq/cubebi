@@ -88,7 +88,7 @@ const server = createServer((req, res) => {
         ...(req.method !== 'GET' && { previewMembers: [
           { draft:'sales.net_sales', live:'sales.revenue' },
           { draft:'sales.item', live:'sales.product' },
-          { draft:'sales.ordered_at', live:'sales.ordered_at' },
+          { draft:'sales.purchased', live:'sales.ordered_at' },
           { draft:'sales.missing', live:'sales.no_longer_available' },
         ] }),
         certified: req.method === 'PUT' ? { checked: 7, affected: [], reviewRequired: false }
@@ -280,6 +280,11 @@ const server = createServer((req, res) => {
       }
       body = result(query, api.get('/api/dashboards/3') === tabbed ? printCategories : undefined);
       if (draftPreviewResponse === 'empty') body.results[0].data = [];
+      if (draftPreviewResponse === 'latest') {
+        // Return only the qualified time key with more rows than the client should display.
+        body.results[0].data.reverse();
+        for (const row of body.results[0].data) delete row['sales.ordered_at'];
+      }
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(body));
@@ -721,7 +726,7 @@ async function journey() {
     await page.click(box + ' button', 'Try a query');
     await page.waitFor(() => document.querySelectorAll('.model-editor-preview select').length === 2, 'draft query choices');
     assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.model-editor-preview select')]
-      .map(s => [...s.options].map(o => o.value))), [['sales.net_sales'], ['', 'sales.item']]);
+      .map(s => [...s.options].map(o => o.value))), [['sales.net_sales'], ['', 'sales.item', 'sales.purchased']]);
     await page.choose(box + ' label:nth-child(2) select','sales.item (from sales.product)');
     assert.equal(loads.length, queriesBefore);
     await page.click(box + ' button', 'Run preview');
@@ -736,10 +741,38 @@ async function journey() {
     assert.deepEqual(await page.texts(box + ' tbody tr:first-child td'), ['Travel case','120']);
     await page.noOverflow();
     await checkContrast(page, 'Draft query preview');
-    await page.choose(box + ' label:nth-child(2) select','No grouping');
+    await page.choose(box + ' label:nth-child(2) select','sales.purchased (from sales.ordered_at)');
+    const interval = box + ' label:nth-child(3) select';
     assert.equal(await page.count(box + ' table'), 0);
     assert.equal(loads.length, queriesBefore + 1);
+    assert.equal(await page.eval(s => document.querySelector(s).value, interval), 'month');
     try {
+      draftPreviewResponse = 'latest';
+      await page.click(box + ' button', 'Run preview');
+      await page.waitFor(() => document.querySelector('.model-editor-preview tbody'), 'monthly preview');
+      const byMonth = loads.at(-1);
+      assert.deepEqual(byMonth.timeDimensions, [{ dimension: 'sales.ordered_at', granularity: 'month' }]);
+      assert.deepEqual(byMonth.order, { 'sales.ordered_at': 'desc' });
+      assert.deepEqual(byMonth.measures, ['sales.revenue']);
+      assert.deepEqual(byMonth.dimensions, []);
+      assert.equal(byMonth.limit, 10);
+      assert.equal(byMonth.timezone, 'UTC');
+      assert.deepEqual(await page.texts(box + ' caption'), ['Newest periods first · UTC']);
+      assert.deepEqual(await page.texts(box + ' th'), ['sales.purchased (month)', 'sales.net_sales']);
+      assert.deepEqual(await page.texts(box + ' tbody tr:first-child td'), ['Dec 2025', '320']);
+      assert.equal(await page.count(box + ' tbody tr'), 10);
+      await page.noOverflow();
+      await page.choose(interval, 'quarter');
+      assert.equal(await page.count(box + ' table'), 0);
+      assert.equal(loads.length, queriesBefore + 2);
+      await page.click(box + ' button', 'Run preview');
+      await page.waitFor(() => document.querySelector('.model-editor-preview tbody'), 'quarterly preview');
+      assert.equal(loads.at(-1).timeDimensions[0].granularity, 'quarter');
+      assert.deepEqual(await page.texts(box + ' tbody tr:first-child td'), ['Q4 2025', '210']);
+      await page.choose(box + ' label:nth-child(2) select','No grouping');
+      assert.equal(await page.count(interval), 0);
+      assert.equal(await page.count(box + ' table'), 0);
+      assert.equal(loads.length, queriesBefore + 3);
       draftPreviewResponse = 'deny';
       page.allowStatus('/cubejs-api/v1/load',403);
       await page.click(box + ' button', 'Run preview');

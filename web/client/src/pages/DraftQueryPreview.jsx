@@ -33,7 +33,9 @@ function Results({ selection }) {
   if (!rows.length) return <p role="status">No rows returned.</p>;
   return (
     <table>
-      <caption>Query preview · up to {previewLimit} rows</caption>
+      <caption>{selection.query.timeDimensions
+        ? 'Newest periods first · UTC'
+        : 'Query preview · up to ' + previewLimit + ' rows'}</caption>
       <thead><tr>{selection.columns.map(({ draft }) =>
         <th scope="col" key={draft}>{draft}</th>)}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={index}>

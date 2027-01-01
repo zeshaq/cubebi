@@ -117,9 +117,11 @@ Joins, subqueries, wildcards and other expressions can hide dependencies. An emp
 
 ### Try a query before saving
 
-After **Validate** or **Save draft**, choose **Try a query**. Pick one measure and, optionally, a non-time dimension under **Group by**. The choices are limited to included members available in the running view. Choose **Run preview** to request up to ten rows in UTC with your current access. The normal row policies and masking apply. With no grouping you see one aggregate when data is available.
+After **Validate** or **Save draft**, choose **Try a query**. Pick one measure and, optionally, a dimension under **Group by**. The choices are limited to included members available in the running view. Choose **Run preview** to request up to ten rows in UTC with your current access. The normal row policies and masking apply. With no grouping you see one aggregate when data is available.
 
-For example, rename the `product` alias in `sales` to `item` and validate. Choose `sales.revenue` and group by `sales.item`. The table uses the draft name `sales.item` for the current `sales.product` values. Changing a selection clears the table. Editing the YAML clears the preview until you validate again.
+For example, rename the `product` alias in `sales` to `item` and validate. Choose `sales.revenue` and group by `sales.item`. The table uses the draft name `sales.item` for the current `sales.product` values.
+
+For a trend, choose a date such as `sales.ordered_at` or its new alias. **Interval** starts at **month**. You can also choose day, week, quarter or year. Run the preview to see the ten most recent periods with data, newest first. The column heading shows the draft name and interval. Changing the measure, grouping or interval clears the results until you run the preview again. Editing the YAML clears the preview until you validate again.
 
 The preview only translates public names. It cannot test a changed calculation, compile the draft, or establish that the new files will deploy. Check that the installed model matches the bundled original before interpreting a result. Use the [separate copy checks](#compile-a-downloaded-view) to test the exported YAML.
 
