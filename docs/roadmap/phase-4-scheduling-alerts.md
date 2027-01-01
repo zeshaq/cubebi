@@ -65,7 +65,7 @@ trusted or ignored.
 | 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link | S | 4.5.2, 4.3.1 | ☐ |
 | 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ✅ |
 
-[Report alerts](/guide/report-alerts) support manual checks and keep state across checks. Scheduling, a visible history and message delivery remain open.
+[Report alerts](/guide/report-alerts#check-history) keep the latest 30 manual outcomes per condition and show how far a match crossed its threshold. Scheduling and message delivery with a report link remain open.
 
 ### 4.6 Inbox
 
@@ -112,3 +112,5 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
   (2) **4.1.3 and 4.2.3:** the owner is told of a failed run in the inbox, and a render ticket is bound to the person who receives the file.
   (3) **4.4.2:** recipients are people of this install; external addresses are not built, with or without an Admin's permission, until the owner decides otherwise. Each recipient gets the file made with their own access, so "per-recipient data" is no longer out of scope.
   (4) **Exit criterion 3** is reworded to match; its 24 hours are the owner's own answer of 2026-12-22 (plan 4.4).
+
+- 2027-01-01 · For 4.5.4, added owner-only check history and crossing amounts on standalone reports. History follows the same access and query changes as the numerical baseline. No schedules or notifications were added.

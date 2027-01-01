@@ -1,11 +1,32 @@
-import { describeCheck } from './alertResult.js';
+import { checkOutcome, describeCheck } from './alertResult.js';
 
-export default function AlertResult({ result }) {
-  const [title, ...lines] = describeCheck(result);
+function CheckTime({ checkedAt }) {
+  return <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleString()}</time>;
+}
+
+export function CheckHistory({ checks, condition }) {
+  if (!checks?.length) return null;
+  const summary = `Check history (${checks.length}) · ${checkOutcome(checks[0])}`;
+  return (
+    <details className="small">
+      <summary style={{ cursor: 'pointer' }} aria-label={`${summary} for ${condition}`}>{summary}</summary>
+      <ol>
+        {checks.map(check => (
+          <li key={check.checkedAt}>
+            <CheckTime checkedAt={check.checkedAt} /> · {checkOutcome(check)}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+export default function AlertResult({ result, rule }) {
+  const [title, ...lines] = describeCheck(result, rule);
   return (
     <div className="alert-check" role="status">
       <strong>{title}</strong>
-      <span className="muted small">Checked <time dateTime={result.checkedAt}>{new Date(result.checkedAt).toLocaleString()}</time></span>
+      <span className="muted small">Checked <CheckTime checkedAt={result.checkedAt} /></span>
       {lines.map(line => <span key={line}>{line}</span>)}
     </div>
   );

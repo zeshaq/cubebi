@@ -6,7 +6,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 - **SMTP email** goes only to the schedule owner's verified address. It contains a sign-in link to the live report, which shows current data when opened.
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
-- [Report alerts](/guide/report-alerts) have no schedule or notifications. Choose **Check now** to see the result yourself.
+- [Report alerts](/guide/report-alerts) have no schedule or notifications. Choose **Check now** to see the result and **Check history** for the last 30 outcomes.
 
 ## Schedule a report
 

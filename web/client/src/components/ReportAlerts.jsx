@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import Button from '../ui/Button.jsx';
-import AlertResult from './AlertResult.jsx';
+import AlertResult, { CheckHistory } from './AlertResult.jsx';
 import Field from '../ui/Field.jsx';
 
 const reasons = {
@@ -49,17 +49,34 @@ function AlertEditor({ reportId }) {
     return () => controller.abort();
   }, [path, retry]);
 
+  function showError(error) {
+    // A change to the report, access or alert list invalidates the open panel.
+    if ([401, 403, 404, 409].includes(error.status)) {
+      setResults({});
+      setData(null);
+    }
+    setError(error.message);
+  }
+
   async function check(id) {
     if (busy) return;
+    function replaceChecks(checks) {
+      setData(old => ({
+        ...old,
+        items: old.items.map(item => item.id === id ? { ...item, checks } : item),
+      }));
+    }
     setBusy(true);
     setChecking(id);
     setResults(old => ({ ...old, [id]: null }));
     setError('');
     try {
       const result = await api.post(path + '/' + id + '/check', {});
+      replaceChecks(result.checks);
       setResults(old => ({ ...old, [id]: result }));
     } catch (e) {
-      setError(e.message);
+      replaceChecks([]);
+      showError(e);
     } finally {
       setChecking(null);
       setBusy(false);
@@ -82,7 +99,8 @@ function AlertEditor({ reportId }) {
         setValue('');
       }
     } catch (e) {
-      setError(e.message);
+      if (e.status === 409 && !id) setError(e.message);
+      else showError(e);
     } finally {
       setBusy(false);
     }
@@ -117,7 +135,7 @@ function AlertEditor({ reportId }) {
       </p>}
       {error && <p role="alert">{error}</p>}
       <p role="status">{data.items.length} saved on this report</p>
-      {data.items.map(({ id, measure: name, rule }) => (
+      {data.items.map(({ id, measure: name, rule, checks }) => (
         <div key={id}>
           <div className="row">
             <span style={{ overflowWrap: 'anywhere' }}>{name} · {describe(rule)}{!data.measures.includes(name) && ' · No longer available'}</span>
@@ -128,7 +146,8 @@ function AlertEditor({ reportId }) {
             )}
             <Button variant="link-danger" disabled={busy} aria-label={`Remove alert ${id} for ${name}`} onClick={() => save(id)}>Remove</Button>
           </div>
-          {results[id] && <AlertResult result={results[id]} />}
+          {results[id] && <AlertResult result={results[id]} rule={rule} />}
+          <CheckHistory checks={checks} condition={`${name} · ${describe(rule)}`} />
         </div>
       ))}
     </>
@@ -139,7 +158,7 @@ export default function ReportAlerts({ reportId }) {
   const [opened, setOpened] = useState(false);
   if (currentMe()?.governed) return null;
   return (
-    <details className="card" onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
+    <details className="card" onToggle={e => setOpened(e.currentTarget.open)}>
       <summary style={{ cursor: 'pointer' }}>Alerts</summary>
       {opened && <AlertEditor key={reportId} reportId={reportId} />}
     </details>

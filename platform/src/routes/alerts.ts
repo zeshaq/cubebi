@@ -1,6 +1,6 @@
 // A definition belongs to one person and watches the report as saved.
 // Only report and definition IDs go to audit. There is no scheduler here.
-import { checkAlert, type StoredCheck, type AlertLoad } from '../alerts/check.js';
+import { checkAlert, visibleChecks, type StoredCheck, type AlertLoad } from '../alerts/check.js';
 import { queryHash } from '../alerts/state.js';
 import { sessionOf } from '../session.js';
 import type { Express } from 'express';
@@ -26,7 +26,8 @@ export const ALERT_SQL = {
     WHERE report_id=$1 AND owner_sub=$2 AND id=$3`,
   save: `UPDATE report_alerts SET generation=generation+1,basis=$5,check_state=$6,earlier=$7
     WHERE report_id=$1 AND owner_sub=$2 AND id=$3 AND generation=$4`,
-  list: 'SELECT id, measure, rule FROM report_alerts WHERE report_id=$1 AND owner_sub=$2 ORDER BY id',
+  list: `SELECT id, measure, rule, basis, check_state FROM report_alerts
+    WHERE report_id=$1 AND owner_sub=$2 ORDER BY id`,
   lock: 'SELECT pg_advisory_xact_lock(73113, hashtext($1))',
   watched: `SELECT r.id, r.folder_id, r.owner_sub FROM report_alerts a
     JOIN reports r ON r.id=a.report_id WHERE a.owner_sub=$1`,
@@ -56,10 +57,20 @@ export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHo
       const data = await inSnapshot(pool, async (db) => {
         const report = await reportFor(db, who, id, false);
         if (who.sub === null) return { items: [], measures: [], reason: null, viewAs: true };
-        const items = (await db.query<SavedAlert>(ALERT_SQL.list, [id, who.sub])).rows;
+        const session = sessionOf(res);
+        if (!session) throw new HttpError(401, 'Not signed in');
+        const { rows } = await db.query<SavedAlert & Pick<StoredCheck, 'basis' | 'check_state'>>(ALERT_SQL.list, [
+          id,
+          who.sub,
+        ]);
         const result = alertTarget(report);
         return {
-          items,
+          items: rows.map((row) => ({
+            id: row.id,
+            measure: row.measure,
+            rule: row.rule,
+            checks: 'target' in result ? visibleChecks(session, id, result.target, row) : [],
+          })),
           measures: 'target' in result ? result.target.measures.filter((m) => m.length <= 255) : [],
           reason: 'reason' in result ? result.reason : null,
           viewAs: false,
