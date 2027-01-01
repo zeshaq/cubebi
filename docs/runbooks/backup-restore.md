@@ -16,9 +16,12 @@ on an empty `keycloak` beside a set-aside one; after every failure the realms, t
 what they were. The restore blocks' check of the stack's images, and the Keycloak restore's version check, are also
 tested with a stand-in `docker` (`./scripts/test-restore-runbook.sh --self-test`).
 
-If the [optional worker](../guide/jobs) is enabled, stop it before a restore or put-back with
+**For standalone HTTPS with deliveries**, follow the [isolated procedure](version-upgrade#verify-the-isolated-https-profile) before backup, restore or rollback. Keep the overlay list and verified images. The commands on this page target the development stack and can restart services. Keep the HTTPS entry and worker stopped until you [match receipts](version-upgrade#reconcile-delivery-receipts) and resolve any uncertainty.
+
+On the base development stack with the [optional worker](../guide/jobs), stop it before a restore or put-back with
 `docker compose -f docker-compose.yml -f docker-compose.worker.yml stop worker`. Start it again only
-after checking the restored schedules and verifying both databases. The backup and restore omit the
+after verifying both databases and matching the restored schedules and accepted requests to the
+independent delivery record. Never resend confirmed work. The backup and restore omit the
 disposable `cubebi_jobs` schema. Restore onto a working installation at the target revision, including
 its queue schema from migration 0015. The worker rebuilds queue entries from the restored public tables.
 Restoring a backup can repeat work completed since that backup.
@@ -40,7 +43,8 @@ change to a marked block is reviewed as code, at the standard tier or above.
 
 ## Backup and restore commands
 
-Use a trusted, unchanged checkout of the deployed revision. Stop the optional worker and follow the checks for
+For standalone HTTPS, use the [staged procedure](version-upgrade#verify-the-isolated-https-profile).
+For the base stack, use a trusted, unchanged checkout of the deployed revision. Stop the optional worker and follow the checks for
 the chosen database below. In an exported rehearsal copy, set its numbered `CUBEBI_SLOT` and run
 `./scripts/backup.sh`. Keep the printed stamp. For an approved live operation in the main checkout only,
 use slot 0 and place `--live` immediately after the script name on **each** invocation.

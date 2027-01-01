@@ -32,7 +32,7 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 - Developers and Admins can filter query history and open a slow query from Performance. Migration 0018 adds queue wait and cache information where Cube reports it.
 - Admins can inspect job runs and schedules. With migration 0019 the worker tells owners about terminal failures in their inbox.
 - Inbox notifications for direct shares, with unread counts and access checks when opened.
-- A next-five-runs preview on Reports, plus an optional PostgreSQL worker with retry, recovery and operator controls. Actual deliveries and alerts remain in development.
+- A next-five-runs preview on Reports and an optional PostgreSQL worker with retry, recovery and operator controls. The [standalone delivery profile](docs/runbooks/standalone.md) supports daily and manual report links. Enable mail only after checking the relay and recipient.
 - Operator service status reports with private health checks and queue depth. Migrations 0015–0017 add queue, schedule, job and notification storage.
 - Stop waiting now requests cancellation of the caller's own Cube queue entries. Database execution may continue after removal from the queue.
 
@@ -71,7 +71,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Upgrading
 
-- Migration 0033 carries the acceptance time across delivery handoff. Reconcile pending deliveries and pause writes before an upgrade. Returning across the migration requires matching database backups, images and configuration.
+- The standalone upgrade from `phase-0` uses application migrations 0001–0033 and Keycloak realm scripts 0001–0007. Rehearse [saved content and worker rollback](docs/runbooks/standalone-v1-assessment.md#first-release-recovery-baseline) separately.
+- Migration 0033 carries the acceptance time across delivery handoff. For standalone HTTPS, [stop the worker and entry](docs/runbooks/version-upgrade.md#stage-the-isolated-restart) before backup or rollback. Retain receipts outside the restored databases. Reconcile every request before dispatch. Returning across the migration requires matching database backups, images and configuration.
 
 - Back up the application database, Keycloak, configuration and warehouse before upgrading. Review new environment settings and reserve port 18456 for the Keycloak admin console.
 - Migrations 0002–0013 add sessions, audit history, report and dashboard changes, folders and permissions. Check grants on existing content after migration 0009. Migration 0013 records the initial publication of existing dashboards.

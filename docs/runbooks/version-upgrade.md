@@ -11,7 +11,15 @@ export CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0
 ./scripts/rehearse-rebuild.sh --upgrade-from phase-0 "$(git rev-parse HEAD)"
 ```
 
-On 24 December 2026 the upgrade from `phase-0` to `63df85c` applied migrations through 0013, preserved the seeded content hash across redeployment and passed all 209 verification checks. Rehearse each new target separately.
+The [first-release baseline](standalone-v1-assessment#first-release-recovery-baseline) uses `phase-0` for saved content and the preserved `705ecb3` images for a separate worker rollback. The tag has no delivery worker. Rehearse both against the same frozen candidate.
+
+On 1 January 2027 the tagged copy reached `d3b8fbb` with matching application checksums through 0033 and realm checksums through 0007. The original dashboard content matched across the upgrade and unchanged restart. All 211 startup checks passed, then eight browser checks failed. After the [test correction](standalone-v1-assessment#first-release-recovery-baseline), a fresh installation and a clean tagged upgrade to `a9f08ca` each passed 352 browser and 374 restore checks. These rehearsals built from source. Check the intended archive and each installation’s own data separately.
+
+For a `phase-0` upgrade, the content hash accounts for renamed fields and new defaults. It excludes generated report IDs (`uid`), dashboard documents, slugs, drafts, revision and publication fields, and version history. Check the generated fields separately.
+
+- Verify the generated dashboard document, tile order and positions, report links and initial published version. Migration 0012 leaves old dashboards without a slug.
+- Check [keyboard navigation](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh) against the saved settings. Migration 0010 starts with cross-filtering off. The current demo seed enables it. Preserve the original setting during an upgrade.
+- Review [legacy access grants](/decisions/0041-content-permissions) before allowing access. Migration 0009 gives `everyone` the `full` content grant on top-level folders and unfiled dashboards and reports. Confirm the intended audience and check the effective permissions as a restricted user.
 
 ## Verify the isolated HTTPS profile
 
@@ -29,7 +37,7 @@ Keep mail on local test endpoints. Disable provider calls. The ordinary
    receipts from the local test sink. [Capture the delivery ledger](#reconcile-delivery-receipts)
    at the backup boundary and again before any rollback. Preserve the original volumes,
    old images, TLS material and private settings. Take matching backups of both databases
-   and prove recovery on a separate empty copy. Include a plan for warehouse data and
+   and prove recovery on a separate empty copy. Plan [warehouse recovery](#recover-the-warehouse) and account for
    work accepted after the backup.
    The [base backup and restore blocks](backup-restore) select the development stack and
    restart services. Do not run those blocks unchanged on the isolated profile. Stop if a
@@ -185,8 +193,8 @@ Restoring the backup makes the first request pending again and loses the second.
 If the first runs again, the log shows two receipts for two requests. Equal
 counts hide a duplicate for the first and a missing receipt for the second.
 
-On a disposable rehearsal, check that a **Remove schedule** action for a
-pending manual request preserves the cancellation record. On schema 0033,
+With the owner’s approval for a disposable test, use **Remove schedule**
+on a pending manual request and check the cancellation record. On schema 0033,
 look for the original request ID and planned time, a null schedule ID, no
 start time, status `refused` and reason `target_gone`. Match that record to
 the request and its earlier receipt. Keep the receipt in the reconciliation
@@ -194,11 +202,35 @@ even though the restored history shows a refusal. Removing the schedule
 also stops future occurrences. Never apply this action to other schedules
 without a decision about their future runs.
 
-Keep the worker stopped if the restored state could repeat a delivery or
-omit accepted work. Record the affected requests and agree on a resolution
-with the owner. Verify the result against the retained receipts before
-dispatch resumes. After worker startup, check the ledger and new receipts
-again before opening access.
+For **standalone v1.0 recovery**, keep the worker and entry stopped while any
+outcome is uncertain. Never resend a confirmed delivery. For each request
+that needs replay or cancellation, record the evidence and obtain explicit
+owner approval for that action. Obtain separate approval for each schedule
+change, including its effect on future occurrences. The [receiver test](standalone-v1-assessment#rollback-with-a-local-mail-receiver) used
+disposable schedules. Its outcome gives no permission to remove others.
+
+Record the owner’s decision, time and result alongside the retained receipts.
+Verify the ledger before resuming dispatch and check for new receipts again
+after worker startup, before opening access.
+
+### Recover the warehouse
+
+Application and Keycloak backups omit the warehouse. Record the source,
+consistent backup boundary and final recovery cutoff in UTC. Retain the
+warehouse backup, its checksum and any later inputs outside the restored
+databases. For the unchanged sample, keep the original seed date. A seed
+alone cannot recover added sales or edits.
+
+Restore to an empty copy, check the backup state and apply verified batches
+in order through the cutoff. Check edits to existing rows as well as new
+orders. Compare all four sales tables by key and value, then compare
+order counts, units, revenue and cost by country, month, channel and status.
+Verify read-only access for the warehouse reader. Stop on any missing batch,
+unexpected state or mismatch.
+
+The [synthetic exercise](standalone-v1-assessment#synthetic-warehouse-recovery)
+requires an exact match. For real data, agree on the maximum tolerable loss of
+writes, backup source and replay method with the owner before any rollout.
 
 ## Cutover and rollback
 

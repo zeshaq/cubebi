@@ -213,12 +213,22 @@ async function journey() {
     assert.equal(await page.eval(() => [...document.querySelectorAll('.tile [role="img"]')].filter(el => el.querySelector('svg path')).length), 5);
     if (width === 'desktop') await visual(page);
     const before = loads.length;
-    await demoJourney(page, journeyStart);
+    await demoJourney(page, { crossFilter: true, since: journeyStart });
     const selected = loads.slice(before).filter(q => q.filters?.some(f => f.member === 'sales.product' && f.values[0] === 'Travel case'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.category') && q.timeDimensions?.[0].dateRange === 'last 90 days'));
     assert.ok(selected.some(q => q.dimensions?.includes('sales.order_id') &&
       q.filters.some(f => f.member === 'sales.revenue' && f.operator === 'measureFilter')));
     if (width === 'narrow') await chartFit(page);
+    // The same keyboard path must still drill when a legacy layout has no
+    // cross-filter actions. Keep the enabled fixture and its query checks above.
+    api.set('/api/dashboards/1', { ...dashboard, layout: { ...dashboard.layout, crossFilter: false } });
+    try {
+      const since = page.requests.length;
+      await page.goto('#/dashboards/1');
+      await demoJourney(page, { crossFilter: false, since });
+    } finally {
+      api.set('/api/dashboards/1', dashboard);
+    }
     await retailJourney(page, loads);
     for (const [route, title] of [['home', 'Home'], ['dashboards', 'Dashboards'], ['reports', 'Saved reports'], ['reports/7', 'Top products']]) {
       if (width === 'desktop' && !route.includes('/')) {

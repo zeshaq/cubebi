@@ -671,7 +671,13 @@ The static job runs the built client in Chromium. The container has only loopbac
 definitions from `scripts/seed-demo.sh` with fixed local API and Cube responses, including fixed dates. A new demo seed
 enables cross-filtering. Existing dashboards keep their settings. The browser chooses Last 90 days, filters by product,
 opens the underlying orders and returns to the selected measure. CI checks the queries for another tile and the detail
-rows. The full-stack dashboard check on a fresh copy uses the same keyboard sequence.
+rows. The fixture repeats the keyboard drill with cross-filtering off. In that mode the highlight checkbox
+and the Filter and Exclude actions must be absent. Both modes must return focus to the selected measure
+without saving changes.
+
+The full-stack check reads the published dashboard’s `layout.crossFilter` through the viewer API before
+checking keyboard actions and tab order. This covers both the current seed and dashboards migrated from
+`phase-0`, which default to cross-filtering off. A missing or non-boolean setting fails the check.
 
 At both widths, a second dashboard fixture combines a country control, a time-grain switcher and a product cross-filter.
 Chromium leaves the dashboard and opens its copied address. CI verifies the restored quarterly query contains both
