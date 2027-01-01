@@ -25,7 +25,7 @@ Local mail capture and simulated AI runs leave external delivery and paid model 
 
 The pilot at [dc54d41](https://github.com/zeshaq/cubebi/commit/dc54d419dd99c32b135f5234230981c3c821ffe7) served the login form over trusted HTTPS with HSTS and a secure sign-in cookie in Chromium, Firefox and Linux WebKit. The guest recovered after reboot. A disposable copy passed password change, directory, worker identity and logout tests. The recipient confirmed inbox delivery of the single approved test message containing a synthetic report link. DeepSeek Flash answered synthetic requests, including a streamed reply. No recurring schedule was created on the pilot.
 
-Those browser checks ended at the login form and did not cover native Safari or cookie partitioning. A streamed reply shows connectivity. Model quality still needs a separate evaluation.
+Those browser checks ended at the login form and did not cover native Safari or cookie partitioning. The streamed reply confirmed connectivity. The [later quality evaluation](/history/evals/2027-01-01-calendar) covered a separate build (`5471333`) with synthetic data. Keep AI disabled.
 
 ### Private standalone candidate
 

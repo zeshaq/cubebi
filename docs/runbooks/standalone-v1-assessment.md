@@ -413,8 +413,8 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | --- | --- | --- |
 | 1.8.3 | The build record links authentication, policies, masking, audit and [content permissions](/decisions/0041-content-permissions) to the regression evidence. | Leave the phase open pending the separate private acceptance under 1.8.11. |
 | 3.3.4 | **Complete for DeepSeek Flash.** Eight role and context checks kept private details outside the stable instructions. The [live usage record](/history/evals/2026-12-30#scoring-and-accounting) confirms cache reads. | Other providers were outside this evaluation. |
-| 3.6.2 | Offline grading and database truth checks passed. The lab used an isolated, budgeted evaluation harness. | Complete the supported live runner and its independent grading path. |
-| 3.6.3 | The [sample evaluation](/history/evals/2026-12-30) and [follow-up](/history/evals/2026-12-31) record repetitions and scores. | Complete independent grading and resolve the shared O5 decision. |
+| 3.6.2 | The lab checked numerical answers against database results and used DeepSeek V4 Pro to grade Flash responses. | The supported runner still lacks a paid mode. |
+| 3.6.3 | The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed 90 numerical checks and 66 independent reviews. | Decide the [shared pass threshold (O5)](/roadmap/#decisions-needed-before-a-phase-starts). |
 | 3.6.4 | CI supports the offline rehearsal and preflight. | Comparing model scores requires the approved baseline. |
 | 3.10.1 | **Complete.** The [chat guide](/guide/chat-history), [configuration](/guide/agent-config), limits, off switch and architecture cover the supported profile. | None for this documentation task. |
 | 3.10.2 | Admin and Viewer checks exercise disabled AI. A separate evaluation used ten synthetic identities. | Complete governed acceptance of the enabled profile. |
