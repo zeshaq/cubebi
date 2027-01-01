@@ -74,6 +74,8 @@ describe('validateModelDraft', () => {
     expect(result.exportYaml).not.toContain('ignored comment');
     expect(result.removed).toEqual([]);
     expect(result.added).toEqual([]);
+    expect(result.previewMembers.length).toBeGreaterThan(0);
+    expect(result.previewMembers.every(({ draft, live }) => draft === live)).toBe(true);
     expect(validateModelDraft(original, result.yaml)).toEqual(result);
   });
 
@@ -90,6 +92,11 @@ describe('validateModelDraft', () => {
     expect(result.exportYaml).toContain('includes: [cost, gross_margin]');
     expect(result.removed).toEqual(['sales.revenue', 'sales.units', 'sales.product']);
     expect(result.added).toEqual(['sales.net_sales2', 'sales.product_name']);
+    expect(result.previewMembers.filter(({ draft, live }) => draft !== live)).toEqual([
+      { draft: 'sales.net_sales2', live: 'sales.revenue' },
+      { draft: 'sales.product_name', live: 'sales.product' },
+    ]);
+    expect(result.previewMembers.some(({ live }) => live === 'sales.units' || live === 'sales.name')).toBe(false);
     expect(validateModelDraft(sales, result.yaml)).toEqual(result);
   });
 
@@ -98,6 +105,14 @@ describe('validateModelDraft', () => {
     const validate = () => validateModelDraft(sales, draft);
     if (length < 20 || length > 200) expect(validate).toThrow(/20 to 200/);
     else expect(parse(validate().exportYaml)).toEqual(parse(draft));
+  });
+
+  it('keeps the public source alias when a draft restores the underlying field name', () => {
+    const edited = sales.replace('{name: name, alias: product}', 'name');
+    const { previewMembers } = validateModelDraft(sales, edited);
+    expect(previewMembers).toContainEqual({ draft: 'sales.name', live: 'sales.product' });
+    expect(previewMembers).toContainEqual({ draft: 'sales.order_id', live: 'sales.order_id' });
+    expect(previewMembers.some(({ live }) => live === 'sales.name' || live === 'sales.id')).toBe(false);
   });
 
   it('keeps one offline-readable include in every join path', () => {

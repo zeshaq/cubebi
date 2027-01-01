@@ -107,6 +107,7 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
       return {
         yaml: draft.yaml,
         added: draft.added,
+        previewMembers: draft.previewMembers,
         removed: draft.removed,
         certified: certifiedImpact(draft.removed),
         // Only release the formatted copy after revalidating the exact saved bytes.

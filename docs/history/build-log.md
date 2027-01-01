@@ -11674,3 +11674,9 @@ Tests used simulated directory and mail responses. They covered missing or revok
 The [comparison command and manual CI job](/reference/testing#compare-saved-chat-evaluations) check trial coverage, review reuse, date decisions and usage for two completed evaluations. A loss on one question fails the comparison even when a gain elsewhere offsets it.
 
 Local tests replayed both published reports and rejected mismatched revisions, missing reviews and inconsistent costs. No model requests were made. Measuring new builds and agreeing on a release pass bar remain separate.
+
+## 2027-01-01 · Try renamed fields before saving a model draft
+
+After validating a standalone view, an administrator can [preview a measure and optional grouping](/guide/semantic-model#try-a-query-before-saving). Cube runs the existing public names under the current session. The table shows draft names and up to ten rows.
+
+The isolated database test checked aliases across both views. Desktop and narrow browser tests checked the live member names on the request and the draft name on the result. They also covered a refused query, an empty result after retry and clearing old data on edit. Draft compilation and publication remain separate.

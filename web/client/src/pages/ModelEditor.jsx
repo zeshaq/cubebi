@@ -250,7 +250,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
       </section>}
       <div role="status">{busy || message}</div>
-      {Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
+      {!stale && Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
         <DraftQueryPreview key={JSON.stringify([name, result.previewMembers])}
           view={name} members={result.previewMembers} />}
       {result && <Impact result={result} starts={starts} busy={!!busy} onPage={next => submit('page', next)} />}

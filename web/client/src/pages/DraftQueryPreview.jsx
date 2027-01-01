@@ -7,8 +7,7 @@ import { isRoleRefusal } from '../ui/NoAccess.jsx';
 import { previewChoices, previewLimit, previewSelection } from './draftQuery.js';
 
 function Failure({ error, retry }) {
-  const refused = error.status === 401 || error.status === 403 ||
-    isRoleRefusal(typeof error === 'string' ? error : error.message || '');
+  const refused = isRoleRefusal(error?.message || error);
   return <div role="alert">
     {refused ? 'You do not have access to this preview.' : 'Could not load the preview.'}{' '}
     <Button onClick={retry}>Retry</Button>
@@ -16,7 +15,7 @@ function Failure({ error, retry }) {
 }
 
 function option({ draft, live }) {
-  return <option key={draft} value={draft}>{draft === live ? draft : `${draft} (live: ${live})`}</option>;
+  return <option key={draft} value={draft}>{draft === live ? draft : `${draft} (from ${live})`}</option>;
 }
 
 function cell(value) {
@@ -88,8 +87,8 @@ export default function DraftQueryPreview({ view, members }) {
   return (
     <section className="card model-editor-preview" aria-labelledby="preview-heading">
       <h2 id="preview-heading">Query preview</h2>
-      <p>Query the running view with your current access. Results use draft column names
-        and show up to {previewLimit} rows. This does not compile or deploy the draft.</p>
+      <p>Try one measure on the current view with your existing access. The preview shows up to {previewLimit} rows
+        with draft column names. It leaves the model unchanged.</p>
       {!attempt ? <Button onClick={() => setAttempt(1)}>Try a query</Button>
         : error ? <Failure error={error} retry={() => { setError(null); setAttempt(n => n + 1); }} />
         : cubes ? <Controls choices={previewChoices(view, members, cubes)} />
