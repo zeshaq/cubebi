@@ -11605,3 +11605,7 @@ Thirteen guidance lookups failed because Flash supplied descriptions. The tool n
 The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. The first-half order count used the correct July cutoff in all three repetitions. The lab reconciled 406 Flash calls and 66 distinct V4 Pro reviews. All 21 guidance lookups succeeded. The offline test checks the same reference hashes and separate review identifiers across both January runs.
 
 The result meets the proposed standalone threshold on the measured build. Keep R19 open, product AI off and production on hold. The shared O5 decision and qualification of a frozen candidate remain outstanding.
+
+## 2027-01-01 · Clarify standalone AI release evidence
+
+The [limitations register](/guide/limitations#ai-agent), [roadmap](/roadmap/#decisions-needed-before-a-phase-starts) and [standalone assessment](/runbooks/standalone-v1-assessment#the-21-roadmap-decisions) now distinguish the lab’s [R18 result on `5471333`](/history/evals/2027-01-01-calendar) from the shared pass threshold and final candidate acceptance. The lab confirmed prompt cache reads for DeepSeek Flash. No new provider calls were made. Keep AI disabled and production on hold pending R19.
