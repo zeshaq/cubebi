@@ -91,6 +91,9 @@ test('alias samples require grouped data for permitted scopes and no rows for no
 test('excluding Germany must yield other countries for all-countries and no groups for own scope', () => {
   const own = { ...alias, scope: 'own', excludeCountry: true };
   const all = { ...alias, scope: 'all', excludeCountry: true };
+  const none = { ...alias, scope: 'none', excludeCountry: true };
+  verifyAliasRows([], none);
+  assert.throws(() => verifyAliasRows([foreign], none), DraftError);
   verifyAliasRows([], own);
   verifyAliasRows([foreign], all);
   assert.throws(() => verifyAliasRows([foreign], own), DraftError);
@@ -109,6 +112,7 @@ test('alias samples check the exact time key and allow an explicitly null measur
 
 test('malformed alias results fail without printing sample values', () => {
   const sample = { ...alias, scope: 'all' };
+  assert.throws(() => verifyAliasRows([german], { ...alias, scope: 'unknown' }), DraftError);
   for (const data of [undefined, null, {}, 'private-marker']) {
     assert.throws(() => verifyAliasRows(data, sample), DraftError);
     assert.throws(() => verifyAliasRows(data, { ...sample, scope: 'none' }), DraftError);
@@ -123,11 +127,14 @@ test('malformed alias results fail without printing sample values', () => {
     { ...german, 'sales.country': 1 },
     { ...german, 'sales.country': '  ' },
   ]) {
-    assert.throws(() => verifyAliasRows([german, row], sample), (error) => {
-      assert.ok(error instanceof DraftError);
-      assert.doesNotMatch(error.message, /private-marker/);
-      return true;
-    });
+    assert.throws(
+      () => verifyAliasRows([german, row], sample),
+      (error) => {
+        assert.ok(error instanceof DraftError);
+        assert.doesNotMatch(error.message, /private-marker/);
+        return true;
+      },
+    );
   }
 });
 

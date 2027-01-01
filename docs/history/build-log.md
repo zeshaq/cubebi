@@ -11794,3 +11794,7 @@ Desktop and narrow browser checks cover a failed read, a changed original, a sec
 A delayed Inbox response could start sign-in during or after a successful sign-out. The client now checks that a request belongs to the current session before starting sign-in on a 401. Both sign-out actions, a deliberate new sign-in and normal session expiry are covered by the [browser test](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh).
 
 A WebKit timeout in the isolated HTTPS checks prompted this investigation. The original failure identified only the broad sign-out step. The test now distinguishes opening the menu, choosing the action, waiting for the response and displaying the signed-out page.
+
+## 2027-01-02 · Check renamed fields under each sample user
+
+The [downloaded view check](/guide/semantic-model#compile-a-downloaded-view) previously tried each new alias with one all-country finance user. It now checks country restrictions and empty results for all seven sample users. An extra query excluding Germany checks that access to other countries differs as expected. CI compiles renamed dates, dimensions and measures in both Sales and Orders. Reviewers still need to check calculations outside the certified examples against their own expected results.

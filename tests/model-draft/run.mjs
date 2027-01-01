@@ -63,9 +63,11 @@ async function call(id, query) {
 
 async function compiledView() {
   const allFinance = identities.find((item) => item.code === 'ALLF');
-  const ownFinance = identities.find((item) => item.code === 'FA');
   check(
-    identities.length === 7 && allFinance?.scope === 'all' && ownFinance?.scope === 'own',
+    identities.length === 7 &&
+      new Set(identities.map((id) => id.code)).size === 7 &&
+      allFinance?.scope === 'all' &&
+      ['own', 'none'].every((scope) => identities.some((id) => id.scope === scope)),
     'Missing sample identities.',
   );
   const metadata = await call(allFinance);
@@ -98,14 +100,16 @@ async function compiledView() {
       const result = await call(id, excludeCountry ? outside : query);
       verifyAliasRows(result.data, { key, countryKey, country, scope: id.scope, excludeCountry });
     }
-    for (const id of identities) await sample(id);
-    // A limited sample could otherwise hide out-of-scope groups on a later page.
-    await sample(allFinance, true);
-    await sample(ownFinance, true);
+    for (const id of identities) {
+      await sample(id);
+      // A limited sample could otherwise hide out-of-scope groups on a later page.
+      await sample(id, true);
+    }
     console.log('Queried ' + name + '.');
   }
   const count = plan.added.length;
-  console.log(`Verified ${count} ${count === 1 ? 'alias' : 'aliases'} for ${identities.length} sample identities.`);
+  if (count)
+    console.log(`Verified ${count} ${count === 1 ? 'alias' : 'aliases'} for ${identities.length} sample identities.`);
 }
 
 let stage = 'sample setup';
