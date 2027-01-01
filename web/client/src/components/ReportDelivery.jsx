@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
 import DeliveryTime from './DeliveryTime.jsx';
+import PromptCondition, { ConditionResult } from './PromptCondition.jsx';
+import { conditionChanged, conditionFields, conditionForm, refreshCondition } from './promptCondition.js';
 import { defaultScheduleForm, formToSchedule, scheduleToForm } from './schedule.js';
 import { deliveryCalendar, deliveryState, manualState, pollDelay } from './deliveryState.js';
 import { jobStatus } from './jobReasons.js';
@@ -42,6 +44,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const [timing, setTiming] = useState(defaultScheduleForm);
   const [email, setEmail] = useState(false);
   const [prompt, setPrompt] = useState('');
+  const [condition, setCondition] = useState(() => conditionForm(null));
   const [busy, setBusy] = useState('Loading…');
   const [waiting, setWaiting] = useState(null);
   const [notice, setNotice] = useState('');
@@ -91,6 +94,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
         const result = await api.get(path, { ...options, cancelOnAbort: true });
         if (signal.aborted) return;
         const saved = result.delivery;
+        if (!isDashboard) {
+          setCondition(previous => manual || preserve ? refreshCondition(previous, result) : conditionForm(result));
+        }
         if (!manual && !preserve) {
           const calendar = deliveryCalendar(saved?.form);
           setTiming(calendar ? scheduleToForm(calendar)
@@ -138,19 +144,23 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const form = timing.time && timing.timeZone && (timing.every !== 'week' || timing.days.length)
     ? formToSchedule(timing) : null;
   const updatedAt = target.updated_at;
+  const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
     ? data?.enabled && typeof view === 'string' && typeof updatedAt === 'string'
-    : ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
+    : fields && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
   const canRun = schedule.canRun && !needsRefresh && (isDashboard
     ? data.enabled && saved.current && typeof saved.view === 'string'
-    : !providerChanged && (!saved.email || data.emailEnabled) &&
+    : valid && !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
   const savedCalendar = deliveryCalendar(saved?.form);
-  const changed = saved && (!savedCalendar || JSON.stringify(form) !== JSON.stringify(formToSchedule(savedCalendar)) ||
-    (!isDashboard && (email !== saved.email || prompt !== saved.prompt)));
+  const changed = saved && (!savedCalendar || !form || form.every !== savedCalendar.every ||
+    form.time !== savedCalendar.time || form.timeZone !== savedCalendar.timeZone ||
+    (form.every === 'month' && form.day !== savedCalendar.day) ||
+    (form.every === 'week' && form.days.join(',') !== savedCalendar.days.join(',')) ||
+    (!isDashboard && (email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields))));
 
   function confirm() {
     if (busy) return;
@@ -160,7 +170,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     });
     if (!valid) return;
     const body = isDashboard ? { form, view, updatedAt }
-      : { form, email: data.emailEnabled && email, prompt: data.aiEnabled ? prompt.trim() : '' };
+      : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
     run('Saving…', {
       action: options => api.put(path, body, isDashboard ? options
         : { ...options, aiProvider: body.prompt ? aiProvider : undefined }),
@@ -220,7 +230,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
                 onChange={e => setPrompt(e.target.value)} />
             </Field>
             <div id={disclosure} className="muted small">
-              {data.aiEnabled ? <>With a prompt, each run sends it and up to {rowLimit} report {rowLimit === 1 ? 'row' : 'rows'} to {aiProviderName(aiProvider)}.
+              {data.aiEnabled ? <>{condition.enabled
+                ? 'Only matching checks send the condition, checked values, prompt and up to'
+                : 'With a prompt, each run sends it and up to'} {rowLimit} report {rowLimit === 1 ? 'row' : 'rows'} to {aiProviderName(aiProvider)}.
                 {' '}The provider can receive model metadata, SQL and up to {rowLimit} {rowLimit === 1 ? 'row' : 'rows'} per follow-up query.
                 {' '}Each summary uses AI budget and stays private here.</> : 'AI is unavailable.'}
               {' '}{prompt.length}/1000 characters.
@@ -228,7 +240,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
             {providerChanged && <div role="alert">This schedule was saved for {aiProviderName(saved.aiProvider)}.
               {' '}Review the prompt and save again to allow {aiProviderName(aiProvider)} to receive the data.</div>}
           </div>
-          {form && !valid && <div role="status">{!data.emailEnabled && !data.aiEnabled
+          <PromptCondition data={data} draft={condition} onChange={setCondition} disabled={editingLocked}
+            email={email} prompt={prompt} />
+          {form && !valid && !condition.enabled && <div role="status">{!data.emailEnabled && !data.aiEnabled
             ? 'Scheduling requires email or AI access.'
             : 'Select email or enter an AI prompt.'}</div>}
           </>}
@@ -243,6 +257,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
                 ? <div role="status">A separate scheduled run was missed.</div>
                 : <div>Last run · {saved.lastStatus ?? 'No runs yet'}</div>}
               {!acceptedId && saved.manual && <div>Last manual run · {jobStatus(saved.manual.status)}</div>}
+              {!isDashboard && saved.conditionCurrent === true && <ConditionResult result={saved.conditionResult} />}
             </div>
             <div className="report-delivery-actions">
               <Button disabled={!!busy || !canRun || !!changed} onClick={() => run('Queuing…', {

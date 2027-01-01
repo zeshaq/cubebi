@@ -49,3 +49,24 @@
 .report-delivery-days legend {
   padding: 0 0 0.5rem;
 }
+
+.prompt-condition,
+.prompt-condition-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.prompt-condition-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+}
+
+.prompt-condition .field {
+  min-width: 0;
+}
+
+.prompt-condition input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
