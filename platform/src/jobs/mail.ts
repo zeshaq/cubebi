@@ -5,13 +5,26 @@ import { isRelayHost } from '../passthrough.js';
 
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const MAX_DASHBOARD_BYTES = 10 * 1024 * 1024;
+const DASHBOARD_FILES = {
+  pdf: {
+    signature: Buffer.from('%PDF-'),
+    filename: 'dashboard.pdf',
+    contentType: 'application/pdf',
+  },
+  png: {
+    signature: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    filename: 'dashboard.png',
+    contentType: 'image/png',
+  },
+} as const;
 
 function isHostname(host: string): boolean {
   return host.length <= 253 && host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
 }
 
 function isMailbox(address: string): boolean {
-  if (!address || address.length > 254 || CONTROL.test(address)) return false;
+  if (typeof address !== 'string' || !address || address.length > 254 || CONTROL.test(address)) return false;
   const [local, domain, extra] = address.split('@');
   return (
     extra === undefined &&
@@ -101,7 +114,31 @@ export async function sendReportMail(to: string, url: string, signal: AbortSigna
   });
 }
 
-// No delivery ID, dashboard name, controls, data or attachment belongs in mail.
+// The worker verifies the recipient before handing off the rendered dashboard.
+export async function sendDashboardFile(
+  to: string,
+  format: 'pdf' | 'png',
+  file: Buffer,
+  signal: AbortSignal,
+): Promise<void> {
+  return send(to, signal, () => {
+    if (format !== 'pdf' && format !== 'png') throw new Error('Invalid dashboard format');
+    if (!Buffer.isBuffer(file) || !file.length || file.length > MAX_DASHBOARD_BYTES) {
+      throw new Error('Invalid dashboard file');
+    }
+    const { signature, filename, contentType } = DASHBOARD_FILES[format];
+    // Keep the bytes checked here stable throughout asynchronous delivery.
+    const content = Buffer.from(file);
+    if (!content.subarray(0, signature.length).equals(signature)) throw new Error('Invalid dashboard signature');
+    return {
+      subject: 'Your CubeBI dashboard is ready',
+      text: 'Your CubeBI dashboard is attached.',
+      attachments: [{ filename, contentType, content }],
+    };
+  });
+}
+
+// No delivery ID, dashboard name, controls, data or attachment belongs in a reminder.
 // The authenticated Inbox resolves each private notice when the owner opens it.
 export async function sendInboxReminder(to: string, origin: string, signal: AbortSignal): Promise<void> {
   return send(to, signal, () => {
@@ -160,7 +197,12 @@ export function serviceNotice(failed: unknown, recovered: unknown) {
 async function send(
   to: string,
   signal: AbortSignal,
-  message: () => { subject: string; text: string; html?: string },
+  message: () => {
+    subject: string;
+    text: string;
+    html?: string;
+    attachments?: [{ filename: string; contentType: string; content: Buffer }];
+  },
 ): Promise<void> {
   const config = smtpConfig();
   if (!config) throw new Error('Report mail is not configured');
