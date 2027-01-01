@@ -8,9 +8,29 @@ import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import ModelHistory from './ModelHistory.jsx';
 import DraftQueryPreview from './DraftQueryPreview.jsx';
+import { modelLocation } from './modelLocation.js';
 import './ModelEditor.css';
 
 const views = ['sales', 'orders_overview'];
+
+function revealLocation(input, { line, offset }) {
+  input.focus();
+  input.setSelectionRange(offset, offset);
+  // Selection alone doesn't reliably scroll a textarea. Measure the unwrapped
+  // line prefix with the editor's font and tab stops, including wide characters.
+  const style = window.getComputedStyle(input);
+  const prefix = document.createElement('span');
+  prefix.className = 'model-editor-measure';
+  const before = input.value.slice(0, offset);
+  prefix.textContent = before.slice(before.lastIndexOf('\n') + 1);
+  input.after(prefix);
+  const width = prefix.getBoundingClientRect().width;
+  prefix.remove();
+  input.scrollLeft = width + parseFloat(style.paddingLeft) - input.clientWidth / 2;
+  input.scrollTop = (line - 0.5) * parseFloat(style.lineHeight)
+    + parseFloat(style.paddingTop) - input.clientHeight / 2;
+  input.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
 
 function downloadYaml(name, yaml) {
   const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml;charset=utf-8' }));
@@ -161,6 +181,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [message, setMessage] = useState('');
   const [downloaded, setDownloaded] = useState(false);
   const [error, setError] = useState(null);
+  const [location, setLocation] = useState(null);
   const [stale, setStale] = useState(false);
   const controller = useRef(null);
   const editor = useRef(null);
@@ -212,6 +233,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     setStarts([]);
     setMessage('');
     setError(null);
+    setLocation(null);
   }
 
   function load(next) {
@@ -247,6 +269,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       setDownloaded(false);
       if (nextStarts.length) body.after = nextStarts.at(-1);
       setError(null);
+      setLocation(null);
       setBusy('Loading affected content…');
     } else {
       clearFeedback();
@@ -288,7 +311,12 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       if (signal.aborted) return;
       if (e.status === 409 || e.status === 401 || e.status === 403 || e.status === 404 || isRoleRefusal(e.message)) clearFeedback();
       if (e.status === 409) setStale(true);
-      else setError(e.message);
+      else {
+        setError(e.message);
+        if (e.status === 400 && (action === 'validate' || action === 'save') && !isRoleRefusal(e.message)) {
+          setLocation(modelLocation(e.message, yaml));
+        }
+      }
     } finally {
       if (!signal.aborted) setBusy('');
     }
@@ -323,7 +351,9 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         <label htmlFor="model-editor-yaml">YAML for views/{name}.yml</label>
         <p id="model-editor-help" className="muted small">Only change the title, description (20 to 200 characters), permitted included members
           and their aliases. Validate to preview the impact without saving.</p>
-        <textarea ref={editor} id="model-editor-yaml" aria-describedby="model-editor-help" rows={20}
+        <textarea ref={editor} id="model-editor-yaml" rows={20}
+          aria-invalid={location ? true : undefined}
+          aria-describedby={location ? 'model-editor-help model-editor-error' : 'model-editor-help'}
           readOnly={!!busy || stale} spellCheck={false} autoCapitalize="off" autoCorrect="off"
           wrap="off" value={yaml} onChange={e => {
             setYaml(e.target.value);
@@ -336,7 +366,9 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         </div>
         {stale && <p role="alert">This draft has changed since you loaded it. Copy any edits you want to keep,
           then use Reload latest above and reapply them before saving.</p>}
-        {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
+        {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p id="model-editor-error" role="alert">{error}</p>)}
+        {location && <Button type="button" aria-controls="model-editor-yaml"
+          onClick={() => revealLocation(editor.current, location)}>Go to line {location.line}</Button>}
       </section>}
       <div role="status">{busy || message}</div>
       {downloaded && saved && !stale && <section className="card model-editor-verify" aria-labelledby="verify-heading">
