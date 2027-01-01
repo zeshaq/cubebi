@@ -78,6 +78,7 @@ const adrs = [
   ['0077-ai-provider', '0077 One AI provider per installation'],
   ['0078-daily-alerts', '0078 Private daily report alerts'],
   ['0079-dashboard-deliveries', '0079 Personal dashboard links'],
+  ['0080-report-answers', '0080 Private report answers'],
 ]
 
 export default defineConfig({

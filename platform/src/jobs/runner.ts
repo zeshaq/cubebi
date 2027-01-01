@@ -153,7 +153,7 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       SELECT id FROM public.job_runs WHERE ended_at < now()-interval '90 days' ORDER BY id LIMIT 500)`);
     if (handlers.has('delivery')) {
       await db.query(
-        "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL WHERE answered_at<=now()-interval '1 day'",
+        "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL,answer_run_id=NULL WHERE answered_at<=now()-interval '1 day'",
       );
       for (const run of await prepareDeliveries(db)) {
         if (run.status === 'queued') await enqueue(db, boss, run.id);

@@ -173,7 +173,9 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
 
-In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for daily calls. Read the latest answer in the [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
+Before upgrading, stop the worker and back up the database. Apply migration 0036 with the matching platform and worker. It links future answers to their runs. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
+
+In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for recurring calls. Read the latest answer in the [Inbox](/guide/inbox#private-report-answers) or [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
 
 ## Check a missing delivery
 

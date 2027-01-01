@@ -3850,7 +3850,7 @@ versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" p
 check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
-# Migrations 0017, 0019, 0034 and 0035. Check structure through the catalogue, without reading a person's notices.
+# Migrations 0017, 0019, 0034, 0035 and 0036. Check structure through the catalogue, without reading a person's notices.
 notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
@@ -3858,16 +3858,19 @@ notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psq
     (select count(*) from pg_constraint where conrelid=t.oid and conname in ('notices_kind_check','notices_reference_check','notices_detail_check') and convalidated),
     (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null),
     (select count(*) from pg_constraint where conrelid=t.oid and (
-      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%' and pg_get_constraintdef(oid) like '%alert_fired%' and pg_get_constraintdef(oid) like '%dashboard_ready%') or
-      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%' and pg_get_constraintdef(oid) like '%alertId%' and pg_get_constraintdef(oid) like '%deliveryId%'))),
+      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%' and pg_get_constraintdef(oid) like '%alert_fired%' and pg_get_constraintdef(oid) like '%dashboard_ready%' and pg_get_constraintdef(oid) like '%report_answer%') or
+      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%' and pg_get_constraintdef(oid) like '%alertId%' and pg_get_constraintdef(oid) like '%deliveryId%' and pg_get_constraintdef(oid) like '%report_answer%'))),
     (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_alert_run')
       and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%alert_fired%'
       and pg_get_expr(indexprs,indrelid) like '%runId%'),
     (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_dashboard_run')
       and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%dashboard_ready%'
+      and pg_get_expr(indexprs,indrelid) like '%runId%'),
+    (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_report_answer_run')
+      and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%report_answer%'
       and pg_get_expr(indexprs,indrelid) like '%runId%')
   from pg_class t where t.oid=to_regclass('public.notices')" 2>/dev/null || true)"
-check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|5|2|1|1'
+check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|6|2|1|1|1'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -4030,7 +4033,7 @@ ACCESS_SPECS=(
   'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -' 'POST /api/auth/logout-everywhere {}'
   'GET /api/reports/0/grants -' 'PUT /api/reports/0/grants {}'
   'GET /api/dashboards/0/grants -' 'PUT /api/dashboards/0/grants {}'
-  'GET /api/inbox -' 'GET /api/inbox/unread -' 'POST /api/inbox/read {}'
+  'GET /api/inbox -' 'GET /api/inbox/unread -' 'GET /api/inbox/0/answer -' 'POST /api/inbox/read {}'
   'GET /api/folders/0/grants -' 'PUT /api/folders/0/grants {}' 'GET /api/people -'
 )
 access_answer() { # access_answer <method> <path> <body or -> <cookie>

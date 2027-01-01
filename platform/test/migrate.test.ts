@@ -154,6 +154,7 @@ describe('readMigrations', () => {
       '0033_manual_delivery.sql',
       '0034_alert_schedules.sql',
       '0035_dashboard_deliveries.sql',
+      '0036_report_answers.sql',
     ]);
   });
 

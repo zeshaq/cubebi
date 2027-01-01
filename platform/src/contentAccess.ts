@@ -540,6 +540,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`DELETE ${PATHS.dashboardPreset}`, { needs: 'view', on: 'dashboard' }],
   ...both(PATHS.inbox, { exempt: 'own notices, object names checked when read' }),
   ...both(PATHS.inboxUnread, { exempt: 'own notice count' }),
+  ...both(PATHS.inboxAnswer, { exempt: 'own answer, report access checked when read' }),
   [`POST ${PATHS.inboxRead}`, { exempt: 'own read state' }],
   ...both(PATHS.people, { exempt: 'exact sign-in name lookup by role, no content' }),
   ...both(PATHS.reportGrants, { needs: 'full', on: 'report' }),

@@ -11650,3 +11650,9 @@ The database test exercised both daily and immediate runs, changed permissions, 
 
 Report and dashboard owners can now choose weekly or monthly delivery alongside daily delivery. The schedule dialog shows the selected weekdays and explains how shorter months work. The API rejects hourly delivery and invalid dates. Daily report alerts keep their existing calendar.
 The core API suite also runs the shipped orders by channel and revenue by city queries. On the disposable sample stack all 388 access checks passed, including comparisons with PostgreSQL under each test identity and its matching administrator preview. The sample content hash was unchanged.
+
+## 2027-01-01 · Read scheduled report answers in the Inbox
+
+[Private report answers](/guide/inbox#private-report-answers) now open on demand. A notice points to a specific successful run. The list contains no answer text and the server checks the owner’s current access again on opening.
+
+The isolated PostgreSQL worker tests covered expiry, access changes, replacement, a zero daily budget and failed notice insertion. The browser tests checked that long answers wrap, link-shaped text stays plain and reopening an unavailable answer clears the previous result. All model replies were simulated.

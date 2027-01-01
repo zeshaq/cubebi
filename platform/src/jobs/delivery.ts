@@ -7,6 +7,7 @@ import { sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { scheduledSummary } from './summary.js';
+import { answerPublisher } from './reportAnswer.js';
 import type { Handler } from './runner.js';
 
 type Target = ReportRow & { email: boolean; prompt: string; ai_provider: string; version: number };
@@ -102,14 +103,15 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           throw Error('Access changed');
         recipient = current.owner.email;
         const saved = await pool.query(
-          `UPDATE report_deliveries d SET answer=$2,answer_context=$3,answer_version=$4,answered_at=now()
+          `UPDATE report_deliveries d SET answer=$2,answer_context=$3,answer_version=$4,answered_at=now(),answer_run_id=$5
         FROM reports r WHERE d.id=$1 AND r.id=d.report_id AND r.version=$4`,
-          [job.target_id, answer, context, target.version],
+          [job.target_id, answer, context, target.version, job.id],
         );
         if (!saved.rowCount) throw Error('Report changed');
       }
       signal.throwIfAborted();
       if (target.email && recipient) await sendReportMail(recipient, origin + '/#/reports/' + target.id, signal);
+      if (target.prompt) return answerPublisher(job, owner);
     },
   };
 }

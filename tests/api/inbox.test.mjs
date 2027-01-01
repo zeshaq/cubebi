@@ -29,6 +29,11 @@ test('a share is a private, access-checked, coalesced inbox entry', async (t) =>
   assert.deepEqual(first.object, { id: report.id, name: report.name, kind: 'report' });
   assert.equal(first.count, 1);
   assert.equal(first.readAt, null);
+  // A shared report never gives its reader access to a scheduled answer.
+  const unavailable = await reader('GET', '/' + first.id + '/answer');
+  assert.equal(unavailable.status, 404);
+  assert.match(unavailable.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(unavailable.body, { error: 'Not found' });
   await share('edit');
   assert.deepEqual((await list())[0], first);
   await share(null);

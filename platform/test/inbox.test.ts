@@ -31,6 +31,16 @@ describe('a personal inbox behind the real request gates', () => {
     const r = await app.raw(await app.session('viewer'), 'POST', '/api/inbox/read', body);
     expect([r.status, r.headers['cache-control'], app.texts()]).toEqual([400, 'no-store', []]);
   });
+  it.each([
+    ['GET', '0', 400],
+    ['GET', '2147483648', 400],
+    ['GET', '1', 404],
+    ['HEAD', '1', 404],
+  ] as const)('keeps unavailable answers private for %s %s', async (method, id, status) => {
+    const r = await app.raw(await app.session('developer'), method, '/api/inbox/' + id + '/answer');
+    expect([r.status, r.headers['cache-control'], app.texts()]).toEqual([status, 'no-store', []]);
+  });
+
   it.each(['/api/inbox', '/api/inbox/unread'])('HEAD %s returns no body and is never cached', async (path) => {
     const reply = await app.raw(await app.session('viewer'), 'HEAD', path);
     expect([reply.status, reply.headers['cache-control'], reply.body]).toEqual([200, 'no-store', undefined]);

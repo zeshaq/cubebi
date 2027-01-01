@@ -20,6 +20,7 @@ const aiChecks = [];
 let checked = 0;
 const loads = [];
 const read = [];
+let answerReads = 0;
 const copies = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
@@ -198,12 +199,13 @@ const server = createServer((req, res) => {
     req.on('data', chunk => { data += chunk; });
     return req.on('end', () => {
       read.push(JSON.parse(data));
-      api.get('/api/inbox/unread').count = 0;
+      api.get('/api/inbox/unread').count = read.at(-1).ids ? Math.max(0,api.get('/api/inbox/unread').count - 1) : 0;
       res.writeHead(204).end();
     });
   }
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (api.has(path) || path === '/cubejs-api/v1/load') {
+    if (path === '/api/inbox/8/answer') answerReads++;
     let body = api.get(path);
     if (path === '/api/reports' && url.searchParams.get('usage') === '1') body = body.map(r => ({ ...r, dashboards: [{ id: 1, name: dashboard.name }] }));
     if (path === '/api/query-log') queryId = url.searchParams.get('id');
@@ -432,7 +434,13 @@ async function journey() {
       api.set('/api/dashboards/1',dashboard);
     }
     const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
+    me.role = 'explorer';
+    answerReads = 0;
+    const answerText = 'Private result\n<a href="https://example.test/">Plain text</a> ' + 'x'.repeat(350);
+    api.set('/api/inbox/8/answer', { answer: answerText, answeredAt: shared.updatedAt });
     api.get('/api/inbox').items = [
+      { ...shared, id: 8, kind:'report_answer',object:{kind:'report',id:7,name:'Sales report'} },
+      { ...shared, id: 7, readAt: shared.updatedAt, kind:'report_answer',object:null },
       { ...shared, id: 6, readAt: shared.updatedAt, kind:'dashboard_ready',object:{kind:'dashboard',id:1,name:dashboard.name},detail:{view:deliveryView} },
       { ...shared, id: 5, readAt: shared.updatedAt, kind:'dashboard_ready',object:null },
       { ...shared, id: 4, readAt: shared.updatedAt, kind: 'alert_fired', object: { kind:'report', id:7, name:'Sales report' },
@@ -441,19 +449,38 @@ async function journey() {
       { ...shared, object: { kind: 'dashboard', name: dashboard.name, id: 1 } },
       { ...shared, id: 1, object: null },
     ];
-    api.get('/api/inbox/unread').count = 2;
+    api.get('/api/inbox/unread').count = 3;
     await page.goto('#/inbox');
-    await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 2 unread items']]);
+    await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 3 unread items']]);
     await checkContrast(page, 'Inbox');
     assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)),
-      ['#/dashboards/1?'+deliveryView, '#/reports/7', '#/dashboards/1']);
+      ['#/reports/7', '#/dashboards/1?'+deliveryView, '#/reports/7', '#/dashboards/1']);
     assert.ok((await page.text('main .list')).includes('This dashboard is no longer available.'));
     assert.ok((await page.text('main .list')).includes('sales.revenue · 15 above the threshold'));
     assert.ok((await page.text('main .list')).includes('This alert is no longer available.'));
     await page.noOverflow();
+    assert.equal(answerReads,0);
+    assert.equal(await page.count('.inbox-answer-row'),1);
+    assert.ok((await page.text('main .list')).includes('This answer is no longer available.'));
+    await page.click('main button','Read answer');
+    await page.waitFor(()=>document.querySelector('.inbox-answer')?.textContent.includes('Private result') &&
+      !document.querySelector('.inbox-answer-row .list-main').innerText.includes('Unread'),'answer loaded and marked read');
+    assert.deepEqual(read.at(-1),{ids:[8]});
+    assert.equal(await page.count('.inbox-answer a'),0);
+    assert.equal(await page.eval(()=>document.querySelector('.inbox-answer').textContent),answerText);
+    await page.noOverflow();
+    await checkContrast(page,'Private report answer');
+    await page.click('main button','Hide answer');
+    await page.waitFor(()=>!document.querySelector('.inbox-answer'),'answer closed');
+    api.set('/api/inbox/8/answer',{});
+    await page.click('main button','Read answer');
+    await page.waitFor(()=>document.querySelector('.inbox-answer')?.textContent.includes('no longer available'),'access changed');
+    assert.ok(!(await page.text('main')).includes('Private result'));
+    assert.equal(answerReads,2);
+    await page.click('main button','Hide answer');
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
-    assert.deepEqual(read.at(-1), { through: 6 });
+    assert.deepEqual(read.at(-1), { through: 8 });
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');

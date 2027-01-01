@@ -832,6 +832,8 @@ Two of Cube's answers are easy to misread:
 
 ## Inbox
 
+For a current `report_answer` notice, `object` names the report. The list omits the prompt, answer, run ID and delivery ID. Use the **notice ID** to request the text. The owner must still have the same report version, data access, active schedule and scheduled AI enabled. An unavailable notice has `object: null` and its answer endpoint returns 404.
+
 For a current `dashboard_ready` notice, `object` identifies the dashboard and `detail.view` contains the saved preset query. Append a question mark and the nonempty query to the dashboard address. When the delivery is unavailable, `object` is null and `detail` is absent.
 
 For a current `alert_fired` notice, `object` names the live report and `detail` includes `measure`, `rule` and the crossing `numbers`. If the current account, report, schedule and recent check no longer match, `object` is null and `detail` is absent. A `job_failed` notice carries only `kind`, `runId` and `reason` in `detail`.
@@ -841,6 +843,7 @@ Every signed-in person can use these routes. Responses are private and use `Cach
 | Method and path | Result |
 | --- | --- |
 | `GET /api/inbox` | `{items, viewAs}`, up to 50 notices in descending ID order. Use `?before=ID` with the last item to continue. |
+| `GET /api/inbox/:id/answer` | `{answer, answeredAt}` for the owner’s latest answer, up to 24 hours old. Render the answer as plain text. Opening it does not change read state. |
 | `GET /api/inbox/unread` | `{count, viewAs}`, with a count capped at 100. |
 | `POST /api/inbox/read` | 204. Send `{"ids":[3,4]}` for 1–100 IDs or `{"through":4}` to include every item up to that ID. Requires the usual CSRF token and origin. |
 

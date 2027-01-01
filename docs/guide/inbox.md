@@ -1,6 +1,6 @@
 # Inbox
 
-The **Inbox** page, first in the Look group of the navigation, lists direct shares, dashboard links, new daily alert matches and failed jobs. The navigation shows
+The **Inbox** page, first in the Look group of the navigation, lists direct shares, dashboard links, private report answers, new daily alert matches and failed jobs. The navigation shows
 the number of unread items, in the name of the entry and, when the navigation is narrow, in the bar.
 
 ## Shared with you
@@ -22,6 +22,12 @@ A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard
 
 A removed or replaced schedule invalidates older links. A paused or stopped schedule, lost access, a changed data role, group or country, or a new published version can also make a link unavailable. In that case the Inbox hides the dashboard name and controls.
 
+## Private report answers
+
+After your [scheduled report prompt](/guide/jobs#schedule-a-report) succeeds, choose **Read answer** beside **Report answer**. You can also follow the report name to check the result against current data. **Hide answer** clears the text from the page. Each time you reopen it, CubeBI checks your access again.
+
+Only the latest answer for that schedule is available, for up to 24 hours. A new answer, a changed report, lost access or a removed schedule makes the old item unavailable. You also need an active schedule, matching role, groups and country, and scheduled AI enabled. Sharing the report does not share the answer.
+
 ## Daily report alerts
 
 A new [daily match](/guide/report-alerts#daily-checks) shows the report, measure and size of the crossing. Open it to see the current report. Its data may have changed since the check. Manual checks send no notices.
@@ -33,7 +39,7 @@ The Inbox retrieves the numbers from your last 30 daily outcomes. If the matchin
 When a top-level run fails and won’t retry, its owner receives one notification with the job kind, run number and reason. It contains no content title, link or raw error. Individual child runs and intermediate retries do not send notices.
 
 With [standalone delivery](/guide/jobs) enabled, check **Reports → Schedule** for the result of your request.
-A missed scheduled run or a successful delivery can leave the Inbox empty. Private AI answers also appear in the schedule.
+A missed scheduled run or an email-only delivery can leave the Inbox empty. If email failed after the analysis finished, the schedule may still hold the answer.
 
 ## When access changes
 

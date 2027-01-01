@@ -196,7 +196,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerThreads(app, pool, config);
   const alertIssuer =
     !governed && !config.provider.external && knownClaims(config.provider) ? config.provider.issuer : undefined;
-  registerInbox(app, pool, alertIssuer);
+  registerInbox(app, pool, alertIssuer, !!config.aiAgentSecret);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);

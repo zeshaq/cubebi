@@ -73,6 +73,8 @@ before requesting another one.
 
 A [dashboard delivery](/decisions/0079-dashboard-deliveries) shares the report queue and its per-person quota. A successful run commits an Inbox pointer with the run. The Inbox resolves the saved controls only for the current owner with matching identity, content access and published version. The dashboard checks each tile again on opening.
 
+A successful [scheduled report analysis](/decisions/0080-report-answers) writes an Inbox reference to the specific run. Opening an answer checks current report access and the owner’s data scope in one snapshot. The schedule holds the only saved copy of the latest answer. The Inbox never stores the prompt or the result.
+
 The [daily alerts worker](/decisions/0078-daily-alerts) queries Cube for the owner using current local directory claims. It checks the account, report and schedule again before writing the outcome, any Inbox pointer and the successful run in one transaction. The Inbox resolves a recent crossing only with matching access. Daily and manual baselines are independent.
 
 ## Identity and data security
