@@ -121,6 +121,7 @@ export function renderDashboard(
   paths = sockets,
 ) {
   return withRenderLock(pool, async (lockLost) => {
+    const output = file.format === 'csv' ? { format: file.format, tiles: file.tiles } : { format: file.format };
     const tickets = new RenderTickets<File>();
     const stopped = new AbortController();
     const active = AbortSignal.any([signal, stopped.signal, lockLost]);
@@ -138,10 +139,10 @@ export function renderDashboard(
         const read = renderRead(approval.id, req.body);
         const owner = await confirm();
         active.throwIfAborted();
-        fileApproval({ format: file.format, sources: file.sources, recipient: file.recipient }, owner, true);
+        fileApproval({ ...output, sources: file.sources, recipient: file.recipient }, owner, true);
         let result: unknown;
         if (read.kind === 'me') {
-          result = renderProfile(owner);
+          result = { ...renderProfile(owner), ...(file.format === 'csv' && { scheduledCsv: true }) };
         } else if (read.kind === 'dashboard') {
           result = await readDashboard(pool, approval, owner);
           projected = true;
@@ -174,7 +175,7 @@ export function renderDashboard(
         caller: 'worker',
         kind: 'dashboard',
         id: file.id,
-        format: file.format,
+        ...output,
         search: file.search,
         ticket,
       });

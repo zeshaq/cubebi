@@ -1,6 +1,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mailConfigured, sendDashboardFile, sendInboxReminder, sendReportMail } from '../src/jobs/mail.js';
+import {
+  checkedTileFiles,
+  mailConfigured,
+  sendDashboardFile,
+  sendDashboardTiles,
+  sendInboxReminder,
+  sendReportMail,
+} from '../src/jobs/mail.js';
 
 const smtp = vi.hoisted(() => {
   const sendMail = vi.fn<() => Promise<void>>();
@@ -151,6 +158,155 @@ describe('dashboard files', () => {
     await expect(sendDashboardFile(owner, 'pdf', pdf, new AbortController().signal)).rejects.toThrow(
       /^Report mail delivery failed$/,
     );
+    expect(smtp.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('dashboard tile CSV files', () => {
+  const csv = '\uFEFF"City","Total"\r\n"ঢাকা",12\r\n';
+  const tile = { itemId: 57, csv };
+  const other = { itemId: 3, csv: '\uFEFF"Note"\r\n"\'=1+2, ""quoted"":\r\n📊"\r\n' };
+  const contentType = 'text/csv; charset=utf-8';
+
+  function wire(value: unknown) {
+    return Buffer.from(JSON.stringify(value));
+  }
+
+  it('matches approved IDs regardless of order and sends only fresh, fixed-name buffers', async () => {
+    const data = wire([tile, other]);
+    const tiles = [3, 57] as const;
+    const expected = [
+      { filename: 'tile-57.csv', contentType, content: Buffer.from(csv) },
+      { filename: 'tile-3.csv', contentType, content: Buffer.from(other.csv) },
+    ];
+    const files = checkedTileFiles(data, tiles);
+    expect(files).toEqual(expected);
+    for (const file of files) file.content.fill(0);
+    files.reverse();
+    expect(checkedTileFiles(data, tiles)).toEqual(expected);
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+
+    const pending = sendDashboardTiles(owner, data, tiles, new AbortController().signal);
+    data.fill(0);
+    await pending;
+    expect(smtp.sendMail).toHaveBeenCalledExactlyOnceWith({
+      from: sender,
+      to: owner,
+      subject: 'Your CubeBI dashboard is ready',
+      text: 'Your CubeBI dashboard CSV files are attached.',
+      attachments: expected,
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    expect(smtp.close).toHaveBeenCalledOnce();
+  });
+
+  it('accepts 40 distinct safe IDs and header-only CSVs but refuses 41 files', () => {
+    const tiles = Array.from({ length: 41 }, (_, index) => Number.MAX_SAFE_INTEGER - index);
+    const files = tiles.map((itemId) => ({ itemId, csv: '\uFEFF"Header"\r\n' }));
+    expect(checkedTileFiles(wire(files.slice(1)), tiles.slice(1))).toHaveLength(40);
+    expect(() => checkedTileFiles(wire(files), tiles)).toThrow();
+  });
+
+  it.each([
+    { tiles: [], files: [] },
+    { tiles: [57], files: tile },
+    { tiles: [57], files: [null] },
+    { tiles: [57], files: [[tile]] },
+    { tiles: [57], files: [other] },
+    { tiles: [57], files: [tile, other] },
+    { tiles: [57, 3], files: [tile] },
+    { tiles: [57, 3], files: [tile, tile] },
+    { tiles: [57, 57], files: [tile, tile] },
+    { tiles: [57], files: [{ itemId: '57', csv }] },
+    { tiles: [57], files: [{ csv }] },
+    { tiles: [57], files: [{ itemId: 57 }] },
+    { tiles: [57], files: [{ itemId: 57, csv: { href: report } }] },
+    { tiles: [57], files: [{ ...tile, filename: 'other.csv' }] },
+    { tiles: [57], files: [{ ...tile, path: '/tmp/dashboard.csv' }] },
+    { tiles: [57], files: [{ ...tile, href: report }] },
+    { tiles: [57], files: [{ ...tile, headers: { Bcc: sender } }] },
+  ])('rejects mismatched or malformed file lists before SMTP case %#', async ({ tiles, files }) => {
+    const data = wire(files);
+    expect(() => checkedTileFiles(data, tiles)).toThrow(/^Invalid dashboard tiles$/);
+    await expect(sendDashboardTiles(owner, data, tiles, new AbortController().signal)).rejects.toThrow(
+      /^Report mail delivery failed$/,
+    );
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '57', null])('rejects invalid approved ID %j', (itemId) => {
+    expect(() => checkedTileFiles(wire([{ itemId, csv }]), [itemId] as number[])).toThrow();
+  });
+
+  it.each([
+    '',
+    'Header\r\n',
+    '\uFEFF\r\nvalue\r\n',
+    '\uFEFF"",""\r\n',
+    '\uFEFFHeader\n',
+    '\uFEFFHeader\nvalue\r\n',
+    '\uFEFFHeader\r\nvalue',
+    '\uFEFF"Unclosed\r\n',
+    '\uFEFFHeader\r\na\0b\r\n',
+    '\uFEFFHeader\r\n\uD800\r\n',
+    '\uFEFFHeader\r\n\uDC00\r\n',
+    '\uFEFF"Name"\r\n=1+1\r\n',
+    '\uFEFF"A","B"\r\n1\r\n',
+    '\uFEFF"A"\r\n1,2\r\n',
+    '\uFEFF"Name"\r\n"bad\u0000cell"\r\n',
+    '\uFEFF"Name"\r\n"\uD800"\r\n',
+    '\uFEFF%PDF-1.7\r\n',
+    '\uFEFF<html>private</html>\r\n',
+  ])('rejects invalid spreadsheet content case %#', (value) => {
+    expect(() => checkedTileFiles(wire([{ itemId: 57, csv: value }]), [57])).toThrow();
+  });
+
+  it('requires a buffer of strict UTF-8 JSON and redacts parse failures', () => {
+    const invalid = wire([tile]);
+    invalid[invalid.indexOf('City')] = 0xff;
+    for (const data of [invalid, Buffer.from(owner), Buffer.alloc(0), new Uint8Array(wire([tile])), report, null]) {
+      expect(() => checkedTileFiles(data as Buffer, [57])).toThrow(/^Invalid dashboard tiles$/);
+    }
+  });
+
+  it('refuses duplicate object keys even when the last value would pass validation', () => {
+    const data = Buffer.from(`[{"itemId":3,"itemId":57,"csv":${JSON.stringify(csv)}}]`);
+    expect(() => checkedTileFiles(data, [57])).toThrow(/^Invalid dashboard tiles$/);
+  });
+
+  it('limits the entire wire response to 10 MiB including framing and all files', async () => {
+    const limit = 10 * 1024 * 1024;
+    const pair = (value: string) => wire([tile, { itemId: 3, csv: '\uFEFF"Name"\r\n"' + value + '"\r\n' }]);
+    const data = pair('x'.repeat(limit - pair('').length));
+    expect(data.length).toBe(limit);
+    const { signal } = new AbortController();
+    await expect(sendDashboardTiles(owner, Buffer.concat([data, Buffer.from(' ')]), [57, 3], signal)).rejects.toThrow(
+      /^Report mail delivery failed$/,
+    );
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+    await sendDashboardTiles(owner, data, [57, 3], signal);
+    expect(smtp.sendMail).toHaveBeenCalledOnce();
+  });
+
+  it('refuses multiple recipients and cancellation before SMTP', async () => {
+    const data = wire([tile]);
+    await expect(sendDashboardTiles(owner + ',' + sender, data, [57], new AbortController().signal)).rejects.toThrow(
+      /^Invalid report recipient$/,
+    );
+    await expect(sendDashboardTiles(owner, data, [57], AbortSignal.abort(owner))).rejects.toThrow(
+      /^Report mail cancelled$/,
+    );
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+
+  it('closes the transport without retrying or revealing an in-flight abort reason', async () => {
+    const controller = new AbortController();
+    smtp.sendMail.mockReturnValueOnce(new Promise<void>(() => {}));
+    const pending = sendDashboardTiles(owner, wire([tile]), [57], controller.signal);
+    controller.abort(new Error(owner));
+    await expect(pending).rejects.toThrow(/^Report mail delivery failed$/);
+    expect(smtp.sendMail).toHaveBeenCalledOnce();
     expect(smtp.close).toHaveBeenCalledOnce();
   });
 });

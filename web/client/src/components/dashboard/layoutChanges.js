@@ -13,6 +13,11 @@ function positioned(items) {
   return readingOrder(items).map(({ widget, x, y, w, h }) => ({ ...widget, position: { x, y, w, h } }));
 }
 
+// Printing and the schedule preview must select the same tab, including the default.
+export function selectedTab(widget, tabId) {
+  return widget.tabs?.find((entry) => entry.id === tabId) || widget.tabs?.[0];
+}
+
 export function* walk(widgets, parent = null) {
   for (const widget of widgets) {
     yield { widget, parent };

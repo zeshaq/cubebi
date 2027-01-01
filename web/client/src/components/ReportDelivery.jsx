@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
-import { fileForm, fileState } from './dashboardAttachment.js';
+import { fileForm, fileFormat, fileState, visibleCharts } from './dashboardAttachment.js';
 import { dashboardSummary, summaryForm, summaryState } from './dashboardSummary.js';
 import DeliveryTime from './DeliveryTime.jsx';
 import PromptCondition, { ConditionResult } from './PromptCondition.jsx';
@@ -66,7 +66,7 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
 
 function FileChoice({ state, format, disabled, onChange }) {
   const details = useId();
-  const unsupported = format != null && format !== 'pdf' && format !== 'png';
+  const unsupported = format != null && !fileFormat(format);
   return (
     <div className="dashboard-file">
       <Field label="Dashboard email">
@@ -76,14 +76,25 @@ function FileChoice({ state, format, disabled, onChange }) {
           <option value="">Reminder only</option>
           <option value="pdf" disabled={!state.available}>PDF</option>
           <option value="png" disabled={!state.available}>PNG</option>
+          <option value="csv" disabled={!state.csvAvailable}>CSV per visible tile</option>
           {unsupported && <option value="invalid" disabled>Unsupported attachment</option>}
         </select>
       </Field>
       <div id={details} className="muted small">
         {format == null ? 'Choose a file to include dashboard data for your saved controls.'
+          : format === 'csv'
+          ? <>We’ll email {currentMe()?.email || 'your verified address'} all loaded rows for each visible chart, including rows beyond the preview. Sent files cannot be recalled.</>
           : <>The file contains dashboard data for your saved controls. It goes to{' '}
             {currentMe()?.email || 'your verified address'}. A sent copy cannot be recalled.</>}
       </div>
+      {format === 'csv' && state.csvAvailable && <>
+        <details className="dashboard-csv-list small">
+          <summary>{state.charts.length} CSV {state.charts.length === 1 ? 'file' : 'files'} in one email</summary>
+          <ul>{state.charts.map(({ id, name }) => <li key={id}>{name} · tile-{id}.csv</li>)}</ul>
+        </details>
+        {state.differentTiles && <div role="status">The visible tiles have changed. Review the list and save to update delivery.</div>}
+      </>}
+      {state.available && !state.csvAvailable && <div role="status">Open a tab with a chart to schedule CSV files.</div>}
       {(!state.available || unsupported) && <div role="status">
         {unsupported ? 'The saved file format is unsupported.' : 'Attachments are unavailable for this view.'}
         {format != null && ' Choose Reminder only or turn off email to save without an attachment.'}
@@ -237,7 +248,8 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
   const projection = isDashboard && (data?.aiEnabled || data?.filesEnabled)
     ? dashboardSummary(target, dashboardView) : null;
   const ai = isDashboard && data && summary ? summaryState(data, summary, projection) : null;
-  const attachment = isDashboard && data && file ? fileState(data, file, projection, email) : null;
+  const charts = projection && data.filesEnabled ? visibleCharts(target, dashboardView.activeTabs) : [];
+  const attachment = isDashboard && data && file ? fileState(data, file, projection, email, charts) : null;
   const showReminder = isDashboard && (data?.emailEnabled === true || savedReminder || email);
   const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
@@ -318,6 +330,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
                 <input type="checkbox" aria-describedby={disclosure} checked={email}
                   disabled={!!busy || !data.enabled || (!data.emailEnabled && !email)}
                   onChange={e => {
+                    setNotice('');
                     setEmail(e.target.checked);
                     if (!e.target.checked) setFile({ ...file, format: null });
                   }} />
@@ -328,7 +341,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
               {email && attachment && !attachment.stale && !attachment.invalid &&
                 (data.filesEnabled || file.format != null) &&
                 <FileChoice state={attachment} format={file.format} disabled={!!busy || !data.enabled}
-                  onChange={format => setFile({ ...file, format })} />}
+                  onChange={format => { setNotice(''); setFile({ ...file, format }); }} />}
               {!data.emailEnabled && <div role="status">Email is unavailable.
                 {' '}{email ? (file?.format ? 'Turn off email and save for Inbox only.'
                   : 'Turn off the reminder and save for Inbox only.') : 'Save for Inbox only.'}</div>}

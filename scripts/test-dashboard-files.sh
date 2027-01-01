@@ -38,6 +38,18 @@ docker image inspect "$mailpit" >/dev/null 2>&1 || docker pull -q "$mailpit" >/d
 tag="cubebi-mail-check:run-$$-$RANDOM"
 docker build --provenance=false -q -f renderer/Dockerfile -t "$tag" . >/dev/null
 image=$tag
+
+# Use the same pinned build for the second-tab checks, including an
+# intentionally mismatched CSV approval that must produce no file.
+user="$(id -u):$(id -g)"
+docker run --rm --network none --read-only --init --user "$user" \
+  --cap-drop ALL --security-opt no-new-privileges --memory 1536m --cpus 2 --pids-limit 512 \
+  --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=512m \
+  --tmpfs "/run/cubebi-tickets:rw,uid=$(id -u),gid=$(id -g),mode=0700" \
+  --tmpfs "/run/cubebi-job-tickets:rw,uid=$(id -u),gid=$(id -g),mode=0700" \
+  -e CUBEBI_DELIVERY_FILES=true -v "$PWD/tests/ui:/ui:ro" -v "$PWD/scripts/seed-demo.sh:/seed-demo.sh:ro" \
+  "$image" node /ui/demo/render-output.mjs
+
 mkdir "$work/render" "$work/read" "$work/out"
 node tests/model-draft/prepare.mjs sales cube/model/views/sales.yml "$work"
 start_sample_warehouse "$work" --refresh
@@ -50,12 +62,11 @@ CREATE DATABASE bi_app OWNER bi_app;
 SQL
 
 catcher=$(docker run -d "${common[@]}" -e MP_MAX_MESSAGES=5 --memory 256m "$mailpit")
-user="$(id -u):$(id -g)"
 browser=$(docker run -d --rm --init --read-only --network none --user "$user" \
   --cap-drop ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=512m \
   --memory 1536m --cpus 2 --pids-limit 512 -e CUBEBI_DELIVERY_FILES=true \
   -v "$work/render:/run/cubebi-renderer" -v "$work/read:/run/cubebi-job-tickets:ro" "$image")
-echo 'Testing scheduled PDF and PNG files on the sample dashboard.'
+echo 'Testing scheduled PDF, PNG and CSV files on the sample dashboard.'
 docker run -i "${common[@]}" --user "$user" --memory 768m -w /check/platform \
   -v "$PWD/platform/dist:/check/platform/dist:ro" -v "$PWD/platform/node_modules:/check/platform/node_modules:ro" \
   -v "$PWD/platform/package.json:/check/platform/package.json:ro" \
@@ -64,7 +75,29 @@ docker run -i "${common[@]}" --user "$user" --memory 768m -w /check/platform \
   -v "$work/out:/out" -v "$PWD/scripts/seed-demo.sh:/check/seed-demo.sh:ro" \
   -e CUBEJS_API_SECRET -e CUBEJS_DB_PASS -e BI_APP_PASSWORD "$nodeimage" timeout -s KILL 240 \
   node --input-type=module <tests/operations/dashboard-mailbox.mjs
+python3 - "$work/out" <<'CSV'
+import csv, json, math, sys
+from pathlib import Path
+directory = Path(sys.argv[1])
+expected = json.loads((directory / 'expected.json').read_text())
+scoped = masked = 0
+for path in sorted(directory.glob('tile-*.csv')):
+    with path.open(encoding='utf-8-sig', newline='') as handle:
+        header, *rows = csv.reader(handle, strict=True)
+    assert rows and all(len(row) == len(header) for row in rows)
+    fields = [s.lower().replace('_', ' ') for s in header]
+    if 'country' in fields:
+        assert len(rows) == 1 and rows[0][fields.index('country')] == expected['country']
+        rate = float(rows[0][fields.index('return rate')])
+        assert math.isclose(rate, expected['returnRate'], abs_tol=1e-6)
+        scoped += 1
+    if 'gross margin' in fields:
+        assert all(row[fields.index('gross margin')] == '' for row in rows)
+        masked += 1
+assert scoped == 1 and masked == 2, (scoped, masked)
+print('CSV country and return rate match PostgreSQL. Gross margin is blank in both files.')
+CSV
 if [[ -n $output ]]; then
   mkdir -- "$output"
-  install -m600 -- "$work/out/dashboard.pdf" "$work/out/dashboard.png" "$output/"
+  install -m600 -- "$work/out/dashboard.pdf" "$work/out/dashboard.png" "$work"/out/tile-*.csv "$output/"
 fi

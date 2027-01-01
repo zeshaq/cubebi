@@ -17,10 +17,11 @@ export function attachmentFixture(req,res,url) {
       assert.equal(input.email,true);
       if (saved) assert.equal(input.fileId,saved.fileId);
       else assert.equal(Object.hasOwn(input,'fileId'),false);
-      if (input.file) assert.deepEqual(input.file,{format:saved?'png':'pdf',sources});
+      if (input.file?.format==='csv') assert.deepEqual(input.file,{format:'csv',sources,tiles:sources.map(s=>s.itemId)});
+      else if (input.file) assert.deepEqual(input.file,{format:saved?'png':'pdf',sources});
       else assert.equal(input.file,null);
       saved={form:input.form,view:input.view,current:true,state:'active',email:input.email,
-        nextRunAt:'2027-02-01T09:00:00Z',fileFormat:input.file?.format??null,fileId:input.file?(saved?.fileId??21)+1:null};
+        nextRunAt:'2027-02-01T09:00:00Z',fileFormat:input.file?.format??null,fileTiles:input.file?.tiles??null,fileId:input.file?(saved?.fileId??21)+1:null};
       return reply({ok:true});
     }
     assert.equal(req.method,'POST');
@@ -76,6 +77,27 @@ export async function attachmentSchedule(page,api,dashboard,stamp,view) {
     await click('Save schedule');
     await page.waitFor(()=>document.body.innerText.includes('Schedule activated.'),'change to PNG');
     assert.equal(saved.fileFormat,'png');
+    await page.choose(choice,'CSV per visible tile');
+    await page.waitFor(()=>document.body.innerText.includes('CSV files in one email'),'CSV attachment count');
+    await page.click('dialog[open] .dashboard-csv-list summary');
+    const captions=await page.eval(()=>Array.from(document.querySelectorAll('.dashboard-csv-list li'),li=>li.textContent));
+    assert.equal(captions.length,sources.length);
+    for (const source of sources) assert.ok(captions.some(s=>s.endsWith('tile-'+source.itemId+'.csv')));
+    await page.noOverflow();
+    await checkContrast(page,'Scheduled CSV');
+    assert.ok(await page.eval(()=>{
+      const save=document.querySelector('dialog[open] .dialog-actions button:last-child');
+      const {top,bottom}=save.getBoundingClientRect();
+      return top>=0 && bottom<=window.innerHeight;
+    }), 'The open list must leave the Save button on screen');
+    assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog[open] button')]
+      .some(b=>b.textContent.trim()==='Run now' && b.disabled)));
+    await click('Save schedule');
+    await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') && document.querySelector('.dashboard-file select')?.value==='csv','save CSV');
+    await click('Run now');
+    await page.waitFor(()=>document.body.innerText.includes('Manual run · '),'manual CSV run');
+    assert.equal(saved.fileFormat,'csv');
+    assert.equal(runs,2);
     saved.fileId++;
     await click('Refresh');
     await page.waitFor(()=>document.body.innerText.includes('The saved attachment changed elsewhere'),'stale attachment');
@@ -91,7 +113,7 @@ export async function attachmentSchedule(page,api,dashboard,stamp,view) {
     assert.equal(saved.email,true);
     assert.equal(await page.count(choice),0);
     await click('Close');
-    console.log('Dashboard file opt-in, send now, stale attachment and disabled removal passed.');
+    console.log('Dashboard PDF, PNG, CSV preview, send now, stale attachment and disabled removal passed.');
   } finally {
     active=false;
     api.clear();

@@ -99,3 +99,18 @@ test('worker print controls apply the current profile country without exposing a
   assert.equal(renderProfile(owner).country, null);
   assert.doesNotMatch(JSON.stringify(profile), /subscriber|owner@example|email|csrfToken|userSub/);
 });
+
+test('CSV approval pins the exact visible tiles within the complete revision list', () => {
+  const input = { ...file, format: 'csv', tiles: [4, 3] };
+  const approved = fileApproval(input, owner, false);
+  assert.equal(approved.format, 'csv');
+  assert.deepEqual(approved.tiles, [3, 4]);
+  assert.deepEqual(fileApproval(approved, owner, true), approved);
+  assert.deepEqual(fileApproval({ ...input, tiles: [3] }, owner, false), { ...approved, tiles: [3] });
+  assert.throws(() => fileApproval({ ...approved, tiles: [2] }, owner, true), HttpError);
+  assert.throws(() => fileApproval(approved, { ...owner, email: 'other@example.test' }, true), HttpError);
+  for (const tiles of [null, 4, '3', [], [3, 3], [5], [0], [3.5], ['3'], [3, 4, 5], [{ itemId: 3 }]]) {
+    assert.throws(() => fileApproval({ ...input, tiles }, owner, false), HttpError);
+  }
+  for (const format of ['png', 'pdf']) assert.throws(() => fileApproval({ ...input, format }, owner, false), HttpError);
+});

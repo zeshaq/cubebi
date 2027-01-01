@@ -68,7 +68,8 @@ const server = http.createServer(async (req, res) => {
     const job = JSON.parse(raw);
     ticketSocket(job, process.env.CUBEBI_DELIVERY_FILES);
     const file = await render(job);
-    res.writeHead(200, { 'content-type': job.format === 'png' ? 'image/png' : 'application/pdf' }).end(file);
+    const contentType = { png: 'image/png', pdf: 'application/pdf', csv: 'application/json' }[job.format];
+    res.writeHead(200, { 'content-type': contentType }).end(file);
   } catch {
     res.writeHead(503).end();
   } finally {

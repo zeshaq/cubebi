@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileForm, fileState } from '../../web/client/src/components/dashboardAttachment.js';
+import { fileForm, fileState, visibleCharts } from '../../web/client/src/components/dashboardAttachment.js';
 import { summaryForm, summaryState } from '../../web/client/src/components/dashboardSummary.js';
 
 const sources = [{ itemId: 2, reportId: 12, version: 3 }];
@@ -71,7 +71,7 @@ test('Refresh cannot adopt a different approval or silently remove one', () => {
 });
 
 test('unsupported formats cannot run or save until explicitly changed or removed', () => {
-  for (const fileFormat of ['csv', null, '']) {
+  for (const fileFormat of ['zip', null, '']) {
     const result = { ...saved, delivery: { ...saved.delivery, fileFormat } };
     const draft = fileForm(result);
     const state = fileState(result, draft, projection, true);
@@ -80,4 +80,32 @@ test('unsupported formats cannot run or save until explicitly changed or removed
     assert.deepEqual(fileState(result, { ...draft, format: null }, null, false).put,
       { fileId: 17, file: null });
   }
+});
+
+test('CSV approvals track only rendered chart IDs, including nested and default tabs', () => {
+  const items = [2, 4, 5].map(id => ({ id, report: { name: 'Chart ' + id } }));
+  const chart = id => ({ id: 'tile-' + id, type: 'chart' });
+  const nested = { type: 'tabs', id: 'inner', tabs: [
+    { id: 'd', widgets: [{...chart(4), title:'Top cities'}] }, { id: 'e', widgets: [chart(5)] },
+  ] };
+  const board = { items, layout: { widgets: [{ type: 'tabs', id: 'root', tabs: [
+    { id: 'a', widgets: [{ type:'text' }] }, { id: 'b', widgets: [{ type:'grid', widgets:[nested, chart(2)] }] },
+  ] }] } };
+  assert.deepEqual(visibleCharts(board, new Map()), []);
+  assert.deepEqual(visibleCharts({ items }).map(tile => tile.id), [2,4,5]);
+  const selected = visibleCharts(board, new Map([['root','b']]));
+  assert.deepEqual(selected, [{id:2,name:'Chart 2'}, {id:4,name:'Top cities'}]);
+  const result = { ...data, delivery:{ email:true, fileId:22, fileFormat:'csv', fileTiles:[2,4] } };
+  const draft = fileForm(result);
+  const sources = items.map(({ id }) => ({itemId:id,reportId:id,version:1}));
+  const choice = charts => fileState(result, draft, {sources}, true, charts);
+  assert.deepEqual(choice(selected).now, {fileId:22});
+  assert.deepEqual(choice(selected).put, {fileId:22, file:{format:'csv', sources, tiles:[2,4]}});
+  const switched = choice(visibleCharts(board, new Map([['root','b'],['inner','e']])));
+  assert.equal(switched.now, null);
+  assert.equal(switched.differentTiles, true);
+  assert.deepEqual(switched.put.file.tiles, [2,5]);
+  assert.equal(choice([]).put, null);
+  assert.equal(fileState(data, { ...fileForm(data), format: 'csv' }, {sources}, false, selected).put, null);
+  assert.deepEqual(fileState(result, { ...draft, format:null }, null, false).put, {fileId:22,file:null});
 });

@@ -6,7 +6,14 @@ import { inSnapshot, inTransaction } from '../db.js';
 import { identityFor } from '../viewAs.js';
 import { writeRecord } from '../audit.js';
 import { renderDashboard } from './renderDashboard.js';
-import { sendDashboardFile, sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
+import {
+  checkedTileFiles,
+  sendDashboardTiles,
+  sendDashboardFile,
+  sendInboxReminder,
+  sendReportMail,
+  mailConfigured,
+} from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { chatDelivery } from './chatDelivery.js';
@@ -104,6 +111,7 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = 
           const file = approved.file;
           const bytes = await render(pool, cube, file, signal, confirm);
           await recheck();
+          if (file.format === 'csv') checkedTileFiles(bytes, file.tiles);
           // Record release of a private download before the relay receives bytes.
           // A failed audit must prevent submission, even if rendering succeeded.
           await writeRecord(pool, {
@@ -113,7 +121,8 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = 
           });
           await recheck();
           if (!owner.email) throw new StopDelivery();
-          await sendDashboardFile(owner.email, file.format, bytes, signal);
+          if (file.format === 'csv') await sendDashboardTiles(owner.email, bytes, file.tiles, signal);
+          else await sendDashboardFile(owner.email, file.format, bytes, signal);
           await recheck();
         } else if (approved.reminder) {
           if (!owner.email) throw Error('Email unavailable');

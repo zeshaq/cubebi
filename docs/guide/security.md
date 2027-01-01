@@ -226,7 +226,7 @@ scan of the sessions table (`eyJ`, then two parts ended by dots) is refused, so 
 
 ## Trust boundaries
 
-- **[Scheduled files](/decisions/0085-dashboard-attachments).** The platform and worker use separate in-memory tickets and private Unix sockets. A PostgreSQL lock serializes both callers. The worker checks the subscriber’s current account, data scope, download permission and access to each approved report on every page read and before delivery. Only the approved verified mailbox can receive the file. An accepted attachment leaves CubeBI’s control. Mailbox permissions, forwarding and retention policies apply to that copy.
+- **[Scheduled files](/decisions/0085-dashboard-attachments).** The platform and worker use separate in-memory tickets and private Unix sockets. A PostgreSQL lock serializes both callers. The worker checks the subscriber’s current account, data scope, download permission and access to each approved report on every page read and before delivery. Only the approved verified mailbox can receive files. A CSV delivery requires the exact set of chart IDs in the saved tabs and uses the same masking and spreadsheet safeguards as a manual download. An accepted attachment leaves CubeBI’s control. Mailbox permissions, forwarding and retention policies apply to that copy.
 
 - **The browser and the proxy.** Everything a browser sends is untrusted. It reaches the app at `127.0.0.1:18450` and
   Keycloak's admin console at `127.0.0.1:18456`, both through the proxy, on plain HTTP on loopback. The proxy refuses

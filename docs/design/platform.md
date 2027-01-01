@@ -65,7 +65,8 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 ### Standalone scheduling
 
 The platform saves the schedule and its owner. The worker checks the current account and applicable content access before delivery.
-SMTP sends only a report or Inbox link to the owner's verified address. Opening the link requires sign-in and a fresh access check.
+SMTP reminders link to a report or the Inbox and go only to the owner's verified address. Opening the link requires sign-in and a fresh access check.
+With the [scheduled file overlay](/decisions/0085-dashboard-attachments), a subscriber can opt in to a PDF, a PNG or one CSV per visible chart. A job uses a short-lived ticket and an offline renderer. It checks all approved reports, the account and the recipient again before sending. A sent file cannot be recalled.
 An optional AI answer stays on the owner's delivery. A [recurring question](/decisions/0083-recurring-questions) uses a fresh conversation each time. The Inbox retrieves only the latest answer under the owner's current permissions.
 An interrupted delivery can have reached the mailbox even when its result is missing. The worker does
 not retry that delivery. [Check both the run and the mailbox](/guide/jobs#check-delivery-after-a-restart-or-restore)

@@ -46,7 +46,7 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
   const marker='subscriber@example.test';
   const folder=mkdtempSync(join(tmpdir(),'file-'));
   const paths={read:join(folder,'read.sock'),render:join(folder,'render.sock')};
-  let calls=0, previous, during, lastError;
+  let calls=0, previous, during, lastError, wrongTile=false;
   const fixture=createServer(async(req,res)=>{
     try {
       let body='';
@@ -54,7 +54,9 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       const job=JSON.parse(body);
       assert.equal(req.url,'/render');
       assert.equal(req.method,'POST');
-      assert.deepEqual(Object.keys(job).sort(),['caller','format','id','kind','search','ticket']);
+      const csv=job.format==='csv';
+      assert.deepEqual(Object.keys(job).sort(),['caller','format','id','kind','search','ticket',...(csv?['tiles']:[])]);
+      if (csv) assert.deepEqual(job.tiles,[item.id]);
       assert.equal(job.caller,'worker');
       assert.equal(job.id,board.id);
       assert.equal(job.kind,'dashboard');
@@ -69,6 +71,7 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       assert.equal(me.status,200);
       assert.equal(JSON.parse(me.body).role,'developer');
       assert.equal(JSON.parse(me.body).country,null);
+      assert.equal(JSON.parse(me.body).scheduledCsv,csv?true:undefined);
       assert.doesNotMatch(me.body,/subscriber|csrf|token|session|issuer|password/i);
       const view=await check(allowed);
       assert.equal(view.status,200);
@@ -78,6 +81,11 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       const load=()=>check('/cubejs-api/v1/load?'+query);
       if (during) await during({check,load});
       else assert.equal((await load()).status,200);
+      if (csv) {
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify([{itemId:wrongTile?item.id+1:item.id,csv:'\uFEFF"Revenue","Margin"\r\n-5,\r\n'}]));
+        return;
+      }
       const pdf=job.format==='pdf';
       res.writeHead(200,{'content-type':pdf?'application/pdf':'image/png'});
       res.end(pdf?'%PDF-test':Buffer.from('89504e470d0a1a0a05','hex'));
@@ -150,14 +158,50 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
     assert.equal(mail.at(-1).attachments[0].content.toString('hex'),'89504e470d0a1a0a05');
     assert.equal(calls,2);
     assert.equal((await get()).delivery.lastStatus,'ok');
+    const csv={...file,format:'csv',tiles:[item.id]};
+    await save({...form,fileId,file:{...file,tiles:[item.id]}},400);
+    for (const tiles of [[],[item.id+1],[item.id,item.id]]) await save({...form,fileId,file:{...csv,tiles}},400);
+    await save({...form,fileId,file:csv});
+    const tiles=(await get()).delivery;
+    assert.deepEqual(tiles.fileTiles,[item.id]);
+    assert.equal(tiles.fileFormat,'csv');
+    await now({fileId},409);
+    fileId=tiles.fileId;
+    await assert.rejects(pool.query("UPDATE report_deliveries SET dashboard_file=dashboard_file-'tiles' WHERE id=$1",[fileId]),{code:'23514'});
+    await assert.rejects(pool.query("UPDATE report_deliveries SET dashboard_file=jsonb_set(dashboard_file,'{format}','\"pdf\"') WHERE id=$1",[fileId]),{code:'23514'});
+    await now({fileId,tiles:[item.id]},400);
+    // Switching formats must not reset the manual-run cooldown.
+    await now({fileId},409);
+    await due();
+    await expected(3);
+    assert.equal(mail.at(-1).to,marker);
+    assert.equal(mail.at(-1).attachments.length,1);
+    assert.equal(mail.at(-1).attachments[0].filename,'tile-'+item.id+'.csv');
+    assert.equal(mail.at(-1).attachments[0].content.toString(),'\uFEFF"Revenue","Margin"\r\n-5,\r\n');
+    const audits=async()=>Number((await pool.query("SELECT count(*) FROM audit_log WHERE action='dashboard.download' AND actor_sub=$1 AND object_id=$2",[owner,String(board.id)])).rows[0].count);
+    assert.equal(await audits(),3);
+    wrongTile=true;
+    await due();
+    assert.equal((await get()).delivery.lastStatus,'failed');
+    await expected(3);
+    assert.equal(await audits(),3);
+    wrongTile=false;
+    // A change during a valid CSV read must also prevent the entire submission.
+    during=async({load})=>{assert.equal((await load()).status,200);address('new@example.test');};
+    await due();
+    address(marker);
+    await expected(3);
+    assert.equal(await audits(),3);
+    during=undefined;
     const resetSchedule=async()=>{
       await save({...form,fileId});
       fileId=(await get()).delivery.fileId;
     };
+    await resetSchedule();
     // A malformed read must discard even a well-formed renderer reply.
     during=async ({check})=>assert.equal((await check('/api/reports/'+report.id)).status,403);
     await due();
-    await expected(2);
+    await expected(3);
     assert.equal((await get()).delivery.lastStatus,'failed');
     await resetSchedule();
     const lastLoad=loads.length;
@@ -166,7 +210,7 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       assert.equal((await load()).status,403);
     };
     await due();
-    await expected(2);
+    await expected(3);
     assert.equal(loads.length,lastLoad);
     assert.equal((await get()).delivery.state,'stopped');
     await grant();
@@ -184,23 +228,23 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       const previousCalls=calls;
       await due();
       await restore();
-      await expected(2);
+      await expected(3);
       assert.equal(calls,previousCalls+1);
       assert.equal((await get()).delivery.lastStatus,'failed');
       await resetSchedule();
     }
     during=()=>pool.query('UPDATE reports SET version=version+1 WHERE id=$1',[report.id]);
     await due();
-    await expected(2);
+    await expected(3);
     assert.equal((await get()).delivery.state,'stopped');
     env[flag]='false';
     await now({fileId},409);
     await save({...plain,fileId,file:null,email:false});
     await due();
-    await expected(2);
+    await expected(3);
     assert.equal((await get()).delivery.lastStatus,'ok');
     await request('DELETE',undefined,200,path);
-    console.log('Dashboard PDF and PNG, attachment consent, stale tabs, ticket scope, audit and access changes passed.');
+    console.log('Dashboard PDF, PNG and CSV, attachment consent, stale tabs, ticket scope, audit and access changes passed.');
   } finally {
     for (const [key,value] of Object.entries(reset)) {
       if (value===undefined) delete env[key]; else env[key]=value;

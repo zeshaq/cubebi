@@ -60,7 +60,7 @@ async function captured(path) {
   return r;
 }
 
-let scoped=0,masked=0,charts=0;
+let scoped=0,masked=0,charts=0,returnRate;
 globalThis.fetch=async (url,options)=>{
   if (url.startsWith(keycloakUrl+'/')) {
     if (url.endsWith('/token')) return Response.json({access_token:'directory-test',expires_in:120});
@@ -84,6 +84,7 @@ globalThis.fetch=async (url,options)=>{
             "WHERE c.country=$1 AND o.created_at BETWEEN $2 AND $3",[country,...dates]);
           assert.ok(expected.rows[0].rate!=null && row['orders_overview.return_rate']!=null);
           assert.ok(Math.abs(Number(row['orders_overview.return_rate'])-Number(expected.rows[0].rate))<1e-6);
+          returnRate=Number(expected.rows[0].rate);
           scoped++;
         }
         if ('sales.gross_margin' in row) {
@@ -138,12 +139,14 @@ try {
     return r.json();
   }
   let prior;
-  for (const format of ['pdf','png']) {
+  const tiles=sources.map(s=>s.itemId);
+  const received=new Set();
+  for (const format of ['pdf','png','csv']) {
     const old=charts;
     const before=masked;
     const countryRows=scoped;
     await schedule({form:{every:'day',time:'09:00',timeZone:'UTC'},updatedAt:board.updated_at,
-      view:'range=last%2090%20days',email:true,file:{format,sources},...(prior?{fileId:prior}:{})});
+      view:'range=last%2090%20days',email:true,file:{format,sources,...(format==='csv'&&{tiles})},...(prior?{fileId:prior}:{})});
     prior=(await schedule()).delivery.fileId;
     await pool.query("UPDATE schedules SET next_run_at=date_trunc('milliseconds',now()) WHERE owner_sub=$1",[owner]);
     await tick(pool,boss,handlers);
@@ -154,11 +157,33 @@ try {
     assert.ok(masked>before);
     assert.equal(scoped-countryRows,1);
     const messages=await (await captured('messages')).json();
-    assert.equal(messages.total,format==='pdf'?1:2);
-    const message=await (await captured('message/'+messages.messages[0].ID)).json();
+    assert.equal(messages.total,received.size+1);
+    const fresh=messages.messages.filter(m=>!received.has(m.ID));
+    assert.equal(fresh.length,1);
+    received.add(fresh[0].ID);
+    const message=await (await captured('message/'+fresh[0].ID)).json();
     assert.deepEqual(message.To.map(entry=>entry.Address),[email]);
-    assert.equal(message.Attachments.length,1);
     assert.doesNotMatch(message.Text,/Sales overview|Qatar|range=|revenue/);
+    if (format==='csv') {
+      assert.deepEqual(current.fileTiles,tiles);
+      const names=new Set(tiles.map(id=>'tile-'+id+'.csv'));
+      let total=0;
+      for (const {FileName,PartID} of message.Attachments) {
+        assert.ok(names.delete(FileName));
+        const raw=await captured('message/'+message.ID+'/part/'+PartID);
+        const bytes=Buffer.from(await raw.arrayBuffer());
+        assert.equal(bytes.toString('hex',0,3),'efbbbf');
+        assert.ok(bytes.toString().endsWith('\r\n'));
+        total+=bytes.length;
+        writeFileSync('/out/'+FileName,bytes,{flag:'wx',mode:0o600});
+      }
+      assert.equal(names.size,0);
+      assert.ok(total>0 && total<=10*1024*1024);
+      writeFileSync('/out/expected.json',JSON.stringify({returnRate,country}),{flag:'wx',mode:0o600});
+      console.log('CSV delivered in one message with '+tiles.length+' charts and '+total+' bytes.');
+      continue;
+    }
+    assert.equal(message.Attachments.length,1);
     const file=message.Attachments[0];
     assert.equal(file.FileName,'dashboard.'+format);
     const output=await captured('message/'+message.ID+'/part/'+file.PartID);
@@ -169,8 +194,8 @@ try {
     console.log(format.toUpperCase()+' delivered to the synthetic account, '+(charts-old)+' chart queries, '+(masked-before)+' masked margins, '+bytes.length+' bytes.');
   }
   const audit=await pool.query("SELECT * FROM audit_log WHERE actor_sub=$1 AND action='dashboard.download'",[owner]);
-  assert.equal(audit.rowCount,2);
-  console.log('Two private downloads audited. Both messages contained exactly one requested file.');
+  assert.equal(audit.rowCount,3);
+  console.log('Three private downloads audited. Each message contained exactly the requested files.');
 } finally {
   server.close();
   await boss.stop();
