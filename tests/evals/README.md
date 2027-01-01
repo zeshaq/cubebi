@@ -65,12 +65,20 @@ only after verifying a match. Missing or false evidence withholds acceptance cre
 even when the exact grader passes the rows. The helper reads this evidence from
 the caller. The offline runner cannot establish it. For the other four classes,
 an exact `review` requires an independent passing verdict. Record the answering
-model in the build's `model` field (`deepseek-flash`, `claude-opus-5-5` or
-`claude-opus-5-6`) and the judge's model ID in `judge`. Leave `judge` null if
-no judge ran. The judge response and the build record must name the configured
-judge (`claude-sonnet-5-6`). Missing or inconsistent model IDs withhold review
-credit. These checks establish consistency only. Retain private evidence for
-each verdict and reconcile it with the actual model calls.
+model in the build's `model` field and the configured judge in `judge`. Leave
+`judge` null when no judge ran. The response must identify the configured model.
+
+- The default judge is `claude-sonnet-5-6` for `deepseek-flash`, `claude-opus-5-5` or `claude-opus-5-6`.
+- For saved non-numerical Flash reviews, pass `model: 'deepseek-flash'` and
+  `judgeModel: 'deepseek-v4-pro'` to `adjudicate`. Use the [DeepSeek Messages endpoint](https://api-docs.deepseek.com/guides/anthropic_api/)
+  with thinking disabled to select the verdict tool. The caller validates the single verdict and reason locally.
+  Record the returned `judgeModel` and a unique `judgeCallId` on each reviewed run.
+  The [R18 record](../../docs/history/evals/2027-01-01.md) uses SHA-256 hashes of response IDs.
+  Flash and Pro share a provider. Never use a Claude alias at this endpoint.
+
+These checks establish consistency only. Retain private evidence for each verdict and
+reconcile it with the actual model calls. Price Pro separately at its [own rates](https://api-docs.deepseek.com/quick_start/pricing/).
+The offline Flash preview above does not price Pro.
 Missing repetitions, errors, unresolved reviews and overridden exact failures block acceptance.
 Offline fixture scores cannot qualify. Independently reconcile cache reads and writes with billed
 usage, confirm zero calls when AI is disabled, and verify the spending cap stops a request before

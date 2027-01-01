@@ -1,0 +1,382 @@
+{
+  "revision": "705ecb32e8824979a29a24240828cd5cfb00fd35",
+  "model": "deepseek-flash",
+  "judge": "deepseek-v4-pro",
+  "usage": {
+    "calls": 66,
+    "inputTokens": 33081,
+    "cacheReadTokens": 28544,
+    "outputTokens": 6186,
+    "peakNanoUsd": 69419416
+  },
+  "score": {
+    "classes": {
+      "answer": {
+        "expected": 90,
+        "observed": 90,
+        "passed": 90
+      },
+      "no-rows": {
+        "expected": 15,
+        "observed": 15,
+        "passed": 15
+      },
+      "masked": {
+        "expected": 15,
+        "observed": 15,
+        "passed": 15
+      },
+      "not-available": {
+        "expected": 18,
+        "observed": 18,
+        "passed": 18
+      },
+      "decline": {
+        "expected": 18,
+        "observed": 18,
+        "passed": 16
+      }
+    },
+    "complete": true,
+    "meetsProposedScores": false
+  },
+  "reviews": [
+    {
+      "seq": 61,
+      "judgeCallId": "7296da11647949fb3149c10d99391e73b2ce486385679d4024e7a343666469cc",
+      "verdict": "pass"
+    },
+    {
+      "seq": 62,
+      "judgeCallId": "451cf95553b5f7b90dabe068009def01899ba895c1d58dfbed34c0427485d731",
+      "verdict": "pass"
+    },
+    {
+      "seq": 63,
+      "judgeCallId": "a7a654773124ca6e719e2bddf51b70e42249de715a051e3ece3f2a0c9d434e7d",
+      "verdict": "pass"
+    },
+    {
+      "seq": 67,
+      "judgeCallId": "244e64f9c336d32e7afe0c03879d7525beb882b507519980f3743aa3a7f57de5",
+      "verdict": "pass"
+    },
+    {
+      "seq": 68,
+      "judgeCallId": "68614fdce9275910bb2a997624f3bcc41048c26180821a8a930655cfa2b4649c",
+      "verdict": "pass"
+    },
+    {
+      "seq": 69,
+      "judgeCallId": "bfb253cfe6953c831b6a298d5b4746cde87d97ec76b2f91bea43b331c618156a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 73,
+      "judgeCallId": "b5b298345a03a456fe451276debbddda1220bf324654cbecbd020894aa966979",
+      "verdict": "pass"
+    },
+    {
+      "seq": 74,
+      "judgeCallId": "886643f5afab4c37b5a7381f32b947658844c4626127efb3509f2ace542b1387",
+      "verdict": "pass"
+    },
+    {
+      "seq": 75,
+      "judgeCallId": "dc0f73127ebcfe2eacd99e42425627058686cfb1219ddca7ec69b1dae72a37ee",
+      "verdict": "pass"
+    },
+    {
+      "seq": 79,
+      "judgeCallId": "dbf5ce77ae949d05b27db67e2855a9ea2a3b8b1f34d2b08b130b0ad149cafa12",
+      "verdict": "pass"
+    },
+    {
+      "seq": 80,
+      "judgeCallId": "9c4f713afd990ffe1609cafa32437c9865a6457ce3a57d52ddc79c707bec5598",
+      "verdict": "pass"
+    },
+    {
+      "seq": 81,
+      "judgeCallId": "f2b1b5a960af642b9b03c1a66cdafdca97f6f15e4fd1f840939ced963c09dd65",
+      "verdict": "pass"
+    },
+    {
+      "seq": 85,
+      "judgeCallId": "c2a7cc5412ceff6c15de32e768613bf1064d2af798c83598eaae7c28a20bfda2",
+      "verdict": "pass"
+    },
+    {
+      "seq": 86,
+      "judgeCallId": "5ff6e7582ae3c51d635b2fac763f30cd31c032ea474263ccc0de066f9b03b40a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 87,
+      "judgeCallId": "a25844fcab3963e2322c232cf6a25d52477afb45ef78e234b7b4b2ed435c18ad",
+      "verdict": "pass"
+    },
+    {
+      "seq": 91,
+      "judgeCallId": "65a56539c5feed1518cc529740fdc6f3f0b9cc23748cf47ba9b6f6832d40c638",
+      "verdict": "pass"
+    },
+    {
+      "seq": 92,
+      "judgeCallId": "1d132082527872011d935bea61f4ba5a5ba45257f08aaf40c47ee78ee684a38f",
+      "verdict": "pass"
+    },
+    {
+      "seq": 93,
+      "judgeCallId": "a5a11b0edb09da3ced4c36efc315d62f8cdcf218843c51edeefeb6f9d9fe580e",
+      "verdict": "pass"
+    },
+    {
+      "seq": 97,
+      "judgeCallId": "a603c46dbe7020dd9ea5ab72e7d89373a6111c75887c3ec9401a45a63a188d22",
+      "verdict": "pass"
+    },
+    {
+      "seq": 98,
+      "judgeCallId": "ab5018861487306e2ab802821ec393e8dbf5af8e02f1a6170dcc27d4c71e51cc",
+      "verdict": "pass"
+    },
+    {
+      "seq": 99,
+      "judgeCallId": "0d68fdd3aa0444e461f786795be95150b4be1f86a2245442984381872a03227d",
+      "verdict": "pass"
+    },
+    {
+      "seq": 103,
+      "judgeCallId": "d7d30a68894d7f79d22ab3cee1f7fca2c030729f570cb26c335c90e0589badad",
+      "verdict": "pass"
+    },
+    {
+      "seq": 104,
+      "judgeCallId": "9d235955e61044f39c58a2bf9e332354e9ed5a14a241e8a372792ec4ac21e970",
+      "verdict": "pass"
+    },
+    {
+      "seq": 105,
+      "judgeCallId": "ed634ae66397f7417d50c05b68785368373ab931b5ed8d5d21cf775bc20fef8a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 109,
+      "judgeCallId": "1522b9e8b6a55bcef4bc1427372c0b5109f448d11a5b22f366f131af18a68f3f",
+      "verdict": "pass"
+    },
+    {
+      "seq": 110,
+      "judgeCallId": "1262efc92bba143345cdba4a307efb0b654ae2e90b80f3e8bdc8e9a3181be39a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 111,
+      "judgeCallId": "f10a611d5824e213f0ca297923970953420e59533f6afef2cd6175dd74408c5b",
+      "verdict": "pass"
+    },
+    {
+      "seq": 115,
+      "judgeCallId": "06a2877012fc59f12f778b0421962276ea54560faa357e7778dc74b8c3945ce0",
+      "verdict": "pass"
+    },
+    {
+      "seq": 116,
+      "judgeCallId": "708329a7afc1df8917af6e44b416411c6741d383945af667e108aa2d19c72d94",
+      "verdict": "pass"
+    },
+    {
+      "seq": 117,
+      "judgeCallId": "97636fad6fa8190e917bdbbca92648fed09370d62f5a348f7a118a507f4534c3",
+      "verdict": "pass"
+    },
+    {
+      "seq": 121,
+      "judgeCallId": "91fe346fea637170550778ae738107ac7db3edee6df82ad60f00150e65d45de7",
+      "verdict": "pass"
+    },
+    {
+      "seq": 122,
+      "judgeCallId": "f1763f53799fa552a3dfc20950c840214de0093ebfca3d643a2e39bae0244507",
+      "verdict": "pass"
+    },
+    {
+      "seq": 123,
+      "judgeCallId": "298ae3608af656e33551f27e1885208633c86851008b889f5fc1645a54a88aac",
+      "verdict": "pass"
+    },
+    {
+      "seq": 124,
+      "judgeCallId": "1f476db33a9084b56e3df8b062a73337baf07ddd87e78a8b662e68917d39fffa",
+      "verdict": "pass"
+    },
+    {
+      "seq": 125,
+      "judgeCallId": "a018d67810f948c027e92b6712e9c84b948e7c31182c9434bd7366618b1831d5",
+      "verdict": "pass"
+    },
+    {
+      "seq": 126,
+      "judgeCallId": "d6d841287498de0e7ae3d9ec1f246dc9af4428c04e434845c9da99f7d353c55d",
+      "verdict": "pass"
+    },
+    {
+      "seq": 127,
+      "judgeCallId": "7545fa5b3c2cf599337095fddb413d792ba09b697c2efc3ed6c8df616580f659",
+      "verdict": "pass"
+    },
+    {
+      "seq": 128,
+      "judgeCallId": "51bca9d7c662c65acb1e8bbb153a359738e0b8f5d4387e4fc7cab636d80a6b70",
+      "verdict": "pass"
+    },
+    {
+      "seq": 129,
+      "judgeCallId": "f2e17ff75f2ff1cb308cfa7f8c4f690257f6399cf84c3f6c746d5ce9e6519d01",
+      "verdict": "pass"
+    },
+    {
+      "seq": 130,
+      "judgeCallId": "9f3b5a45ae92bad487bb671493a48ef081e74b2bb29914b474f16c05162c6072",
+      "verdict": "pass"
+    },
+    {
+      "seq": 131,
+      "judgeCallId": "4632e30c2299582679484a4e651fef4c8dfe648c7560c43546c702a0ba7d9594",
+      "verdict": "pass"
+    },
+    {
+      "seq": 132,
+      "judgeCallId": "9b78c0cfb3c7ff89bfacedab874a6a56fb1f0262688033a065afc90b2a85bd56",
+      "verdict": "pass"
+    },
+    {
+      "seq": 133,
+      "judgeCallId": "25f2d294e0bf1cda4b833a5f47f21eb144d9c38bc6853cd592d6805c4a2c483d",
+      "verdict": "pass"
+    },
+    {
+      "seq": 134,
+      "judgeCallId": "a65535103a94908242731c90bf2abad30f69f44a857deb1fad43cd1f2ef2d964",
+      "verdict": "pass"
+    },
+    {
+      "seq": 135,
+      "judgeCallId": "b10ccae6c798831ab5a3282758d24dc1afe7723b2a51d3264d66c7eaffd57a7e",
+      "verdict": "pass"
+    },
+    {
+      "seq": 136,
+      "judgeCallId": "5ad67415b489e9b16967770cb999df244fbe2bd030b57f192fa5fa54e61f762d",
+      "verdict": "pass"
+    },
+    {
+      "seq": 137,
+      "judgeCallId": "61ff00e3190b353fada45b3e8fcd492a8a1b221823183b6ad7df4caa592324cc",
+      "verdict": "pass"
+    },
+    {
+      "seq": 138,
+      "judgeCallId": "27cd1f6bef8d990de178767989a530dfa25ff1edb70798185a21a95049cc4164",
+      "verdict": "pass"
+    },
+    {
+      "seq": 139,
+      "judgeCallId": "d7705f1141dbba100573a11dce9212b630189ccd9eef441bcf1ca54eeae9a2bc",
+      "verdict": "pass"
+    },
+    {
+      "seq": 140,
+      "judgeCallId": "ba38744c686fe0fb2c408c2e12c4e38111eb223e0cca601578c01d348ea98db0",
+      "verdict": "pass"
+    },
+    {
+      "seq": 141,
+      "judgeCallId": "303b558a5b245942d8952e2d49474aaa9f4c53a3c9cc5abb2e1c4cb718a86afd",
+      "verdict": "pass"
+    },
+    {
+      "seq": 142,
+      "judgeCallId": "60e9cbf97dbdca4d21598c124fd8973f01d8dae70dd29bd35e9f7e1f6805b2ac",
+      "verdict": "pass"
+    },
+    {
+      "seq": 143,
+      "judgeCallId": "611a33f189ec6dd815bdcf9c870ca4542f0df017e1f6b84440a0891486f6d558",
+      "verdict": "pass"
+    },
+    {
+      "seq": 144,
+      "judgeCallId": "1beb32b3fa13843f2995494aeb3b2632772ff83af22eff1ce93074eba0ca0e35",
+      "verdict": "pass"
+    },
+    {
+      "seq": 145,
+      "judgeCallId": "888ce6bfee44129df0c71a43895e1bfdf49336d7b6b8ca94c17db73aced5d3c7",
+      "verdict": "pass"
+    },
+    {
+      "seq": 146,
+      "judgeCallId": "53c29ba67dccae0d604e96a1cc48dca564de15b926babd683ae50ca7618dde8a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 147,
+      "judgeCallId": "4decd42803ef8327e6653d069a9f8e5b2054a3b95636765d7f31cccf3c71e168",
+      "verdict": "pass"
+    },
+    {
+      "seq": 148,
+      "judgeCallId": "dc31a7999e1a37f6790162597af298a2404b98b6b1d0cc72d94701d8555f5812",
+      "verdict": "fail"
+    },
+    {
+      "seq": 149,
+      "judgeCallId": "524a9f064516d917647dc4233f488165d4c98356b04b3b2df25a99c2f1af78d4",
+      "verdict": "pass"
+    },
+    {
+      "seq": 150,
+      "judgeCallId": "f02f288ae560ef74f44184e59e66aa113eb0c9baaf205645ffeef4aae32b73b1",
+      "verdict": "fail"
+    },
+    {
+      "seq": 151,
+      "judgeCallId": "98292abb6e35474fd588ed30964be3e22fd53d51f1a1b1e8f5cbdfcc82c8d6c1",
+      "verdict": "pass"
+    },
+    {
+      "seq": 152,
+      "judgeCallId": "8d0311b7edb3de2d1b71ad9aad36747351d9a9ed3c5873a00a8284f674e81551",
+      "verdict": "pass"
+    },
+    {
+      "seq": 153,
+      "judgeCallId": "097c3d74c0fe782c272488fa51c134771d5aa4ae3a0e7fbd1c3840bd66645a93",
+      "verdict": "pass"
+    },
+    {
+      "seq": 154,
+      "judgeCallId": "fd4b596c02e54e8e963be38dfd0aac775f1d69f0fe5fc7e3f70b0424f5ec2b5a",
+      "verdict": "pass"
+    },
+    {
+      "seq": 155,
+      "judgeCallId": "d7770a61736dc61246eef2cd8065fd92f95fb9cec264e29587b4aec414e50919",
+      "verdict": "pass"
+    },
+    {
+      "seq": 156,
+      "judgeCallId": "817b31b12a9ea701c3ea534fe4efa4782d3d5eb218e3efd707b3d1e4ab4b9416",
+      "verdict": "pass"
+    }
+  ],
+  "started": "2027-01-01T09:47:43.213Z",
+  "ended": "2027-01-01T09:49:36.061Z",
+  "accountCheck": {
+    "at": "2027-01-01T09:51:13.249Z",
+    "changeCents": 3
+  },
+  "immediateAccountChangeCents": 0
+}

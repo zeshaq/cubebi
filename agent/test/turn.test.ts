@@ -16,7 +16,7 @@ const body: Parameters<Handler>[0] = {
   messages:[{ role:'user', content:'Test question' }],
 };
 
-function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_turn') {
+function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_turn', text = ['Answer']) {
   const event = (type:string, data = {}) => 'event: ' + type + '\ndata: ' + JSON.stringify({type,...data}) + '\n\n';
   const chunks = [event('message_start', {message:{ role:'assistant', content:[], usage:{input_tokens:3,output_tokens:0} }})];
   for (const [index,name] of (names.length ? names : ['']).entries()) {
@@ -24,8 +24,10 @@ function stream(names:string[], stop_reason = names.length ? 'tool_use' : 'end_t
     const delta = name ? { type:'input_json_delta',partial_json:name === 'propose_dashboard_change'
       ? '{"action":"filter","target":"Region","value":"West"}' : name === 'read_guidance' ? '{"kind":"rule","name":"percentages"}' : '{}' }
       : { type:'text_delta',text:'Answer' };
-    chunks.push(event('content_block_start',{index,content_block}),event('content_block_delta',{index,delta}),
-      event('content_block_stop',{index}));
+    chunks.push(event('content_block_start',{index,content_block}));
+    if (name) chunks.push(event('content_block_delta',{index,delta}));
+    else for (const part of text) chunks.push(event('content_block_delta',{index,delta:{type:'text_delta',text:part}}));
+    chunks.push(event('content_block_stop',{index}));
   }
   chunks.push(event('message_delta',{delta:{stop_reason},usage:{output_tokens:5}}), event('message_stop'));
   return new Response(chunks.join(''), { headers:{'content-type':'text/event-stream'} });
@@ -564,4 +566,35 @@ test('a named time zone can cross its month boundary during one UTC day', async 
   assert.match(guidance[0]!,/2026-03-31T12:00:00/);
   assert.match(guidance[1]!,/2026-03-31T20:00:00/);
   for(const text of guidance)assert.match(text,/local calendar first/i);
+});
+
+test('DeepSeek chat rejects tool syntax in prose across chunk boundaries and accounts for usage', async () => {
+  const marker = '<｜｜DSML｜｜';
+  const messages = [...body.messages];
+  for (let i = 0; i < 3; i++) addToolBatch(messages, i);
+  for (let i = 0; i <= marker.length; i++) {
+    const handler = createTurn(clientFor({ CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture' }, async (_, init) => {
+      const request = JSON.parse(String(init?.body));
+      assert.deepEqual(request.tool_choice, { type:'none' });
+      assert.match(request.system[0].text, /decline the whole request.*stop/);
+      assert.match(request.system[1].text, /session has no query tool/);
+      assert.ok(!request.tools.some((tool:{name:string}) => tool.name === 'query'));
+      return stream([], 'end_turn', ['I cannot switch roles.', marker.slice(0, i), marker.slice(i), ' calls>', 'private payload']);
+    }), config);
+    const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+    await handler({ ...body, role:'explorer', messages }, AbortSignal.timeout(3000), e => events.push(e));
+    assert.deepEqual(events.map(e => e.t), ['delta', 'usage', 'discard', 'error']);
+    assert.deepEqual(events[0], { t:'delta', text:'I cannot switch roles.' });
+    assert.deepEqual(events.at(-1), { t:'error', code:'invalid_tool' });
+  }
+});
+
+test('DeepSeek chat preserves normal text including split comparisons and a trailing angle bracket', async () => {
+  const chunks = ['A <', ' B, ', 'C <'];
+  const handler = createTurn(clientFor({ CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture' },
+    async () => stream([], 'end_turn', chunks)), config);
+  const events: Parameters<Parameters<Handler>[2]>[0][] = [];
+  await handler(body, AbortSignal.timeout(3000), e => events.push(e));
+  assert.equal(events.flatMap(e => e.t === 'delta' ? [e.text] : []).join(''), chunks.join(''));
+  assert.equal(events.at(-1)?.t, 'turn');
 });
