@@ -167,6 +167,31 @@ test('observability stays internal, with bounded container logs and an optional 
   assert.equal(Number(config.cubestore.cpus),2);
 });
 
+// docs/runbooks/version-upgrade.md, "Stage the isolated restart". Compose also
+// starts transitive dependencies of the named services. After a restore the
+// worker can resend accepted mail as soon as it runs, before the entry opens.
+function checkStagedRestart(stack) {
+  const started = new Set();
+  function start(name) {
+    if (started.has(name)) return;
+    started.add(name);
+    for (const dependency of Object.keys(stack[name].depends_on ?? {})) start(dependency);
+  }
+
+  for (const name of ['platform', 'cube-refresh', 'realm', 'proxy']) start(name);
+  const expected = new Set([...coreServices, 'db-setup', 'migrate', 'realm', 'platform', 'proxy']);
+  if (stack['directory-egress']) expected.add('directory-egress');
+  assert.deepEqual(started, expected, 'reconcile with dispatch and HTTPS entry stopped');
+
+  start('worker');
+  expected.add('worker');
+  if (stack['smtp-egress']) expected.add('smtp-egress');
+  assert.deepEqual(started, expected, 'verify dispatch before opening the HTTPS entry');
+
+  start('https-entry');
+  assert.deepEqual(started, new Set(Object.keys(stack)), 'final start covers the isolated profile');
+}
+
 for (const directory of [false, true]) for (const smtp of [false, true]) for (const ai of [false, true]) {
   test(`standalone isolation with directory mail=${directory}, report SMTP=${smtp} and scheduled AI=${ai}`, () => {
     const overlays = ['worker', 'deliveries'];
@@ -181,6 +206,7 @@ for (const directory of [false, true]) for (const smtp of [false, true]) for (co
       CUBEBI_SMTP_HOST: 'smtp.example.test',
       CUBEBI_SMTP_PASSWORD: 'synthetic',
     });
+    if (!ai) checkStagedRestart(stack);
     const outside = { 'https-entry': 'front-port' };
     if (smtp) outside['smtp-egress'] = 'smtp-uplink';
     if (directory) outside['directory-egress'] = 'directory-uplink';

@@ -19,11 +19,24 @@ async function openDemo(page) {
   await page.settled();
 }
 
+// Migrated dashboards start with cross-filtering off (0010). The current seed
+// enables it. Read the saved setting independently of the rendered controls.
+async function savedCrossFilter(t, page) {
+  const enabled = await page.eval(async () => {
+    const id = location.hash.match(/^#\/dashboards\/(\d+)(?:\?|$)/)[1];
+    const response = await fetch('/api/dashboards/' + id);
+    if (!response.ok) throw new Error('Could not read the saved dashboard');
+    return (await response.json()).layout?.crossFilter;
+  });
+  t.equal(typeof enabled, 'boolean', 'the published cross-filter setting');
+  return enabled;
+}
+
 export default async function dashboard(t) {
-  await t.check('the demo by keyboard: choose dates, filter other tiles and drill to orders', async () => {
+  await t.check('the demo by keyboard: choose dates, check the saved filter mode and drill to orders', async () => {
     const page = await t.page('demo-viewer');
     await openDemo(page);
-    await demoJourney(page);
+    await demoJourney(page, { crossFilter: await savedCrossFilter(t, page) });
   });
 
   await t.check('a Viewer: every tile has its data, the Tab order, the theme and the width', async () => {
@@ -32,7 +45,11 @@ export default async function dashboard(t) {
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', 'Highlight matches', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
+    const highlight = await savedCrossFilter(t, page) ? ['Highlight matches'] : [];
+    await tabOrder(t, page, 'demo-viewer', [
+      'Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', ...highlight,
+      ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]'),
+    ]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');

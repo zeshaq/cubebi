@@ -21,7 +21,9 @@ async function tabTo(page, selector) {
   assert.fail('Tab did not reach ' + selector);
 }
 
-export async function demoJourney(page, since = 0) {
+export async function demoJourney(page, { crossFilter, since = 0 }) {
+  assert.equal(typeof crossFilter, 'boolean');
+  assert.equal((await page.texts('label')).includes('Highlight matches'), crossFilter, 'highlight option');
   await tabTo(page, '.page-actions select');
   await page.press('Home');
   for (let i = 0; i < 3; i++) await page.press('ArrowDown');
@@ -31,17 +33,24 @@ export async function demoJourney(page, since = 0) {
   await page.press('ArrowRight');
   await page.press('ArrowRight');
   assert.ok(await page.eval(() => document.activeElement.closest('.drill-cell')), 'the Revenue measure is reachable');
+  let opener = await page.active();
   await page.press('Enter');
   await page.waitFor(() => document.querySelector('.side-panel'), 'value actions');
-  await assertAccessible(page, [['dialog', 'Value'], ['button', 'Filter']]);
-  await activate(page, 'Filter');
-  await page.waitFor(() => document.querySelector('.dashboard-picks button'), 'the active product filter');
-  await page.settled();
-  assert.match(await page.text('.dashboard-picks'), /sales.product/);
-  await tabTo(page, '.drill-cell button');
-  const opener = await page.active();
-  await page.press('Enter');
-  await page.waitFor(() => document.querySelector('.side-panel'), 'filtered value actions');
+  await assertAccessible(page, [['dialog', 'Value'], ['button', 'Drill']]);
+  if (crossFilter) {
+    await assertAccessible(page, [['button', 'Filter'], ['button', 'Exclude']]);
+    await activate(page, 'Filter');
+    await page.waitFor(() => document.querySelector('.dashboard-picks button'), 'the active product filter');
+    await page.settled();
+    assert.match(await page.text('.dashboard-picks'), /sales.product/);
+    await tabTo(page, '.drill-cell button');
+    opener = await page.active();
+    await page.press('Enter');
+    await page.waitFor(() => document.querySelector('.side-panel'), 'filtered value actions');
+  } else {
+    const actions = await page.texts('.side-panel button');
+    assert.ok(!actions.includes('Filter') && !actions.includes('Exclude'), 'no cross-filter actions');
+  }
   await activate(page, 'Drill');
   await page.waitFor(() => document.querySelector('.side-panel li button:enabled'), 'drill choices');
   await assertAccessible(page, [['dialog', 'Drill'], ['button', 'Detail rows']]);
