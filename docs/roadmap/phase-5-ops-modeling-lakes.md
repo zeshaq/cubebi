@@ -168,3 +168,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-26: Implemented 5.10.3 with sealed credentials, per-call exchange, grouped loads, cancellation, bounded queues and refusal tests. The simulator verifies the HTTP path. Live service capacity and compatibility remain for 5.10.6 and lab acceptance.
 - 2026-12-26: Admin Usage (5.1.4) aggregates daily activity with PostgreSQL GROUP BY CUBE inside the platform. Cube Core gains no access to private app tables. Query history (5.1.5) now has bounded retention and redaction.
 - 2027-01-01 · Added paging through affected content and a separate list of public certified examples and missing members to validation and save for 5.5.4. The offline test detects a stale index and also checks eligible restricted examples.
+- 2027-01-01 · For 5.5.3 the core API suite ran both shipped examples against the sample Cube and compared scoped results with PostgreSQL. All 388 access checks passed on the rehearsal copy.
