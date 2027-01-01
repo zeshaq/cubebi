@@ -3,7 +3,53 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ticketSocket } from '../../renderer/job.mjs';
 import { routeFor } from '../../renderer/routes.mjs';
+
+const renderJob = { kind: 'dashboard', id: 9, format: 'pdf', ticket: 'ab'.repeat(32) };
+
+test('interactive jobs always read from the platform and enabled worker dashboards only from the worker', () => {
+  for (const flag of [undefined, 'false', 'true']) {
+    for (const job of [renderJob, { ...renderJob, kind: 'report' }, { ...renderJob, tile: 3, search: 'x=1' }])
+      assert.equal(ticketSocket(job, flag), '/run/cubebi-tickets/read.sock');
+  }
+  for (const format of ['pdf', 'png']) {
+    const job = { ...renderJob, format, caller: 'worker', search: 'x=1' };
+    assert.equal(ticketSocket(job, 'true'), '/run/cubebi-job-tickets/read.sock');
+    for (const flag of [undefined, 'false', '1', 'TRUE', true]) assert.throws(() => ticketSocket(job, flag));
+    for (const extra of [{ kind: 'report' }, { tile: 1 }, { tile: null }])
+      assert.throws(() => ticketSocket({ ...job, ...extra }, 'true'));
+  }
+});
+
+test('render jobs reject caller overrides, extra fields and malformed input', () => {
+  for (const caller of ['platform', 'Worker', '', null, false, ['worker']])
+    assert.throws(() => ticketSocket({ ...renderJob, caller }, 'true'));
+  for (const invalid of [null, [], 1, 'dashboard', {}]) assert.throws(() => ticketSocket(invalid, 'true'));
+  for (const job of [renderJob, { ...renderJob, caller: 'worker' }]) {
+    for (const extra of [
+      { recipient: 'someone' },
+      { socketPath: '/tmp/read.sock' },
+      { socket: '/run/cubebi-tickets/read.sock' },
+      { path: '/api/me' },
+      { other: true },
+      { format: 'csv' },
+      { kind: 'tile' },
+      { ticket: [renderJob.ticket] },
+      { ticket: 'a'.repeat(63) },
+      { ticket: 'g'.repeat(64) },
+      { id: 0 },
+      { id: '9' },
+      { id: 1.5 },
+      { id: Number.MAX_SAFE_INTEGER + 1 },
+      { tile: -1 },
+      { search: '#' },
+      { search: 'a b' },
+      { search: {} },
+    ])
+      assert.throws(() => ticketSocket({ ...job, ...extra }, 'true'), /Invalid render job/);
+  }
+});
 
 const BASE = 'https://render.invalid';
 const ok = (url, method = 'GET', kind, id) =>

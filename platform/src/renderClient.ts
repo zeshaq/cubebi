@@ -6,17 +6,17 @@ const TIMEOUT_MS = 65_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PDF_SIGNATURE = Buffer.from('%PDF-');
 
-export async function requestRender(
-  socketPath: string,
-  job: {
-    kind: 'report' | 'dashboard';
-    id: number;
-    format: 'png' | 'pdf';
-    ticket: string;
-    tile?: number;
-    search?: string;
-  },
-): Promise<Buffer> {
+type RenderJob = {
+  id: number;
+  format: 'png' | 'pdf';
+  ticket: string;
+  search?: string;
+} & (
+  | { kind: 'report' | 'dashboard'; tile?: number; caller?: never }
+  | { kind: 'dashboard'; caller: 'worker'; tile?: never }
+);
+
+export async function requestRender(socketPath: string, job: RenderJob): Promise<Buffer> {
   const body = JSON.stringify(job);
   return new Promise<Buffer>((resolve, reject) => {
     let settled = false;
