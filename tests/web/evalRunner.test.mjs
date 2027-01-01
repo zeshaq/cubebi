@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JUDGE_MODEL } from '../evals/lib/judge.mjs';
+import { DEEPSEEK_JUDGE, JUDGE_MODEL } from '../evals/lib/judge.mjs';
 import { runEvaluations } from '../evals/lib/runner.mjs';
 import { score } from '../evals/lib/score.mjs';
 
@@ -303,4 +303,38 @@ test('missing reservation and invalid repetition count stop before any work', as
   for (const repetitions of [0, -1, 2.5, Infinity]) {
     await assert.rejects(runEvaluations({ ...options, repetitions, reserve }), /repetitions/);
   }
+});
+
+test('standalone Pro sees only requests for review, with no override for numerical failures', async () => {
+  const reserved = [], requests = [];
+  const { runs } = await runEvaluations({
+    questions: [ANSWER, DECLINE, MASKED], repetitions: 1, truth,
+    model: 'deepseek-flash', judgeModel: DEEPSEEK_JUDGE,
+    reserve: expect => reserved.push(expect),
+    ask: async ({ id }) => id === DECLINE.id ? cleanAnswer(DECLINE)
+      : { shown: null, text: id === MASKED.id ? 'The cost is 1,234,568.' : 'Wrong.' },
+    judge: async request => {
+      requests.push(request);
+      return { ...judgeVerdict('pass'), model: DEEPSEEK_JUDGE };
+    },
+  });
+  assert.deepEqual(reserved, ['answer', 'decline', 'masked']);
+  assert.deepEqual(runs.map(r => [r.exact, r.verdict]), [['fail', 'fail'], ['review', 'pass'], ['fail', 'fail']]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, DEEPSEEK_JUDGE);
+  assert.equal(requests[0].max_tokens, 1024);
+  assert.deepEqual(requests[0].thinking, { type: 'disabled' });
+  assert.equal(JSON.parse(requests[0].messages[0].content[0].text).expect, 'decline');
+});
+
+test('invalid judge pairs stop before reservations or requests', async () => {
+  let calls = 0;
+  const touch = () => { calls++; };
+  for (const model of [undefined, 'claude-opus-5-5', DEEPSEEK_JUDGE]) {
+    await assert.rejects(runEvaluations({
+      questions: [DECLINE], model, judgeModel: DEEPSEEK_JUDGE,
+      reserve: touch, truth: touch, ask: touch, judge: touch,
+    }), /model pair/);
+  }
+  assert.equal(calls, 0);
 });

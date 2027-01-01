@@ -11613,3 +11613,7 @@ The [limitations register](/guide/limitations#ai-agent), [roadmap](/roadmap/#dec
 ## 2027-01-01 · Resume standalone development
 
 The owner lifted the feature freeze and deferred [R19](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) to release preparation. [Task 6.1.7](/roadmap/phase-6-hardening-packaging#_6-1-security) stays open for the final source and images. The earlier results still describe the builds tested. Production remains on hold and AI stays off in the pilot.
+
+## 2027-01-01 · Separate answering and review costs for standalone evaluations
+
+The offline estimate used Flash rates for both roles and assumed twelve answering calls plus a review for every trial. Both previews now model [the standalone evaluation](/history/evals/2027-01-01-calendar) with up to four Flash calls per trial and V4 Pro only for the 66 eligible reviews. The fixture run uses the same model pair and budget calculation. Tests cover a one-nanodollar shortfall, definitive numerical failures and rejected paid requests. Actual offline spending is zero.

@@ -8,9 +8,11 @@
 // Opus 5.5/5.6 $4 input / $20 output per million tokens; Sonnet 5.6 $2 / $10. Money is carried in integer
 // nanodollars (BigInt) and only turned into a number at the end, so no binary floating-point error creeps in.
 
+import { DEEPSEEK_JUDGE, JUDGE_MAX_TOKENS, JUDGE_MODEL } from './judge.mjs';
+
 export const PRICES_USD_PER_MILLION = Object.freeze({
   agent: Object.freeze({ model: 'claude-opus-5-5', input: 4, output: 20 }),
-  judge: Object.freeze({ model: 'claude-sonnet-5-6', input: 2, output: 10 }),
+  judge: Object.freeze({ model: JUDGE_MODEL, input: 2, output: 10 }),
 });
 
 export const DEFAULT_ESTIMATE = Object.freeze({
@@ -27,12 +29,15 @@ const ANTHROPIC_NANO_PER_TOKEN = Object.freeze({
   judge: Object.freeze({ input: 2000n, output: 10000n }),
 });
 
-// DeepSeek Flash peak cache-miss rates from platform/src/spend.ts, for both roles.
-const DEEPSEEK_RATE = Object.freeze({ input: 300n, output: 1200n });
-const DEEPSEEK_NANO_PER_TOKEN = Object.freeze({ agent: DEEPSEEK_RATE, judge: DEEPSEEK_RATE });
+// Standalone scenario from docs/history/evals/2027-01-01-calendar. Peak
+// cache misses, four Flash calls without retries and at most one Pro review.
+const DEEPSEEK_NANO_PER_TOKEN = Object.freeze({
+  agent: Object.freeze({ input: 300n, output: 1200n }),
+  judge: Object.freeze({ input: 1320n, output: 3960n }),
+});
 export const DEFAULT_PROVIDER = 'anthropic';
 
-const KNOWN_KEYS = new Set(['questions', 'repetitions', 'inputTokens', 'outputTokens', 'provider']);
+const KNOWN_KEYS = new Set(['questions', 'reviewQuestions', 'repetitions', 'inputTokens', 'outputTokens', 'provider']);
 
 function count(value, name, minimum) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
@@ -47,11 +52,27 @@ function toSafeNumber(value, name) {
   return Number(value);
 }
 
+// Keep both subtotals exact until after addition, including fractional cents.
+function part(calls, input, output, rate) {
+  const inputTokens = calls * BigInt(input);
+  const outputTokens = calls * BigInt(output);
+  return { calls, inputTokens, outputTokens, nanoUsd: inputTokens * rate.input + outputTokens * rate.output };
+}
+
+function totals({ calls, inputTokens, outputTokens, nanoUsd }) {
+  return {
+    usd: toSafeNumber(nanoUsd, 'cost') / 1e9,
+    inputTokens: toSafeNumber(inputTokens, 'inputTokens'),
+    outputTokens: toSafeNumber(outputTokens, 'outputTokens'),
+    calls: toSafeNumber(calls, 'calls'),
+  };
+}
+
 /**
- * Estimate a run over `questions` questions. `inputTokens` and `outputTokens` are per call, for both the
- * agent and the judge; the two are priced separately. Returns totals `{ usd, inputTokens, outputTokens, calls }`.
+ * With counts alone assume every question could need review. When the
+ * questions are available, pass the number eligible for the selected judge.
  */
-export function estimate(options) {
+export function estimateBreakdown(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('estimate needs an object with questions');
   }
@@ -62,9 +83,11 @@ export function estimate(options) {
   if (provider !== 'anthropic' && provider !== 'deepseek') {
     throw new TypeError('provider must be anthropic or deepseek');
   }
-  const rates = provider === 'deepseek' ? DEEPSEEK_NANO_PER_TOKEN : ANTHROPIC_NANO_PER_TOKEN;
+  const standalone = provider === 'deepseek';
+  const rates = standalone ? DEEPSEEK_NANO_PER_TOKEN : ANTHROPIC_NANO_PER_TOKEN;
   const {
     questions,
+    reviewQuestions = questions,
     repetitions = DEFAULT_ESTIMATE.repetitions,
     inputTokens = DEFAULT_ESTIMATE.inputTokens,
     outputTokens = DEFAULT_ESTIMATE.outputTokens,
@@ -74,21 +97,26 @@ export function estimate(options) {
   const input = count(inputTokens, 'inputTokens', 0);
   const output = count(outputTokens, 'outputTokens', 0);
 
-  const runs = BigInt(q) * BigInt(reps);
-  const agentCalls = runs * BigInt(DEFAULT_ESTIMATE.agentCallsPerRun);
-  const judgeCalls = runs * BigInt(DEFAULT_ESTIMATE.judgeCallsPerRun);
-  const calls = agentCalls + judgeCalls;
-  const totalInput = calls * BigInt(input);
-  const totalOutput = calls * BigInt(output);
-  const nanoUsd =
-    agentCalls * (BigInt(input) * rates.agent.input + BigInt(output) * rates.agent.output) +
-    judgeCalls * (BigInt(input) * rates.judge.input + BigInt(output) * rates.judge.output);
+  const reviews = count(reviewQuestions, 'reviewQuestions', 0);
+  if (reviews > q) throw new RangeError('reviewQuestions cannot exceed questions');
+  const agentCalls = BigInt(q) * BigInt(reps) * BigInt(standalone ? 4 : DEFAULT_ESTIMATE.agentCallsPerRun);
+  const judgeCalls = BigInt(reviews) * BigInt(reps) * BigInt(DEFAULT_ESTIMATE.judgeCallsPerRun);
+  const agent = part(agentCalls, input, output, rates.agent);
+  const judge = part(judgeCalls, input, standalone ? Math.min(output, JUDGE_MAX_TOKENS) : output, rates.judge);
   return {
-    usd: toSafeNumber(nanoUsd, 'cost') / 1e9,
-    inputTokens: toSafeNumber(totalInput, 'inputTokens'),
-    outputTokens: toSafeNumber(totalOutput, 'outputTokens'),
-    calls: toSafeNumber(calls, 'calls'),
+    agent: { model: standalone ? 'deepseek-flash' : PRICES_USD_PER_MILLION.agent.model, ...totals(agent) },
+    judge: { model: standalone ? DEEPSEEK_JUDGE : JUDGE_MODEL, ...totals(judge) },
+    total: totals({
+      calls: agent.calls + judge.calls,
+      nanoUsd: agent.nanoUsd + judge.nanoUsd,
+      inputTokens: agent.inputTokens + judge.inputTokens,
+      outputTokens: agent.outputTokens + judge.outputTokens,
+    }),
   };
+}
+
+export function estimate(options) {
+  return estimateBreakdown(options).total;
 }
 
 /** Parse a decimal (number or string) into exact nanodollars. Numbers go through their shortest decimal form. */
