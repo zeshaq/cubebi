@@ -26,9 +26,11 @@ Keep mail on local test endpoints. Disable provider calls. The ordinary
    country and the applied schema and realm versions. Check both sign-in and sign-out.
 2. Block incoming traffic and pause writes. Stop the HTTPS entry and worker using the
    [staged procedure](#stage-the-isolated-restart) below. Record in-flight jobs and collect
-   receipts from the local test sink. Preserve the original volumes, old images, TLS material
-   and private settings. Take matching backups of both databases and prove recovery on a
-   separate empty copy. Include a plan for warehouse data and work accepted after the backup.
+   receipts from the local test sink. [Capture the delivery ledger](#reconcile-delivery-receipts)
+   at the backup boundary and again before any rollback. Preserve the original volumes,
+   old images, TLS material and private settings. Take matching backups of both databases
+   and prove recovery on a separate empty copy. Include a plan for warehouse data and
+   work accepted after the backup.
    The [base backup and restore blocks](backup-restore) select the development stack and
    restart services. Do not run those blocks unchanged on the isolated profile. Stop if a
    tested recovery procedure for the selected overlays is unavailable.
@@ -92,10 +94,8 @@ chosen archive before starting anything. If a tag points elsewhere, stop.
 
 Check that `db-setup`, `migrate` and `realm` exited successfully. Verify both ledgers,
 migration checksums, database contents, grants and sign-out cutoffs. Confirm neither
-`worker` nor `https-entry` is running. Compare schedules and run IDs, including work
-accepted since backup, with the retained receipts. Account for missing, duplicate
-and ambiguous outcomes before continuing. **If any outcome is uncertain, keep
-dispatch stopped.** A count alone cannot identify a repeated message.
+`worker` nor `https-entry` is running. [Reconcile delivery receipts](#reconcile-delivery-receipts)
+before starting the worker. **If any outcome is uncertain, keep dispatch stopped.**
 
 After reconciliation, start the worker.
 
@@ -112,6 +112,69 @@ start the loopback entry.
 
 Run the [full HTTPS checks](#verify-the-isolated-https-profile) now. They require a
 healthy worker and entry. Keep writes paused until all comparisons pass.
+
+### Reconcile delivery receipts
+
+Capture the ledger at backup and again before any rollback. On both upgrade
+and restore, capture it before and after worker startup. At each point, record
+the UTC cutoff and compare each expected delivery with the independent local
+receiver log through that cutoff. Retain the snapshots, acceptance records
+and receiver log outside the restored databases.
+
+Use the following read-only transaction in an authorized `psql -X` session on
+`bi_app` with `ON_ERROR_STOP` enabled. It covers application migrations 0032 and
+0033. Keep the output private. Record the source revision and image IDs with it.
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL TIME ZONE 'UTC';
+SELECT transaction_timestamp() AS captured_at, max(version) AS version
+FROM public.schema_migrations;
+
+SELECT d.id AS delivery_id, d.report_id, d.email AS mail_enabled,
+       d.run_now, d.pending_request_id, s.id AS schedule_id,
+       s.state, s.next_run_at
+FROM public.report_deliveries d
+LEFT JOIN public.schedules s ON s.kind = 'delivery' AND s.target_id = d.id
+  AND s.owner_sub = d.owner_sub AND s.issuer = d.issuer
+ORDER BY d.id;
+
+SELECT id AS run_id, schedule_id, target_id AS delivery_id, request_id,
+       trigger, planned_for, started_at, ended_at, status, reason
+FROM public.job_runs
+WHERE kind = 'delivery'
+ORDER BY id;
+COMMIT;
+```
+
+- A manual request can exist **before it has a run**. Follow its
+  `pending_request_id` while `run_now` is true, then its `request_id` in the
+  run history. Include runs whose schedule was deleted. On 0033 the worker
+  carries `pending_accepted_at` into `planned_for` for manual requests.
+  Recovery can mark requests older than six hours as `missed`.
+  That status cannot tell you whether the receiver saw it before rollback.
+- Compare scheduled work by schedule, delivery and planned UTC time. Check
+  `next_run_at` for occurrences that could run again on restart. A scheduled
+  run may have no request ID until claimed. After restore, the database can
+  reuse numeric IDs assigned since backup.
+- For each expected email, correlate the run with the local receiver's
+  receipt ID, test recipient, report and time window. Report mail does not
+  include the CubeBI request ID. Require a unique match in both directions.
+  Keep dispatch stopped for missing history or IDs needed to match a request,
+  uncertain sends or unmatched receipts. Account for cancellations, refusals
+  and work without email separately. A successful run alone cannot prove receipt.
+
+Suppose a manual request was pending at backup. The receiver logged it once
+after backup, then the platform accepted a second request before rollback.
+Restoring the backup makes the first request pending again and loses the second.
+If the first runs again, the log shows two receipts for two requests. Equal
+counts hide a duplicate for the first and a missing receipt for the second.
+
+Keep the worker stopped if the restored state could repeat a delivery or
+omit accepted work. Record the affected requests and agree on a resolution
+with the owner. Verify the result against the retained receipts before
+dispatch resumes. After worker startup, check the ledger and new receipts
+again before opening access.
 
 ## Cutover and rollback
 
