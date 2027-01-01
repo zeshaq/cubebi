@@ -11668,3 +11668,9 @@ The isolated worker counted model requests, reservations, mail submissions and a
 Operators can [email new failures and recoveries](/runbooks/service-status#email-changes-to-an-administrator) to a verified standalone administrator. A private file on the host tracks outstanding failures. Regular status reports keep their existing behavior.
 
 Tests used simulated directory and mail responses. They covered missing or revoked access, external mail on a copy, unchanged failures, partial recoveries, unavailable probes, overlapping checks and unconfirmed delivery. No automatic checks or real mail were enabled.
+
+## 2027-01-01 · Compare saved standalone Chat scores
+
+The [comparison command and manual CI job](/reference/testing#compare-saved-chat-evaluations) check trial coverage, review reuse, date decisions and usage for two completed evaluations. A loss on one question fails the comparison even when a gain elsewhere offsets it.
+
+Local tests replayed both published reports and rejected mismatched revisions, missing reviews and inconsistent costs. No model requests were made. Measuring new builds and agreeing on a release pass bar remain separate.

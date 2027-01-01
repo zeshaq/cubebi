@@ -701,6 +701,29 @@ To decode the current reference, run
 node -e "process.stdout.write(Buffer.from(require('./tests/ui/demo/sales-overview.json').png, 'base64'))" > sales-overview.png
 ```
 
+## Compare saved Chat evaluations
+
+Compare two complete DeepSeek runs already stored in `docs/history/evals/`. Choose **Actions → Compare saved standalone evaluations → Run workflow** on a reviewed branch. Enter each record name without `.json` and the full commit that produced the later results. The commit containing the documentation may be newer than the evaluated build.
+
+For the [January repeat](/history/evals/2027-01-01-repeat) and its [calendar follow-up](/history/evals/2027-01-01-calendar), run
+
+```sh
+./scripts/run-evals.sh --compare 2027-01-01-repeat 2027-01-01-calendar \
+  --candidate-revision 5471333ebaccc5b45c830dee7041a4f5a455a00c
+```
+
+The example reports 155 and 156 passes. The question about orders in the first half of 2026 improved from two to three passes. Compare the number of passes per question because a higher total can hide a loss elsewhere.
+
+| Exit | Meaning |
+|---|---|
+| 0 | No question lost a pass. The separate `meetsProposedScores` result shows whether every trial passed. |
+| 1 | At least one question lost a pass. Check `changes` for each affected question and class. |
+| 2 | The input is missing, incompatible or inconsistent. Check the record names, revision, dates, usage and individual trials. |
+
+Each record must include all three trials for each current question. Both runs must use the same seed and reference results. The later run must start after the earlier review ends. The comparison checks the recorded numerical date decisions, distinct review identifiers, coverage and peak costs in billionths of a US dollar. It accepts the Flash and V4 Pro record format used in these two reports. Records with unresolved trials need investigation.
+
+The comparison reads only repository files. It cannot authenticate the original model calls, verify the private result rows or prove that another build would get the same score. A new provider evaluation requires separate authorization. The proposed pass bar remains open.
+
 ## Agent tool access matrix
 
 Run `npm ci && npm test` in `agent/` for the offline tests. The additional `agent/test/access.mjs` integration test needs an isolated sample Cube with a loopback endpoint. Set `CUBE_URL` and `CUBEJS_API_SECRET` in the test process only, using the disposable instance's settings. Run `node agent/test/access.mjs` from the repository root after building the agent.
