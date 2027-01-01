@@ -31,9 +31,7 @@ test('the R18 follow-up accounts for each saved review once and preserves numeri
   assert.deepEqual(baselineCoverage({ ...build, judge: record.judge }), record.score);
 });
 
-test('the fresh R18 run preserves all exact results, one judge per review and separate token costs', () => {
-  const record = read('2027-01-01-repeat');
-  assert.equal(record.revision, 'be8d78aff219ccad32ec891f2ebc0a1b4ace901c');
+function checkLiveRecord(record) {
   assert.equal(record.model, 'deepseek-flash');
   assert.equal(record.judge, 'deepseek-v4-pro');
   assert.equal(record.mode, 'live');
@@ -66,8 +64,29 @@ test('the fresh R18 run preserves all exact results, one judge per review and se
   assert.equal(j.peakNanoUsd, j.inputTokens * 1320 + j.cacheReadTokens * 44 + j.outputTokens * 3960);
   assert.deepEqual(baselineCoverage(record), record.coverage);
   assert.equal(record.coverage.complete, true);
+  return ids;
+}
+
+test('the January repeat preserves the missed half-year cutoff and all 66 reviews', () => {
+  const record = read('2027-01-01-repeat');
+  assert.equal(record.revision, 'be8d78aff219ccad32ec891f2ebc0a1b4ace901c');
+  const ids = checkLiveRecord(record);
   assert.equal(record.coverage.meetsProposedScores, false);
   assert.equal(ids.size, 66);
   assert.deepEqual(record.runs.filter(row => row.verdict !== 'pass' || row.strictDateMatch === false)
     .map(row => [row.seq, row.id, row.verdict, row.strictDateMatch]), [[4, 'orders-first-half-2026', 'fail', false]]);
+});
+
+test('the calendar evaluation uses fresh reviews with the same questions and reference results', () => {
+  const prior = read('2027-01-01-repeat');
+  const record = read('2027-01-01-calendar');
+  assert.equal(record.revision, '5471333ebaccc5b45c830dee7041a4f5a455a00c');
+  assert.equal(record.seed, prior.seed);
+  assert.equal(record.questionHash, prior.questionHash);
+  assert.equal(record.referenceHash, prior.referenceHash);
+  assert.notEqual(record.promptSourcesSha256, prior.promptSourcesSha256);
+  const ids = checkLiveRecord(record);
+  for (const row of prior.runs) if (row.judgeCallId) assert.ok(!ids.has(row.judgeCallId));
+  assert.equal(ids.size, 66);
+  assert.equal(record.coverage.meetsProposedScores, true);
 });
