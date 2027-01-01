@@ -66,6 +66,25 @@ If **Validate** or **Save draft** identifies a problem in your YAML, choose **Go
 
 The link disappears when you edit the text. A failed save leaves your edits in the editor and the shared revision unchanged. Some issues, including a missing required field or an oversized document, have no single location. Compare with **Original YAML** to find the difference.
 
+### Download a Git patch
+
+After **Save draft**, choose **Download review patch**. CubeBI revalidates the saved revision and checks that the platform still has the same original view. An unsaved change disables the download. If the view matches the original, there is nothing to download.
+
+The file contains the entire original view as context, including its policy definitions. Share it only with authorized reviewers. For example, for revision 7 of `sales`, use a clean review branch from the matching checkout and run
+
+```sh
+git apply --check "$HOME/Downloads/sales-r7.patch"
+```
+
+The check leaves the files untouched. If it fails, compare the checkout with **Original YAML** and reconcile the changes before trying again. If it passes, apply the patch on the review branch and inspect the result.
+
+```sh
+git apply "$HOME/Downloads/sales-r7.patch"
+git diff -- cube/model/views/sales.yml
+```
+
+Use the actual filename from the editor. The patch targets only the selected file in `cube/model/views/`. CubeBI has no access to your Git credentials. It leaves commits, review and deployment to your team. Use [Download saved YAML](#compile-a-downloaded-view) for the isolated compilation check.
+
 ### Review earlier drafts
 
 Open **Revision history** under the selected view. The newest 20 saves appear first. Use **Older** and **Newer** to browse the rest. The name comes from the author’s last recorded sign-in at or before the save. **Unknown author** means there was no usable name.
@@ -148,7 +167,7 @@ A successful run covers the exported view and the [specified sample checks](/ref
 
 ### Review a downloaded view
 
-1. Create a review branch from the version used for the draft. Replace the matching file under `cube/model/views/` with the saved YAML and inspect the diff. Check join paths, aliases, policies, masking and the full list of consumers flagged by **Validate**.
+1. Create a review branch from the version used for the draft. Use a [review patch](#download-a-git-patch) or replace the matching file under `cube/model/views/` with the saved YAML and inspect the diff. Check join paths, aliases, policies, masking and the full list of consumers flagged by **Validate**.
 2. Run `npm ci && npm test` in `agent/` with Node 22. The [offline check](/guide/agent-config#check-a-change) reports eligible certified examples that refer to missing public names. Update affected examples on the same branch. The in-app preview cannot read the agent's configuration directory.
 3. Rebuild on an isolated copy. Run the API core suite. It compiles the shipped certified files and compares their rows against the isolated warehouse across the access matrix. The current examples check revenue by city and order counts by channel. When adding an example, include an independent result check in `tests/api/certified.mjs` and the matrix. Compare any other changed results with source totals for each affected role and time zone. Confirm restricted rows are still absent and protected measures remain masked. Review alerts, controls and SQL separately. A successful name check cannot tell whether a calculation still returns the right result.
 4. Have the reviewer compare the YAML diff, affected content and copy results before merging. Keep the previous revision for [recovery](/runbooks/version-upgrade). Deployment requires separate approval.

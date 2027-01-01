@@ -79,6 +79,29 @@ describe('validateModelDraft', () => {
     expect(validateModelDraft(original, result.yaml)).toEqual(result);
   });
 
+  it('preserves all other source bytes while changing only approved values', () => {
+    const original = sales.replace('title: Sales', 'title: Sales  # analyst label').replaceAll('\n', '\r\n');
+    expect(validateModelDraft(original, original).exportYaml).toBe(original);
+    const changed = original.replace('alias: product', 'alias: item').replace('title: Sales', 'title: "Sales: North"');
+    const saved = validateModelDraft(original, changed);
+    const { exportYaml } = validateModelDraft(original, saved.yaml);
+    expect(exportYaml).toBe(changed);
+    expect(parse(exportYaml)).toEqual(parse(changed));
+  });
+
+  it('keeps offline include lists inline for block-style originals and new labels', () => {
+    const original = sales
+      .replace('    title: Sales\n', '')
+      .replace(
+        'includes: [ordered_at, revenue, units, cost, gross_profit, gross_margin]',
+        'includes:\n          - ordered_at\n          - revenue\n          - cost\n          - gross_margin',
+      );
+    const draft = original.replace('  - name: sales', '  - name: sales\n    title: Sales');
+    const { exportYaml } = validateModelDraft(original, draft);
+    expect(exportYaml).toContain('includes: [ordered_at, revenue, cost, gross_margin]');
+    expect(parse(exportYaml)).toEqual(parse(draft));
+  });
+
   it('edits labels and aliases, with qualified differences in source order', () => {
     const draft = sales
       .replace('title: Sales', 'title: "Sales: North & West (2026)"')

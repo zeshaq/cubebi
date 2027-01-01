@@ -53,7 +53,7 @@ describe('standalone model drafts', () => {
       const checked = await submit(yaml);
       expect(checked.status).toBe(200);
       const body = checked.body;
-      expect(body).toMatchObject({ yaml });
+      expect(body).toMatchObject({ yaml, original, exportYaml: original });
       if (!body || typeof body !== 'object' || !('exportYaml' in body) || typeof body.exportYaml !== 'string') {
         throw new Error('Expected a validated YAML export');
       }
@@ -61,7 +61,13 @@ describe('standalone model drafts', () => {
       expect(parse(file)).toEqual(parse(original));
       expect(file).toContain('# Access policies');
       expect(file.match(/^ {8}includes: .*$/gm)).toEqual(original.match(/^ {8}includes: .*$/gm));
-      expect((await submit('# unsaved comment\n' + yaml)).body).not.toHaveProperty('exportYaml');
+      const edited = await submit('# unsaved comment\n' + yaml);
+      expect(edited.body).not.toHaveProperty('exportYaml');
+      expect(edited.body).not.toHaveProperty('original');
+      const after = await app.send(admin, 'POST', route, { yaml, revision: 2, after: { kind: 'report', id: 3 } });
+      expect(after.status).toBe(200);
+      expect(after.body).not.toHaveProperty('original');
+      expect(after.body).not.toHaveProperty('exportYaml');
       expect((await submit(yaml.replace(/title: .*/, 'title: Different'))).body).not.toHaveProperty('exportYaml');
       expect((await submit(yaml, 1)).status).toBe(409);
       expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(false);

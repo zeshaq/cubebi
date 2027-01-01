@@ -190,21 +190,55 @@ function includes(cube: Fields, problem: Problem = generic): Include[] {
   return cube.includes.map((value, index) => include(value, at(problem, 'includes', index)));
 }
 
-// The offline readers require inline include lists. Use the bundled document
-// for policy comments and layout. Only copy validated values from the editor.
+// Keep the bundled comments and folded text intact. A full serialization
+// can reflow unrelated metadata and make an unchanged view look different.
+// Only the known, validated values below may replace an original node.
 function formatExport(original: string, model: Fields): string {
   const doc = parseDocument(original);
   const view = singleView(model);
+  const changes: { start: number; end: number; text: string }[] = [];
+  let inline = true;
+
+  function update(path: (string | number)[], value: unknown) {
+    const current = doc.getIn(path, true);
+    if (
+      !isNode(current) ||
+      !current.range ||
+      (isCollection(current) && !current.flow) ||
+      (isScalar(current) && (current.type === 'BLOCK_FOLDED' || current.type === 'BLOCK_LITERAL'))
+    ) {
+      // Use the document writer for a new property or a block-style input.
+      inline = false;
+    } else if (!isDeepStrictEqual(current.toJSON(), value)) {
+      const [start, end] = current.range;
+      const text = stringify(value, {
+        lineWidth: 0,
+        collectionStyle: Array.isArray(value) ? 'flow' : 'any',
+        flowCollectionPadding: false,
+      }).trimEnd();
+      changes.push({ start, end, text });
+    }
+    const node = doc.createNode(value);
+    if (isCollection(node)) node.flow = true;
+    doc.setIn(path, node);
+  }
+
   for (const key of ['title', 'description']) {
-    if (Object.hasOwn(view, key)) doc.setIn(['views', 0, key], view[key]);
+    if (Object.hasOwn(view, key)) update(['views', 0, key], view[key]);
   }
   cubes(view).forEach((cube, index) => {
     if (!Array.isArray(cube.includes)) throw new Error(invalidShape);
-    const list = doc.createNode(cube.includes);
-    list.flow = true;
-    doc.setIn(['views', 0, 'cubes', index, 'includes'], list);
+    update(['views', 0, 'cubes', index, 'includes'], cube.includes);
   });
-  const yaml = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+
+  let yaml = original;
+  if (inline) {
+    for (const { start, end, text } of changes.sort((a, b) => b.start - a.start)) {
+      yaml = yaml.slice(0, start) + text + yaml.slice(end);
+    }
+  } else {
+    yaml = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  }
   if (!isDeepStrictEqual(parseModel(yaml).model, model)) throw new Error(invalidShape);
   return yaml;
 }
