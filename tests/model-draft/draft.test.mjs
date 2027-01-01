@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { verifyGroups } from './results.mjs';
+import { DraftError, verifyAliasRows, verifyGroups } from './results.mjs';
 
 const sales = readFileSync('cube/model/views/sales.yml', 'utf8');
 const orders = readFileSync('cube/model/views/orders_overview.yml', 'utf8');
@@ -71,6 +71,64 @@ test('refuses changes to policies, another view, invalid bytes, links and excess
     assert.doesNotMatch(error, /private-marker/);
   }
   assert.match(prepare(t, 'sales', sales, { symlink: true }).error, /regular UTF-8/);
+});
+
+const alias = { key: 'sales.item', countryKey: 'sales.country', country: 'Germany' };
+const german = { 'sales.item': 'Sample', 'sales.country': 'Germany', 'sales.city': 'Berlin' };
+const foreign = { 'sales.item': 'Sample', 'sales.country': 'France', 'sales.city': 'Paris' };
+
+test('alias samples require grouped data for permitted scopes and no rows for no-country identities', () => {
+  verifyAliasRows([german], { ...alias, scope: 'own' });
+  verifyAliasRows([german, foreign], { ...alias, scope: 'all' });
+  verifyAliasRows([], { ...alias, scope: 'none' });
+  assert.throws(() => verifyAliasRows([german], { ...alias, scope: 'none' }), DraftError);
+  for (const scope of ['own', 'all']) {
+    assert.throws(() => verifyAliasRows([], { ...alias, scope }), DraftError);
+  }
+  assert.throws(() => verifyAliasRows([german, foreign], { ...alias, scope: 'own' }), DraftError);
+});
+
+test('excluding Germany must yield other countries for all-countries and no groups for own scope', () => {
+  const own = { ...alias, scope: 'own', excludeCountry: true };
+  const all = { ...alias, scope: 'all', excludeCountry: true };
+  verifyAliasRows([], own);
+  verifyAliasRows([foreign], all);
+  assert.throws(() => verifyAliasRows([foreign], own), DraftError);
+  assert.throws(() => verifyAliasRows([german], own), DraftError);
+  assert.throws(() => verifyAliasRows([], all), DraftError);
+  assert.throws(() => verifyAliasRows([foreign, german], all), DraftError);
+});
+
+test('alias samples check the exact time key and allow an explicitly null measure', () => {
+  const sample = { countryKey: 'orders_overview.country', country: 'Germany', scope: 'own' };
+  const row = { 'orders_overview.country': 'Germany', 'orders_overview.placed.day': '2025-01-01T00:00:00.000' };
+  verifyAliasRows([row], { ...sample, key: 'orders_overview.placed.day' });
+  assert.throws(() => verifyAliasRows([row], { ...sample, key: 'orders_overview.placed' }), DraftError);
+  verifyAliasRows([{ ...german, 'sales.amount': null }], { ...alias, key: 'sales.amount', scope: 'own' });
+});
+
+test('malformed alias results fail without printing sample values', () => {
+  const sample = { ...alias, scope: 'all' };
+  for (const data of [undefined, null, {}, 'private-marker']) {
+    assert.throws(() => verifyAliasRows(data, sample), DraftError);
+    assert.throws(() => verifyAliasRows(data, { ...sample, scope: 'none' }), DraftError);
+  }
+  for (const row of [
+    null,
+    [],
+    'private-marker',
+    { 'sales.country': 'private-marker' },
+    { 'sales.item': 'private-marker' },
+    { ...german, 'sales.country': null },
+    { ...german, 'sales.country': 1 },
+    { ...german, 'sales.country': '  ' },
+  ]) {
+    assert.throws(() => verifyAliasRows([german, row], sample), (error) => {
+      assert.ok(error instanceof DraftError);
+      assert.doesNotMatch(error.message, /private-marker/);
+      return true;
+    });
+  }
 });
 
 test('compares exact groups and order counts regardless of row order, including empty scopes', () => {
