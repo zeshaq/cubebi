@@ -106,6 +106,11 @@ const server = createServer((req, res) => {
           'dashboard:4': {members:['sales.city','sales.revenue'],activeDeliveries:2},
           'dashboard:6': {members:[],activeDeliveries:1,sqlReportIds:[9,12,15,16,21],sqlReportCount:7},
           'report:1': {members:['sales.revenue'],activeDeliveries:1},
+          'report:3': {
+            members:['sales.city','sales.revenue'], formulaMembers:['sales.revenue'],
+            topNMembers:['sales.city','sales.revenue'], activeDeliveries:0,
+          },
+          'report:4': {members:[],possibleMembers:['sales.city'],activeDeliveries:0},
         },
         affectedTruncated: req.method === 'POST' && !last,
         ...(paged && { affectedNext: last ? null : modelCursor })
@@ -693,7 +698,7 @@ async function journey() {
       'delivery-areas would lose sales.city.',
     ]);
     assert.ok(preview.includes('Other shipped examples need offline review.'));
-    const reminder = 'Review local edits, formulas, external uses and Semantic SQL separately.';
+    const reminder = 'Check local examples offline and review external uses separately.';
     assert.ok(preview.includes(reminder));
     assert.equal(await page.count('.model-editor-pages'), 0);
     const toggleModelEdit = () => page.eval(() => {
@@ -752,6 +757,13 @@ async function journey() {
     await page.click('button', 'Validate');
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'first affected page');
     assert.equal(await page.count('.model-editor-affected li'), 101);
+    assert.ok(await page.eval(() => document.body.innerText.includes('Check formulas manually, even when no matches are listed.')));
+    const impactCategories = await page.eval(() => [...document.querySelectorAll('.model-editor-affected li')]
+      .slice(5,7).map(li => [...li.querySelectorAll(':scope > div > div')].map(row => row.textContent)));
+    assert.deepEqual(impactCategories, [
+      ['Matched sales.city, sales.revenue','Used in formulas sales.revenue','Used in Top N sales.city, sales.revenue'],
+      ['Unconfirmed fields sales.city'],
+    ]);
     const impactItems = () => page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].slice(0,5)
        .map(item=>[[...item.children].map(part=>part.textContent).join(' · '),item.querySelector('a')?.getAttribute('href')??null]));
     assert.deepEqual(await impactItems(), [

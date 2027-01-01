@@ -23,13 +23,21 @@ function downloadYaml(name, yaml) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function ImpactFields({ label, fields }) {
+  if (!Array.isArray(fields) || fields.length === 0) return null;
+  return <div><span className="muted small">{label} </span><code>{fields.join(', ')}</code></div>;
+}
+
 function AffectedItem({ kind, id, details }) {
   const sql = kind === 'sql-review';
   const name = sql ? 'SQL report' : kind;
   const label = <code>{name} #{id}</code>;
   if (!details && !sql) return <li>{label}</li>;
 
-  const { members, activeDeliveries, reportId, possibleMembers, sqlReportIds, sqlReportCount } = details ?? {};
+  const {
+    members, formulaMembers, topNMembers, possibleMembers,
+    activeDeliveries, reportId, sqlReportIds, sqlReportCount,
+  } = details ?? {};
   const reviewIds = kind === 'dashboard' && Array.isArray(sqlReportIds)
     ? sqlReportIds.filter(value => Number.isSafeInteger(value) && value > 0)
     : [];
@@ -57,8 +65,14 @@ function AffectedItem({ kind, id, details }) {
           <strong>Review SQL</strong>
           {Array.isArray(possibleMembers) && possibleMembers.length > 0 &&
             <span className="small"> · Possible fields <code>{possibleMembers.join(', ')}</code></span>}
-        </> : Array.isArray(members) && members.length > 0 &&
-          <span><span className="muted small">Matched </span><code>{members.join(', ')}</code></span>}
+        </> : <>
+          <ImpactFields label="Matched" fields={members} />
+          {kind === 'report' && <>
+            <ImpactFields label="Used in formulas" fields={formulaMembers} />
+            <ImpactFields label="Used in Top N" fields={topNMembers} />
+          </>}
+          <ImpactFields label="Unconfirmed fields" fields={possibleMembers} />
+        </>}
         {reviewIds.length > 0 && <div className="small">
           <strong>Review SQL</strong>
           {reviewIds.map(reviewId => (
@@ -88,6 +102,7 @@ function Impact({ result, starts, busy, onPage }) {
       <h2>Change impact</h2>
       {result.removed.length > 0 && <p>
         Content matches include published dashboards, drafts and controls.
+        Check formulas manually, even when no matches are listed. Unconfirmed fields may be text matches.
         Check each SQL report and the dashboard tiles that use it.
         Possible fields are hints and may be incomplete or missing.
       </p>}
@@ -103,7 +118,7 @@ function Impact({ result, starts, busy, onPage }) {
           </ul>}
           {certified.reviewRequired && <p>Other shipped examples need offline review.</p>}
         </> : <p>Results are unavailable. Review the shipped examples manually.</p>}
-        <p>Only shipped examples are indexed. Review local edits, formulas, external uses and Semantic SQL separately.</p>
+        <p>Only shipped examples are indexed. Check local examples offline and review external uses separately.</p>
       </section>
       {affectedTruncated && !affectedNext && page === 1 && <p role="status">
         Only the first {affected.length} matches are shown. Review the remaining content before deploying.

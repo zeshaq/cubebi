@@ -17,6 +17,7 @@ import { dashboardAttachments } from '../tests/operations/dashboard-attachments.
 import { dashboardSummaryTest } from '../tests/operations/dashboard-summary.mjs';
 import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
+import { modelFieldUses } from '../tests/operations/model-field-uses.mjs';
 import { modelHistory } from '../tests/operations/model-history.mjs';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
@@ -136,6 +137,7 @@ try{
     return result;
   }
   await tileCsv({pool,request,owner});
+  await modelFieldUses(pool, config.provider.issuer);
   const draft='/admin/model-drafts/sales';
   const original=await request('GET',undefined,200,draft,'admin');
   assert.equal((await request('PUT',original,200,draft,'admin')).revision,1);
