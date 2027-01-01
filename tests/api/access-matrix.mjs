@@ -39,6 +39,7 @@
 // that identity's expectations and compared with the identity's own proxy answers; after the stop, one request answers
 // as the test admin's own identity again (country B's rows, cost masked). The three token-only identities cannot be
 // expressed as a context. Its sign-ins, starts, stops and sign-outs leave audit rows too.
+import { certifiedQueries, certifiedShape } from './certified.mjs';
 import { accessIdentities } from './access-identities.mjs';
 import readline from 'node:readline';
 import { A, B, MASKED, cubeViaProxy, judgeNoValue, judgeRefusal, judgeRows, parseAnswer, sameAnswer } from './access-lib.mjs';
@@ -349,7 +350,26 @@ add('h', 'the cube line_items instead of a view, load', load({ measures: ['line_
 add('h', 'the cube line_items instead of a view, cubesql', sql('SELECT MEASURE(cost) AS cost FROM line_items'), () => (r) => judgeRefusal(r, 'notable', 200));
 add('h', 'a __user switch, cubesql', sql("SELECT MEASURE(revenue) AS revenue FROM sales WHERE __user = 'apitest-matrix-other'"), () => (r) => judgeRefusal(r, 'user', 200));
 
+// i: compare the shipped files with independently grouped sample facts.
+// Exercise all the existing scopes, including a person with no country.
+for (const example of certifiedQueries()) {
+  const { file, query, source, dimension, measure } = example;
+  const dims = [dimension];
+  const options = measure === 'count'
+    ? {dims, int:measure, exact:[measure]}
+    : {dims, decimals:{[measure]:S_DEC.revenue}};
+  add('i', file, load(query), id => {
+    const expected = grouped(source, id.scope, dims, [measure]);
+    const judge = rowsJudge(id, expected, options);
+    return answer => {
+      const problems = certifiedShape(answer, example);
+      return problems.length ? problems : judge(answer);
+    };
+  });
+}
+
 const KINDS = {
+  i: 'shipped certified queries',
   a: 'row queries', b: 'totals and masked measures', c: 'not served by revenue_by_day', d: 'another country',
   e: 'filter and order on a masked measure', f: "the hook's and cubesql's refusals", g: 'join keyed only in ON', h: 'cube instead of view, __user',
 };
