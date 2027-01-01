@@ -10,7 +10,7 @@ let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const job = JSON.parse(raw);
 const socketPath = ticketSocket(job, process.env.CUBEBI_DELIVERY_FILES);
-const { kind, id, format, ticket, tile, search } = job;
+const { kind, id, format, ticket, tile, tiles, search } = job;
 const origin = 'https://render.invalid';
 
 function read(request, path) {
@@ -95,7 +95,7 @@ try {
   await page.goto(origin + '/#/print/' + kind + 's/' + id + (search ? '?' + search : ''));
   await page.locator('.paper h1').waitFor({ timeout: 18000 });
   await page.waitForLoadState('networkidle');
-  const file = await capture(page, format, tile ? '[data-widget="tile-' + tile + '"]' : '.paper');
+  const file = await capture(page, format, tile ? '[data-widget="tile-' + tile + '"]' : '.paper', tiles);
   if (blocked) throw Error();
   process.stdout.write(file);
 } finally {
