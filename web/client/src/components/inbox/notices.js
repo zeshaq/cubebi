@@ -35,7 +35,7 @@ function alertFired({ object, detail, expired }) {
   };
 }
 
-function dashboardReady({ object, detail, expired }) {
+function dashboardReady({ id, object, detail, expired, summaryAvailable }) {
   const view = detail?.view;
   if (expired || object?.kind !== 'dashboard' || !Number.isSafeInteger(object.id) || object.id < 1 ||
       typeof object.name !== 'string' || !object.name.trim() || object.expired || detail?.expired ||
@@ -44,6 +44,7 @@ function dashboardReady({ object, detail, expired }) {
   }
   return {
     title: `Dashboard ready · ${object.name}`,
+    ...(summaryAvailable === true && Number.isSafeInteger(id) && id > 0 && { answerId: id }),
     href: `#/dashboards/${object.id}${view ? '?' + view : ''}`,
   };
 }

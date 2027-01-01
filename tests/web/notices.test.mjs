@@ -132,3 +132,12 @@ test('a private question has no object or prompt on the Inbox list', () => {
     assert.deepEqual(notice({ ...item, ...edit }), { title: 'This answer is no longer available.' });
   }
 });
+
+test('only an explicitly available summary on a current dashboard can be opened', () => {
+  const row = { ...ready, id: 7, summaryAvailable: true };
+  assert.deepEqual(notice(row), { ...notice(ready), answerId: 7 });
+  for (const invalid of [{ id: 0 }, { id: '7' }, { id: 1.5 }, { summaryAvailable: 'true' },
+    { summaryAvailable: false }, { expired: true }, { object: null }, { detail: { view: '#' } }]) {
+    assert.equal(notice({ ...row, ...invalid }).answerId, undefined);
+  }
+});

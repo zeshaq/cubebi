@@ -28,6 +28,16 @@ Use **Remove schedule** to stop deliveries and cancel a queued request. Let a ru
 
 Dashboard, report and question schedules share a limit of 20 per person. A dashboard delivery goes only to your Inbox. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
 
+## Add a private dashboard summary
+
+With [scheduled AI enabled](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy), an Explorer, Developer or Admin can request a short analysis with a dashboard link.
+
+1. Choose **Schedule** on the published dashboard. Expand **Preview dashboard details** to check the titles, visible fields and control values. These can include private filter values. Check the provider and row limit.
+2. Select **Include a private AI summary**, then **Save schedule**. The option starts off. Each scheduled or manual run uses AI budget, including while you are signed out.
+3. In the Inbox, choose **Read summary** above the download buttons. Verify figures in the dashboard. The model requests data separately and may miss chart-specific calculations or filters. Only the latest result is available for up to 24 hours.
+
+You need access to every chart. A dashboard must contain 1 to 40 published charts, each with a JSON report and at least one visible field. A report change can require you to reopen the dashboard, review the preview and save again. If the provider changes, review it before saving. To keep only the link, clear the checkbox and save. An optional email reminder never includes the summary.
+
 ## Schedule a question
 
 Ask a question regularly without creating a report. An Explorer, Developer or Admin can do this on a standalone installation with [scheduled AI enabled](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy).

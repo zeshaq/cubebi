@@ -18,6 +18,8 @@ as read or returning to the tab still requests a count immediately.
 
 ## Dashboard links
 
+If you [requested a private summary](/guide/jobs#add-a-private-dashboard-summary), choose **Read summary** to see the analysis above the download buttons. **Hide summary** clears it from the page. The latest result is available for up to 24 hours. CubeBI checks the dashboard and every chart again when you open it. A report change can hide the summary even when the link still works. Downloads use current data and omit the summary.
+
 A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
 
 A dashboard email reminder takes you to this page. Sign in as the person who saved the schedule. The [reminder preference](/guide/jobs#schedule-a-dashboard) is off by default and the message includes no dashboard details.

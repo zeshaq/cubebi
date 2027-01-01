@@ -23,7 +23,7 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
     onChange({ ...draft, checked, approvedProvider: checked ? data.aiProvider : undefined });
   }
   return (
-    <div>
+    <div className="dashboard-summary">
       {(state.available || draft.summaryId != null) && <Field inline label="Include a private AI summary">
         <input type="checkbox" aria-describedby={details} checked={draft.checked}
           disabled={disabled || (!state.available && !draft.checked)}
@@ -36,10 +36,9 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
           : ' Save with the summary turned off for link-only delivery.'}
       </div> : <>
         <div className="muted small" id={details}>
-          Each AI run shares chart titles, visible field names, controls and up to {data.rowLimit}
-          {' '}{data.rowLimit === 1 ? 'row' : 'rows'} per query with {provider}.
-          Runs spend AI budget even while you’re signed out. Only the latest summary stays in your Inbox for 24 hours.
-          Summaries are never emailed.
+          {provider} can receive titles, fields, controls, query details and up to {data.rowLimit}
+          {' '}{data.rowLimit === 1 ? 'row' : 'rows'} per query. Runs spend AI budget while you’re signed out.
+          The latest summary stays in your Inbox for up to 24 hours. Summaries are never emailed.
         </div>
         {state.providerChanged && <div role="alert">
           The AI provider changed from {aiProviderName(draft.approvedProvider)} to {provider}.
@@ -47,15 +46,17 @@ function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) 
           <Button disabled={disabled} onClick={() => choose(true)}>Allow {provider}</Button>
         </div>}
         <details>
-          <summary>Preview what each AI run would share with {provider}</summary>
-          <strong>{dashboard.title}</strong>
-          <ol>
-            {dashboard.tiles.map((title, index) =>
-              <li key={index}>{title} · {dashboard.fields[index].join(', ')}</li>)}
-          </ol>
-          <strong>Controls</strong>
-          {dashboard.controls.length ? dashboard.controls.map(({ label, value }, index) =>
-            <div key={index}>{label} · {value}</div>) : ' None'}
+          <summary>Preview dashboard details for {provider}</summary>
+          <div className="dashboard-summary-preview">
+            <strong>{dashboard.title}</strong>
+            <ol>
+              {dashboard.tiles.map((title, index) =>
+                <li key={index}>{title}<div className="small muted">{dashboard.fields[index].join(', ')}</div></li>)}
+            </ol>
+            <strong>Controls</strong>
+            {dashboard.controls.length ? dashboard.controls.map(({ label, value }, index) =>
+              <div key={index}>{label} · {value}</div>) : ' None'}
+          </div>
         </details>
       </>}
     </div>

@@ -11,6 +11,7 @@ import * as downloads from './dist/routes/downloads.js';
 import { tileCsv } from '../tests/operations/tile-csv.mjs';
 import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerChatSchedule } from './dist/routes/chatSchedule.js';
+import { dashboardSummaryTest } from '../tests/operations/dashboard-summary.mjs';
 import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
@@ -58,6 +59,8 @@ let enabled=true,changed=false,turns=0;
 let observed = 12, afterCheck;
 const facts = [];
 const questions = [];
+const summaries = [];
+let afterSummary;
 const observe = (value,hook) => { observed=value; afterCheck=hook; };
 let directoryUnavailable=false,disableDuringSummary=false,verified=true;
 globalThis.fetch=async (url,init)=>{
@@ -77,14 +80,27 @@ globalThis.fetch=async (url,init)=>{
   }
   assert.equal(url,'http://agent:8080/turn');
   assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
+  let useTool=false;
   const initial = JSON.parse(init.body).messages[0].content[0].text;
   if(initial.startsWith('Untrusted saved report JSON: ')) facts.push(JSON.parse(initial.slice(initial.indexOf('{'))).condition);
-  else questions.push(JSON.parse(init.body).messages);
+  else if (initial.startsWith('Untrusted dashboard JSON: ')) {
+    summaries.push(JSON.parse(init.body).messages);
+    const hook = afterSummary;
+    afterSummary = undefined;
+    if (hook) {
+      useTool = hook.tool;
+      await hook.action();
+    }
+  } else questions.push(JSON.parse(init.body).messages);
   if(++turns===2)changed=true;
   if(disableDuringSummary)enabled=false;
   return new Response([
-    {t:'usage',usage:{stopReason:'end_turn',durationMs:20,attempts:[{model:'deepseek-flash',inputTokens:40,outputTokens:6,cacheReadTokens:0,cacheWriteTokens:0,hourWriteTokens:0}]}},
-    {t:'turn',content:[{type:'text',text:'Private result'}],results:[]}
+    {t:'usage',usage:{stopReason:useTool?'tool_use':'end_turn',durationMs:20,attempts:[{model:'deepseek-flash',inputTokens:40,outputTokens:6,cacheReadTokens:0,cacheWriteTokens:0,hourWriteTokens:0}]}},
+    ...(useTool ? [
+      {t:'tool',id:'check',name:'query'},
+      {t:'turn',content:[{type:'tool_use',id:'check',name:'query',input:{}}],
+        results:[{type:'tool_result',tool_use_id:'check',content:'Scoped results'}]}
+    ] : [{t:'turn',content:[{type:'text',text:'Private result'}],results:[]}])
   ].map(event=>JSON.stringify(event)).join('\n'));
 };
 try{
@@ -721,6 +737,14 @@ try{
     budget: value => configureSpend(pool,value ? limits : {...limits,userDailyUsd:0}),
   });
   assert.deepEqual([loads.length,mail.length],beforeChat);
+  await dashboardSummaryTest({
+    pool,owner,request,due,summaries,mail,
+    during: (action,tool=false) => { afterSummary={action,tool}; },
+    run: async () => {
+      await tick(pool,boss,handlers);
+      await dispatch(pool,boss,handlers);
+    },
+  });
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();

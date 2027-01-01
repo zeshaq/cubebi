@@ -11716,3 +11716,9 @@ Replaying the [January repeat](/history/evals/2027-01-01-repeat) flagged one fir
 An eligible standalone user can [schedule one question](/guide/jobs#schedule-a-question) independently of a report or chat. The worker checks the saved provider and the owner’s current permissions and uses the existing model spending controls. The latest answer is private for up to a day. [Migration 0039](/decisions/0083-recurring-questions) shares the existing queue and 20-schedule limit. No existing schedule opts in.
 
 Disposable PostgreSQL tests cover time-based and manual runs, stale changes, expiry, access loss, provider and budget checks, and rollback when the notification fails. Desktop and narrow browser tests cover saving, an extra run, a provider change, a private read and removal after AI is disabled. All provider replies were simulated.
+
+## 2027-01-02 · Private summaries on scheduled dashboards
+
+A reader can [preview dashboard details](/guide/jobs#add-a-private-dashboard-summary) and opt in to an AI summary when saving a schedule. Migration 0040 leaves existing deliveries unchanged. The worker checks the saved publication and every chart before generating an answer or sending a generic reminder. The Inbox checks them again when the reader opens the summary.
+
+An isolated PostgreSQL run confirmed that a report change during generation prevents both publication and the reminder. It also checked that a revoked grant stops the next tool exchange and a failed notice insert rolls back the answer. Browser checks exercised the provider change, opt-out and private read on desktop and narrow layouts with simulated data. [ADR 0084](/decisions/0084-dashboard-summaries) records the data shared with the provider.

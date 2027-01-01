@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { HttpError } from '../src/errors.js';
 import { matchingSummarySources, parseSummaryInput } from '../src/jobs/summarySources.js';
 
@@ -115,7 +115,10 @@ test('only exact item, report and revision matches survive a batch', () => {
     tile(6, { ...second, version: 4 }),
     // Dashboard 7 has no remaining items.
   ];
-  assert.deepEqual(matchingSummarySources(checks, rows, () => true), new Set([1]));
+  assert.deepEqual(
+    matchingSummarySources(checks, rows, () => true),
+    new Set([1]),
+  );
 });
 
 test('a single hidden, missing or non-JSON report disqualifies the entire dashboard', () => {
@@ -132,5 +135,8 @@ test('a single hidden, missing or non-JSON report disqualifies the entire dashbo
     tile(4, first),
     tile(4, other),
   ];
-  assert.deepEqual(matchingSummarySources(checks, rows, (row) => row.owner_sub === 'alex'), new Set([4]));
+  assert.deepEqual(
+    matchingSummarySources(checks, rows, (row) => row.owner_sub === 'alex'),
+    new Set([4]),
+  );
 });

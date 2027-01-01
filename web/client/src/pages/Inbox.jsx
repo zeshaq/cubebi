@@ -27,7 +27,7 @@ function answerText(data) {
   return answer;
 }
 
-function Answer({ id, unread, writing, onRead }) {
+function Answer({ id, unread, writing, onRead, summary }) {
   const [text, setText] = useState(undefined);
   const marked = useRef(false);
 
@@ -49,6 +49,7 @@ function Answer({ id, unread, writing, onRead }) {
 
   return (
     <div id={`answer-${id}`} className="inbox-answer" role="status">
+      {summary && text && <div className="muted small">AI summary from this run. Check figures against the dashboard.</div>}
       {text === undefined ? strings.loading : text ?? strings.unavailable}
     </div>
   );
@@ -75,7 +76,7 @@ export default function Inbox() {
   const [writing, setWriting] = useState(false);
   const [open, setOpen] = useState(null);
 
-  const openItem = open && page?.items.find((item) => {
+  const openItem = open && !page?.viewAs && page?.items.find((item) => {
     if (item.id !== open.id) return false;
     const { answerId, href } = notice(item);
     return answerId === open.id && href === open.href;
@@ -150,18 +151,19 @@ export default function Inbox() {
             </>
           );
           return (
-            <div key={item.id} className={answerId ? 'list-row inbox-answer-row' :
-              dashboardReady ? 'list-row inbox-dashboard-row' : 'list-row'}>
+            <div key={item.id} className={dashboardReady ? 'list-row inbox-dashboard-row' :
+              answerId ? 'list-row inbox-answer-row' : 'list-row'}>
               {href ? <a className="list-main" href={href} onClick={() => { if (!item.readAt) mark(item); }}>{detail}</a>
                 : <div className="list-main">{detail}</div>}
-              {answerId && <Button aria-expanded={expanded} aria-controls={expanded ? `answer-${answerId}` : undefined}
+              {answerId && !page.viewAs && <Button aria-expanded={expanded} aria-controls={expanded ? `answer-${answerId}` : undefined}
                 onClick={() => setOpen(expanded ? null : { id: answerId, href })}>
-                {expanded ? strings.hideAnswer : strings.showAnswer}
+                {dashboardReady ? (expanded ? 'Hide summary' : 'Read summary')
+                  : (expanded ? strings.hideAnswer : strings.showAnswer)}
               </Button>}
               {!item.readAt &&
                 <Button disabled={writing} onClick={() => mark(item)}>{strings.read}</Button>}
+              {expanded && <Answer summary={dashboardReady} id={answerId} unread={!item.readAt} writing={writing} onRead={() => mark(item)} />}
               {dashboardReady && <DashboardDownloads item={item} writing={writing} onRead={() => mark(item)} />}
-              {expanded && <Answer id={answerId} unread={!item.readAt} writing={writing} onRead={() => mark(item)} />}
             </div>
           );
         })}

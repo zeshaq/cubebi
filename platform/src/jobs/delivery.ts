@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { isDeepStrictEqual } from 'node:util';
 import { parseAiProvider, parseAiRows } from '../config.js';
 import { contentIdentity, loadContent, reportObject } from '../contentAccess.js';
 import { inSnapshot, inTransaction } from '../db.js';
@@ -7,7 +8,8 @@ import { sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { chatDelivery } from './chatDelivery.js';
-import { scheduledSummary } from './summary.js';
+import { StopDelivery } from './policy.js';
+import { scheduledDashboard, scheduledSummary } from './summary.js';
 import { answerPublisher } from './reportAnswer.js';
 import { checkPrompt, type ConditionalReport } from './promptCondition.js';
 import type { Handler } from './runner.js';
@@ -48,8 +50,8 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
       const lookup = () => resolveOwner(directory, job.person_sub, signal, send);
       const {
         rows: [route],
-      } = await pool.query<{ inbox_reminder: boolean; chat: boolean }>(
-        `SELECT inbox_reminder,chat_context IS NOT NULL AS chat FROM report_deliveries
+      } = await pool.query<{ inbox_reminder: boolean; chat: boolean; summary: boolean }>(
+        `SELECT inbox_reminder,chat_context IS NOT NULL AS chat,dashboard_summary IS NOT NULL AS summary FROM report_deliveries
          WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND (dashboard_id IS NOT NULL OR chat_context IS NOT NULL)`,
         [job.target_id, job.person_sub, job.issuer],
       );
@@ -63,26 +65,39 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           throw error;
         });
       if (route) {
-        const owner = await resolve();
+        let owner = await resolve();
         signal.throwIfAborted();
-        if (route.inbox_reminder) {
-          // Never hold a database lock while talking to the relay. Recheck the
-          // saved view and schedule at publication, after the send completes.
-          const wanted = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, owner));
-          if (
-            !wanted ||
-            !owner.email ||
-            env.CUBEBI_DELIVERIES !== 'true' ||
-            env.CUBEBI_MAIL_ENABLED !== 'true' ||
-            !mailConfigured()
-          )
-            throw Error('Email unavailable');
-          await sendInboxReminder(owner.email, origin, signal);
-          const current = await resolve();
+        if (!route.inbox_reminder && !route.summary) return dashboardPublisher(job, owner);
+        // The local checks finish and release their locks before any network call.
+        const inspect = async () => {
+          const approval = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, owner));
           signal.throwIfAborted();
-          return dashboardPublisher(job, current);
+          if (approval.reminder !== route.inbox_reminder || !!approval.summary !== route.summary)
+            throw new StopDelivery();
+          if (env.CUBEBI_DELIVERIES !== 'true') throw Error('Delivery disabled');
+          if (approval.reminder && (!owner.email || env.CUBEBI_MAIL_ENABLED !== 'true' || !mailConfigured()))
+            throw Error('Email unavailable');
+          if (approval.summary && (!aiProvider || approval.provider !== aiProvider || aiProvider !== currentProvider()))
+            throw Error('AI unavailable');
+          return approval;
+        };
+        const approved = await inspect();
+        const recheck = async () => {
+          owner = await resolve();
+          signal.throwIfAborted();
+          if (!isDeepStrictEqual(approved, await inspect())) throw new StopDelivery();
+        };
+        let answer: string | undefined;
+        if (approved.summary) {
+          answer = await scheduledDashboard(pool, settings(), owner, approved.summary.dashboard, signal, recheck);
+          await recheck();
         }
-        return dashboardPublisher(job, owner);
+        if (approved.reminder) {
+          if (!owner.email) throw Error('Email unavailable');
+          await sendInboxReminder(owner.email, origin, signal);
+          await recheck();
+        }
+        return dashboardPublisher(job, owner, approved, answer);
       }
       const read = async () => {
         const owner = await resolve();
