@@ -24,10 +24,14 @@ function downloadYaml(name, yaml) {
 
 function AffectedItem({ kind, id, details }) {
   const label = <code>{kind} #{id}</code>;
-  if (!details) return <li>{label}</li>;
-
-  const { members, activeDeliveries, reportId } = details;
   const sql = kind === 'sql-review';
+  if (!details && !sql) return <li>{label}</li>;
+
+  const { members, activeDeliveries, reportId, possibleMembers, sqlReportIds, sqlReportCount } = details ?? {};
+  const reviewIds = kind === 'dashboard' && Array.isArray(sqlReportIds)
+    ? sqlReportIds.filter(value => Number.isSafeInteger(value) && value > 0)
+    : [];
+  const moreReports = Number.isSafeInteger(sqlReportCount) ? sqlReportCount - reviewIds.length : 0;
   const alert = kind === 'alert';
   const targetId = alert ? reportId : id;
   let href;
@@ -46,8 +50,24 @@ function AffectedItem({ kind, id, details }) {
           {alert ? <code>report #{targetId}</code> : label}
         </a>}
       </span>
-      {sql ? <strong>Review SQL</strong> : Array.isArray(members) && members.length > 0 &&
-        <span><span className="muted small">Matched </span><code>{members.join(', ')}</code></span>}
+      <div>
+        {sql ? <>
+          <strong>Review SQL</strong>
+          {Array.isArray(possibleMembers) && possibleMembers.length > 0 &&
+            <span className="small"> · Possible fields <code>{possibleMembers.join(', ')}</code></span>}
+        </> : Array.isArray(members) && members.length > 0 &&
+          <span><span className="muted small">Matched </span><code>{members.join(', ')}</code></span>}
+        {reviewIds.length > 0 && <div className="small">
+          <strong>Review SQL</strong>
+          {reviewIds.map(reviewId => (
+            <span key={reviewId}> · <a href={`#/reports/${reviewId}`} target="_blank" rel="noopener noreferrer"
+              aria-label={`report #${reviewId} (opens in a new tab)`}>
+              <code>report #{reviewId}</code>
+            </a></span>
+          ))}
+          {moreReports > 0 && <span> · +{moreReports} more</span>}
+        </div>}
+      </div>
       {Number.isSafeInteger(activeDeliveries) && activeDeliveries > 0 &&
         <strong className="small">{activeDeliveries} active {activeDeliveries === 1 ? 'delivery' : 'deliveries'}</strong>}
     </li>
@@ -66,7 +86,8 @@ function Impact({ result, starts, busy, onPage }) {
       <h2>Change impact</h2>
       {result.removed.length > 0 && <p>
         Content matches include published dashboards, drafts and controls.
-        Entries marked sql-review need manual checks because SQL dependencies are unknown.
+        Manually review every report marked Review SQL and the dashboard tiles that link to it.
+        Possible fields are hints and may be incomplete or missing.
       </p>}
       <section className="model-editor-certified" aria-labelledby="certified-heading">
         <h3 id="certified-heading">Certified queries</h3>
