@@ -143,7 +143,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
-| The optional standalone worker supports one daily schedule per saved JSON report and subscriber. | Enable the [delivery overlays](/runbooks/standalone) and verify the mailbox before scheduling. | [Schedules and worker](/guide/jobs) | 4.4.1 |
+| The optional standalone worker supports one personal schedule per saved JSON report or published dashboard. Choose daily, weekly or monthly delivery. | Enable the [delivery overlays](/runbooks/standalone) and verify the mailbox before scheduling email. | [Schedules and worker](/guide/jobs) | 4.4.1 |
 | Only four schedule forms exist (hourly, daily, weekly, monthly). There is no cron text, working-day or holiday rule. After downtime only the latest due time within six hours runs, and five consecutive failures stop a schedule. | Choose the closest form. Expect at most one catch-up run. | [Schedules and worker](/guide/jobs). [Phase 4](/roadmap/phase-4-scheduling-alerts) | No roadmap task |
 | The [local Keycloak HTTPS profile](/runbooks/standalone#rehearse-https-with-local-keycloak) is for fresh copies. Verify the deployment certificate, network and mail relay before rollout. | Keep production SMTP disabled. Test link delivery on a copy using [Mailpit](/runbooks/standalone#test-scheduled-mail-locally). | [Delivery settings](/reference/configuration#standalone-delivery-settings) | 6.1.5 |
 | Scheduled reports require the local Keycloak directory. | External sign-in and governed accounts cannot use these schedules. | [Standalone PostgreSQL](/runbooks/standalone) | 4.1.4 |

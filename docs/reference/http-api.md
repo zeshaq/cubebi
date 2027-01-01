@@ -234,7 +234,7 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 Use `/api/dashboards/:id/delivery` with your own standalone session and view access to a published dashboard. Use normal CSRF protection for changes. The server derives the recipient, issuer and account context. View As and external identity providers cannot schedule deliveries.
 
 - `GET` returns `enabled` and a nullable `delivery`. An existing delivery has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
-- `PUT` saves or replaces the [daily schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
+- `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
 - `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
 - `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
 
@@ -250,11 +250,13 @@ A malformed request returns 400. A changed dashboard, unavailable worker configu
 
 ## Personal report delivery
 
+Report and dashboard deliveries use the same calendar. Send a local time and named time zone with each form. Use `"every": "day"` for daily delivery. For weekly delivery set `"every": "week"` and include `"days": [1, 5]` for Monday and Friday, for example. Days must be unique and increasing from 1 (Monday) to 7 (Sunday). For monthly delivery set `"every": "month"` and include a `day` from 1 to 31. Shorter months use the last day. Hourly delivery and fields from other forms return 400.
+
 The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/reports/:id/delivery`. All methods require the caller's own session and view access to the report. The server derives the person and issuer from the session. The caller cannot set a recipient. The write methods require the usual CSRF protection.
 
 - `GET` returns `emailEnabled`, `aiEnabled` and `delivery`. When scheduled AI is enabled, `aiProvider` and `rowLimit` describe the current settings. The `delivery` field is null if there is no personal schedule. Otherwise it contains `form`, `email`, `prompt`, `state`, `nextRunAt`, `lastStatus` and `answer`. The fields `busy`, `recent` and `reason` describe availability. Display `nextRunAt` only when `state` is `active`. The latest manual request appears as `manual` with `requestId` and `status`, or null before the first request. For an AI schedule, `delivery.aiProvider` identifies the provider approved when saving. The answer is null unless a recent result still matches the report version and access context.
-- `PUT` creates or replaces a daily schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
-- `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. The response includes `requestId`. Poll the delivery resource for a matching `manual.requestId` and read its `status`. The overall `lastStatus` can refer to a separate daily occurrence. A busy, paused, recently run or unavailable schedule returns 409.
+- `PUT` creates or replaces a personal schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
+- `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. The response includes `requestId`. Poll the delivery resource for a matching `manual.requestId` and read its `status`. The overall `lastStatus` can refer to a separate scheduled occurrence. A busy, paused, recently run or unavailable schedule returns 409.
 - `DELETE` removes the personal schedule and its answer. The response includes `cancelled`, true when removal also cancelled pending or queued work. A missing schedule returns 404.
 
 ```json

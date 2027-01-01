@@ -33,7 +33,7 @@ The Inbox retrieves the numbers from your last 30 daily outcomes. If the matchin
 When a top-level run fails and won’t retry, its owner receives one notification with the job kind, run number and reason. It contains no content title, link or raw error. Individual child runs and intermediate retries do not send notices.
 
 With [standalone delivery](/guide/jobs) enabled, check **Reports → Schedule** for the result of your request.
-A missed daily run or a successful delivery can leave the Inbox empty. Private AI answers also appear in the schedule.
+A missed scheduled run or a successful delivery can leave the Inbox empty. Private AI answers also appear in the schedule.
 
 ## When access changes
 

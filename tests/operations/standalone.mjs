@@ -368,6 +368,18 @@ try{
     await boardRequest('PUT',{...dashboardForm,...change},400);
   await boardRequest('PUT',{...dashboardForm,updatedAt:'old'},409);
   await boardRequest('PUT',dashboardForm,409,'admin',{simulate:'yes'});
+  for (const form of [
+    {every:'hour',minute:0,timeZone:body.form.timeZone},
+    {...body.form,every:'week',days:[]},
+    {...body.form,every:'week',days:[1,1]},
+    {...body.form,every:'week',days:[5,1]},
+    {...body.form,every:'month',day:32},
+  ]) await boardRequest('PUT',{...dashboardForm,form},400);
+  assert.equal(await saved(),null);
+  for (const form of [{...body.form,every:'week',days:[1,5]},{...body.form,every:'month',day:31}]) {
+    await boardRequest('PUT',{...dashboardForm,form});
+    assert.deepEqual((await saved()).form,form);
+  }
   await boardRequest('PUT',dashboardForm);
   assert.equal((await saved()).view,dashboardForm.view);
   assert.equal((await saved()).current,true);

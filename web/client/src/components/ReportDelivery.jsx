@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
-import { deliveryState, manualState, pollDelay } from './deliveryState.js';
+import DeliveryTime from './DeliveryTime.jsx';
+import { defaultScheduleForm, formToSchedule, scheduleToForm } from './schedule.js';
+import { deliveryCalendar, deliveryState, manualState, pollDelay } from './deliveryState.js';
 import { jobStatus } from './jobReasons.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
@@ -37,8 +39,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const disclosure = useId();
   const request = useRef(null);
   const [data, setData] = useState(null);
-  const [time, setTime] = useState('');
-  const [zone, setZone] = useState('');
+  const [timing, setTiming] = useState(defaultScheduleForm);
   const [email, setEmail] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState('Loading…');
@@ -91,8 +92,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
         if (signal.aborted) return;
         const saved = result.delivery;
         if (!manual && !preserve) {
-          setTime(saved?.form.time ?? '09:00');
-          setZone(saved?.form.timeZone ?? currentMe()?.timeZones?.[0] ?? 'UTC');
+          const calendar = deliveryCalendar(saved?.form);
+          setTiming(calendar ? scheduleToForm(calendar)
+            : { ...defaultScheduleForm(), timeZone: currentMe()?.timeZones?.[0] ?? 'UTC' });
           if (!isDashboard) {
             setEmail(result.emailEnabled && (saved?.email ?? true));
             setPrompt(result.aiEnabled ? saved?.prompt ?? '' : '');
@@ -133,10 +135,10 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const saved = data?.delivery;
   const schedule = deliveryState(saved);
   const editingLocked = !!busy && busy !== 'Checking run…';
-  const zones = new Set(currentMe()?.timeZones ?? []);
-  if (zone) zones.add(zone);
+  const form = timing.time && timing.timeZone && (timing.every !== 'week' || timing.days.length)
+    ? formToSchedule(timing) : null;
   const updatedAt = target.updated_at;
-  const valid = time && zone && (isDashboard
+  const valid = form && (isDashboard
     ? data?.enabled && typeof view === 'string' && typeof updatedAt === 'string'
     : ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
@@ -146,7 +148,8 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     ? data.enabled && saved.current && typeof saved.view === 'string'
     : !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
-  const changed = saved && (time !== saved.form.time || zone !== saved.form.timeZone ||
+  const savedCalendar = deliveryCalendar(saved?.form);
+  const changed = saved && (!savedCalendar || JSON.stringify(form) !== JSON.stringify(formToSchedule(savedCalendar)) ||
     (!isDashboard && (email !== saved.email || prompt !== saved.prompt)));
 
   function confirm() {
@@ -156,13 +159,12 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
       action: options => api.del(path, options), success: 'Schedule removed.',
     });
     if (!valid) return;
-    const form = { every: 'day', time, timeZone: zone };
     const body = isDashboard ? { form, view, updatedAt }
       : { form, email: data.emailEnabled && email, prompt: data.aiEnabled ? prompt.trim() : '' };
     run('Saving…', {
       action: options => api.put(path, body, isDashboard ? options
         : { ...options, aiProvider: body.prompt ? aiProvider : undefined }),
-      success: 'Daily schedule activated.',
+      success: 'Schedule activated.',
     });
   }
 
@@ -191,22 +193,12 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
           {' '}<Button onClick={waiting.retry}>Try again</Button>
         </div> : busy && <div role="status">{busy}</div>}
         {data && !removing && <>
-          <div className="report-delivery-time">
-            <Field label="Daily at">
-              <input type="time" required value={time} disabled={editingLocked}
-                onChange={e => setTime(e.target.value)} />
-            </Field>
-            <Field label="Time zone">
-              <select value={zone} disabled={editingLocked} onChange={e => setZone(e.target.value)}>
-                {[...zones].map(z => <option key={z} value={z}>{z}</option>)}
-              </select>
-            </Field>
-          </div>
+          {saved && !savedCalendar && <div role="alert">The saved schedule is invalid. Review the new timing or remove the schedule.</div>}
+          <DeliveryTime value={timing} onChange={setTiming} form={form} disabled={editingLocked} />
           {isDashboard ? <>
             <div>Saving replaces the scheduled view with your current view.</div>
             {!data.enabled && <div role="status">Delivery is disabled. Ask an administrator to enable the delivery worker, then refresh.</div>}
             {typeof view !== 'string' && <div role="status">This view is too long to save. Clear some controls and try again.</div>}
-            {!time && <div role="status">Choose a daily time.</div>}
             {saved && (!saved.current || typeof saved.view !== 'string')
               ? <div role="alert">The dashboard or your access changed. Reload the dashboard, review the controls and save again to resume delivery.</div>
               : saved && saved.view !== view && <div role="status">Run now uses the saved view, which differs from your current view.</div>}
@@ -236,9 +228,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
             {providerChanged && <div role="alert">This schedule was saved for {aiProviderName(saved.aiProvider)}.
               {' '}Review the prompt and save again to allow {aiProviderName(aiProvider)} to receive the data.</div>}
           </div>
-          {!valid && <div role="status">{!data.emailEnabled && !data.aiEnabled
+          {form && !valid && <div role="status">{!data.emailEnabled && !data.aiEnabled
             ? 'Scheduling requires email or AI access.'
-            : !time ? 'Choose a daily time.' : 'Select email or enter an AI prompt.'}</div>}
+            : 'Select email or enter an AI prompt.'}</div>}
           </>}
           {saved && <>
             <div>

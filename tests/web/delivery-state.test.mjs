@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliveryState, manualState, pollDelay } from '../../web/client/src/components/deliveryState.js';
+import { deliveryCalendar, deliveryState, manualState, pollDelay } from '../../web/client/src/components/deliveryState.js';
+
+test('a saved delivery keeps its calendar and a broken calendar can be removed', () => {
+  const day = { every: 'day', time: '09:00', timeZone: 'Asia/Dhaka' };
+  for (const form of [day, { ...day, every: 'week', days: [1, 5] }, { ...day, every: 'month', day: 31 }]) {
+    assert.deepEqual(deliveryCalendar(form), form);
+  }
+  for (const form of [null, {}, { ...day, every: 'hour' }, { ...day, every: 'week', days: 1 },
+    { ...day, every: 'week', days: [] }, { ...day, every: 'week', days: [2, 1] },
+    { ...day, every: 'month', day: 32 }, { ...day, time: '25:00' }, { ...day, timeZone: ' ' }]) {
+    assert.equal(deliveryCalendar(form), null);
+  }
+});
 
 const active = {
   state: 'active', nextRunAt: '2026-12-29T09:00:00Z', reason: null,

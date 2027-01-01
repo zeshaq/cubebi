@@ -173,6 +173,31 @@ describe('personal deliveries', () => {
     vi.stubEnv('CUBEBI_MAIL_ENABLED', 'true');
   });
 
+  it.each([
+    { ...form, every: 'week', days: [1, 5] },
+    { ...form, every: 'month', day: 31 },
+  ])('stores the chosen $every calendar for a private report', async (calendar) => {
+    const user = await app.session('explorer');
+    app.answer = (sql, values) =>
+      sql.includes('INSERT INTO report_deliveries') ? { rows: [{ id: 17 }] } : (app.world.answer(sql, values) ?? {});
+    expect((await app.send(user, 'PUT', path, { ...body, form: calendar })).status).toBe(200);
+    expect(app.seen.find((q) => q.text.includes('INSERT INTO schedules'))?.values?.[3]).toEqual(calendar);
+  });
+
+  it('refuses hourly and invalid calendar deliveries without writing a schedule', async () => {
+    const user = await app.session('explorer');
+    for (const invalid of [
+      { every: 'hour', minute: 0, timeZone: form.timeZone },
+      { ...form, every: 'week', days: [] },
+      { ...form, every: 'week', days: [5, 1] },
+      { ...form, every: 'month', day: 32 },
+    ]) {
+      expect((await app.send(user, 'PUT', path, { ...body, form: invalid })).status).toBe(400);
+    }
+    expect(app.texts().some((sql) => sql.includes('INSERT INTO schedules'))).toBe(false);
+    expect(app.records()).toEqual([]);
+  });
+
   it('scopes reads, saves, immediate runs and removals to the person, issuer and report', async () => {
     const user = await app.session('explorer');
     const prompt = 'Describe this report';

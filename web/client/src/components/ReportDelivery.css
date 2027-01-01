@@ -36,3 +36,16 @@
 .dialog:has(.report-delivery) .dialog-actions {
   flex-wrap: wrap;
 }
+
+.report-delivery-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.report-delivery-days legend {
+  padding: 0 0 0.5rem;
+}

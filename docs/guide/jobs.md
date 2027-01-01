@@ -1,6 +1,6 @@
 # Schedules and worker
 
-The optional worker provides dispatch, retry and recovery for CubeBI jobs. The worker alone leaves unregistered schedules untouched. Enable the [standalone delivery overlays](/runbooks/standalone) to run daily report schedules with local Keycloak and PostgreSQL.
+The optional worker provides dispatch, retry and recovery for CubeBI jobs. The worker alone leaves unregistered schedules untouched. Enable the [standalone delivery overlays](/runbooks/standalone) to run personal report and dashboard schedules with local Keycloak and PostgreSQL.
 
 ## Where to check for a notification
 
@@ -8,13 +8,17 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
 - [Report alerts](/guide/report-alerts#daily-checks) support private daily checks with the optional alerts overlay. A new match sends one linked Inbox notice. **Check now** runs separately and stays silent.
 
+## Choose a delivery time
+
+For reports and dashboards, pick **Daily**, **Weekly** or **Monthly** under **Repeat**. Set the local time and time zone. Weekly schedules need at least one day. Monthly schedules use the last day of shorter months, so choosing the 31st gives you a month-end delivery. Review the summary before saving. The next run appears after you save.
+
 ## Schedule a dashboard
 
 On a standalone installation with the [delivery worker](/runbooks/standalone#test-dashboard-links-locally), any reader of a published dashboard can schedule a private Inbox link.
 
 1. Open the dashboard in its normal view. Set the controls, date range and tabs you want. Leave editing, presentation and View As first. Reset any temporary chat view.
-2. Choose **Schedule** beside the presets. Set a daily time and time zone, then choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
-3. Choose **Run now** for an extra delivery using the saved view. The dialog shows the manual outcome separately from the latest daily run. Choose **Refresh** if the worker takes longer to finish.
+2. Choose **Schedule** beside the presets. Choose a repeat interval, time and time zone, then choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
+3. Choose **Run now** for an extra delivery using the saved view. The dialog shows the manual outcome separately from the latest scheduled run. Choose **Refresh** if the worker takes longer to finish.
 4. Open **Dashboard ready** in your [Inbox](/guide/inbox#dashboard-links). The dashboard uses live data, your current permissions and the saved controls. A relative date range moves with the date.
 
 Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
@@ -24,16 +28,16 @@ Dashboard and report deliveries share a limit of 20 per person. A dashboard deli
 ## Schedule a report
 
 1. Sign in as yourself, end **View as**, then choose **Reports → Schedule** beside a saved Cube query you can view. Semantic SQL reports are excluded.
-2. Pick a daily time and zone. Select **Email report link**, enter an **AI prompt** of up to 1,000 characters or choose both. Viewers can use email only. The available channels depend on your installation.
+2. Pick a repeat interval, time and time zone. Select **Email report link**, enter an **AI prompt** of up to 1,000 characters or choose both. Viewers can use email only. The available channels depend on your installation.
 3. Choose **Save schedule**. Each person can have one schedule per report and up to 20 schedules overall. A schedule the worker has stopped for lost access no longer uses a slot. Saving again replaces an idle schedule and clears the previous answer.
-4. Choose **Run now** for an extra run or wait for the next daily time. The dialog follows that request and shows its outcome separately from a missed daily run. Choose **Refresh** if the check times out or after the one-minute wait between requests.
+4. Choose **Run now** for an extra run or wait for the next scheduled time. The dialog follows that request and shows its outcome separately from a missed scheduled run. Choose **Refresh** if the check times out or after the one-minute wait between requests.
 5. Choose **Remove schedule** to stop future runs and cancel any queued run. If a run has started, wait for it to finish before removing the schedule. An accepted run blocks replacement until it finishes or you cancel it.
 
-A manual run expires if it has waited **more than six hours** since acceptance, including time before the worker started or while the run was queued. At exactly six hours it can still start. A daily run keeps its own due time and can be skipped if it overlaps the extra run. A paused or stopped schedule shows its reason. It has no upcoming run until reactivated.
+A manual run expires if it has waited **more than six hours** since acceptance, including time before the worker started or while the run was queued. At exactly six hours it can still start. A scheduled run keeps its own due time and can be skipped if it overlaps the extra run. A paused or stopped schedule shows its reason. It has no upcoming run until reactivated.
 
 The schedule belongs to the person who saved it. The worker checks the current account and report permissions at run time. Delivery jobs have no automatic retry.
 
-If the directory confirms that your account is disabled, the worker stops the schedule on the first affected run. The same applies if you lose report access. After access returns, review your settings and choose **Save schedule** again. Re-enabling the account alone leaves the schedule stopped. If the worker cannot reach the directory, the run fails and the next daily time remains eligible unless the schedule has reached the failure limit.
+If the directory confirms that your account is disabled, the worker stops the schedule on the first affected run. The same applies if you lose report access. After access returns, review your settings and choose **Save schedule** again. Re-enabling the account alone leaves the schedule stopped. If the worker cannot reach the directory, the run fails and the next scheduled time remains eligible unless the schedule has reached the failure limit.
 
 When you select both channels, the worker checks the email configuration and address first. It runs the AI analysis and saves the answer before sending the link. A failed analysis prevents the email. A mail failure can leave the answer available in the app.
 
@@ -62,7 +66,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d --wait w
 docker compose -f docker-compose.yml -f docker-compose.worker.yml ps worker
 ```
 
-A healthy worker has ticked or checked its standby lock within the last minute. Only the worker holding the database lock dispatches jobs. It checks for up to two jobs about every 20 seconds once the previous batch finishes. At most two jobs run at once and only one per person. Busy queues can delay starts by several ticks. Stagger daily times when prompt delivery matters.
+A healthy worker has ticked or checked its standby lock within the last minute. Only the worker holding the database lock dispatches jobs. It checks for up to two jobs about every 20 seconds once the previous batch finishes. At most two jobs run at once and only one per person. Busy queues can delay starts by several ticks. Stagger scheduled times when prompt delivery matters.
 
 For repeatable jobs, the worker retries after one and five minutes, with at most three attempts. Delivery jobs and daily alerts get one attempt. Each attempt has a five-minute deadline. Five consecutive failures stop a schedule.
 
@@ -84,7 +88,7 @@ On the base stack, stop the worker before [restoring data](/runbooks/backup-rest
 After reconciliation and restart, verify delivery in the app and with the recipient.
 
 1. Check worker health and confirm the [delivery overlays](/runbooks/standalone#check-a-missing-delivery) are active. In [Jobs](#view-jobs), open **Schedules** and check the next time, last result and runs. A paused or stopped schedule has no next run.
-2. Match the daily due time to its run, accounting for the browser and schedule time zones. Have the owner choose **Refresh** in **Reports → Schedule** to check the manual request separately. A daily run marked missed with `still_running` can overlap a successful **Run now** request, as seen in [standalone acceptance testing](/runbooks/standalone-v1-assessment).
+2. Match the scheduled time to its run, accounting for the browser and schedule time zones. Have the owner choose **Refresh** in **Reports → Schedule** to check the manual request separately. A scheduled run marked missed with `still_running` can overlap a successful **Run now** request, as seen in [standalone acceptance testing](/runbooks/standalone-v1-assessment).
 3. Have the owner check the mailbox before requesting another run. A connection loss can follow a successful send, and restored records cannot establish what was sent after the backup.
 
 ## Preview in the browser

@@ -11647,3 +11647,5 @@ Admins can also browse every affected content reference in pages of 101. The Pos
 [Personal dashboard schedules](/guide/jobs#schedule-a-dashboard) reuse the delivery queue. The browser checks the dashboard update time because readers do not receive editor revisions. The worker checks the published version and current access. Only two numeric references enter each Inbox record.
 
 The database test exercised both daily and immediate runs, changed permissions, a disabled account, failed notice insertion and removal. Each simulated occurrence now has a distinct time so two checks within a minute exercise two scheduled runs. The browser test saved a reader's controls, followed a manual run and removed a disabled schedule at both screen sizes. See [ADR 0079](/decisions/0079-dashboard-deliveries).
+
+Report and dashboard owners can now choose weekly or monthly delivery alongside daily delivery. The schedule dialog shows the selected weekdays and explains how shorter months work. The API rejects hourly delivery and invalid dates. Daily report alerts keep their existing calendar.

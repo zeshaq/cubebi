@@ -213,7 +213,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
                 values: [...args, body.email, prompt, aiProvider],
               };
             }
-            const form = parseSchedule(body.form, { forms: ['day'] });
+            const form = parseSchedule(body.form, { forms: ['day', 'week', 'month'] });
             await db.query('SELECT pg_advisory_xact_lock(73114,hashtext($1))', [owner]);
             const quota = await db.query(
               `SELECT 1 FROM report_deliveries WHERE owner_sub=$1 AND NOT EXISTS (

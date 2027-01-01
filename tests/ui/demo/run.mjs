@@ -96,7 +96,8 @@ const server = createServer((req, res) => {
       const answer = data => res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify(data));
       if (req.method === 'PUT') {
         const body=JSON.parse(raw);
-        assert.deepEqual(body,{form:{every:'day',time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
+        const calendar=dashboardDelivery ? {every:'month',day:31} : {every:'week',days:[1,5]};
+        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
         dashboardDelivery = {form:body.form, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
         return answer({ok:true});
       }
@@ -372,17 +373,39 @@ async function journey() {
     dashboardDelivery=null;
     const openSchedule=async () => {
       await page.click('button[aria-label="Schedule Sales overview"]');
-      await page.waitFor(()=>document.querySelector('dialog[open] input[type="time"]')?.value==='09:00','daily dashboard schedule');
-      assert.equal(await page.count('dialog[open] textarea, dialog[open] input[type=checkbox]'),0);
+      await page.waitFor(()=>document.querySelector('dialog[open] input[type="time"]')?.value==='09:00','dashboard delivery time');
+      assert.equal(await page.count('dialog[open] textarea'),0);
+      assert.ok(await page.eval(()=>!document.querySelector('dialog[open]').innerText.includes('Email report link')));
     };
     try {
       await page.goto('#/dashboards/1?'+deliveryView);
       await openSchedule();
+      const repeat='dialog[open] select[name=frequency]';
+      const weekday='.report-delivery-days input';
+      assert.equal(await page.eval(s=>document.querySelector(s).value,repeat),'day');
+      await page.choose(repeat,'Weekly');
+      await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===5,'default weekdays');
+      await page.eval(s=>{ for (const day of document.querySelectorAll(s+':checked')) day.click(); },weekday);
+      await page.waitFor(()=>document.body.innerText.includes('Select at least one day.') &&
+        [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Save schedule' && b.disabled),'no empty weekly schedule');
+      for (const i of [4,0]) await page.eval((s,n)=>document.querySelectorAll(s)[n].click(),weekday,i);
+      await page.waitFor(()=>document.body.innerText.includes('Every Monday and Friday at 09:00'),'weekday order');
       await checkContrast(page,'Dashboard delivery');
       await page.noOverflow();
       await page.click('dialog[open] button','Save schedule');
       await page.waitFor(()=>document.body.innerText.includes('Run now'),'dashboard schedule saved');
       assert.equal(dashboardDelivery.view,deliveryView);
+      assert.deepEqual(dashboardDelivery.form.days,[1,5]);
+      await page.click('dialog[open] button','Close');
+      await openSchedule();
+      await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===2,'stored weekdays');
+      await page.choose(repeat,'Monthly');
+      await page.choose('dialog[open] select[name=month-day]','31');
+      await page.waitFor(()=>document.body.innerText.includes('31st of every month (last day of shorter months)') &&
+        [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Run now' && b.disabled),'review a short month before saving');
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') && document.body.innerText.includes('Run now'),'month saved');
+      assert.equal(dashboardDelivery.form.day,31);
       await page.click('dialog[open] button','Close');
       await page.goto('#/dashboards/1');
       await openSchedule();
@@ -390,6 +413,7 @@ async function journey() {
       await page.click('dialog[open] button','Run now');
       await page.waitFor(()=>document.body.innerText.includes('Manual run · The run finished successfully.'),'dashboard run');
       assert.equal(dashboardDelivery.view,deliveryView);
+      dashboardDelivery.form={every:'week',days:[]};
       dashboardDelivery.current=false;
       dashboardDelivery.view=null;
       dashboardDeliveryEnabled=false;
@@ -397,6 +421,7 @@ async function journey() {
       await page.waitFor(()=>document.body.innerText.includes('The dashboard or your access changed.') &&
         document.body.innerText.includes('Delivery is disabled.'),'disabled or stale dashboard schedule');
       assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog button')].filter(b=>['Save schedule','Run now'].includes(b.textContent.trim())).every(b=>b.disabled)));
+      assert.ok(await page.eval(()=>document.body.innerText.includes('The saved schedule is invalid.')));
       await page.click('dialog[open] button','Remove schedule');
       await page.waitFor(()=>document.body.innerText.includes('cancel any queued run?'),'confirm dashboard removal');
       await page.click('dialog[open] button','Remove schedule');
