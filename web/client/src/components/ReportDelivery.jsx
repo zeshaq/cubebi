@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
+import { dashboardSummary, summaryForm, summaryState } from './dashboardSummary.js';
 import DeliveryTime from './DeliveryTime.jsx';
 import PromptCondition, { ConditionResult } from './PromptCondition.jsx';
 import { conditionChanged, conditionFields, conditionForm, refreshCondition } from './promptCondition.js';
@@ -12,7 +13,56 @@ import Dialog from '../ui/Dialog.jsx';
 import Field from '../ui/Field.jsx';
 import './ReportDelivery.css';
 
-export default function ReportDelivery({ report, dashboard, view }) {
+function SummarySettings({ state, draft, onChange, data, dashboard, disabled }) {
+  const details = useId();
+  if (state.stale) return <div role="alert">The saved AI choice changed elsewhere.
+    Close and reopen Schedule to review it before saving or running.</div>;
+  if (!state.available && draft.summaryId == null && !draft.checked) return null;
+  const provider = state.available ? aiProviderName(data.aiProvider) : null;
+  function choose(checked) {
+    onChange({ ...draft, checked, approvedProvider: checked ? data.aiProvider : undefined });
+  }
+  return (
+    <div>
+      {(state.available || draft.summaryId != null) && <Field inline label="Include a private AI summary">
+        <input type="checkbox" aria-describedby={details} checked={draft.checked}
+          disabled={disabled || (!state.available && !draft.checked)}
+          onChange={event => choose(event.target.checked)} />
+      </Field>}
+      {!state.available ? <div id={details} role="status">
+        AI summaries are unavailable for this view.
+        {draft.summaryId == null
+          ? <Button disabled={disabled} onClick={() => choose(false)}>Discard unsaved AI choice</Button>
+          : ' Save with the summary turned off for link-only delivery.'}
+      </div> : <>
+        <div className="muted small" id={details}>
+          Each AI run shares chart titles, visible field names, controls and up to {data.rowLimit}
+          {' '}{data.rowLimit === 1 ? 'row' : 'rows'} per query with {provider}.
+          Runs spend AI budget even while you’re signed out. Only the latest summary stays in your Inbox for 24 hours.
+          Summaries are never emailed.
+        </div>
+        {state.providerChanged && <div role="alert">
+          The AI provider changed from {aiProviderName(draft.approvedProvider)} to {provider}.
+          Review what will be shared, then approve the new provider or turn off summaries.
+          <Button disabled={disabled} onClick={() => choose(true)}>Allow {provider}</Button>
+        </div>}
+        <details>
+          <summary>Preview what each AI run would share with {provider}</summary>
+          <strong>{dashboard.title}</strong>
+          <ol>
+            {dashboard.tiles.map((title, index) =>
+              <li key={index}>{title} · {dashboard.fields[index].join(', ')}</li>)}
+          </ol>
+          <strong>Controls</strong>
+          {dashboard.controls.length ? dashboard.controls.map(({ label, value }, index) =>
+            <div key={index}>{label} · {value}</div>) : ' None'}
+        </details>
+      </>}
+    </div>
+  );
+}
+
+export default function ReportDelivery({ report, dashboard, view, dashboardView }) {
   const target = dashboard ?? report;
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
@@ -30,12 +80,12 @@ export default function ReportDelivery({ report, dashboard, view }) {
           setOpen(true);
         }}>Schedule</Button>
       {open && <DeliveryDialog key={target.id} target={target} isDashboard={!!dashboard} view={view}
-        onClose={() => setOpen(false)} />}
+        dashboardView={dashboardView} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function DeliveryDialog({ target, isDashboard, view, onClose }) {
+function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
   const path = `/api/${isDashboard ? 'dashboards' : 'reports'}/${encodeURIComponent(target.id)}/delivery`;
   const description = useId();
   const disclosure = useId();
@@ -43,6 +93,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
   const [data, setData] = useState(null);
   const [timing, setTiming] = useState(defaultScheduleForm);
   const [email, setEmail] = useState(false);
+  const [summary, setSummary] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [condition, setCondition] = useState(() => conditionForm(null));
   const [busy, setBusy] = useState('Loading…');
@@ -84,6 +135,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
           setAcceptedId(null);
           setNotice(response?.cancelled ? 'Schedule removed. The queued run was cancelled.' : success);
           setRemoving(false);
+          setSummary(null);
           setData(null);
           setBusy('Refreshing…');
         }
@@ -94,7 +146,9 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
         const result = await api.get(path, { ...options, cancelOnAbort: true });
         if (signal.aborted) return;
         const saved = result.delivery;
-        if (!isDashboard) {
+        if (isDashboard) {
+          setSummary(previous => previous ?? summaryForm(result));
+        } else {
           setCondition(previous => manual || preserve ? refreshCondition(previous, result) : conditionForm(result));
         }
         if (!manual && !preserve) {
@@ -147,16 +201,18 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     ? formToSchedule(timing) : null;
   const updatedAt = target.updated_at;
   const savedReminder = isDashboard && saved?.email === true;
+  const projection = isDashboard && data?.aiEnabled ? dashboardSummary(target, dashboardView) : null;
+  const ai = isDashboard && data && summary ? summaryState(data, summary, projection) : null;
   const showReminder = isDashboard && (data?.emailEnabled === true || savedReminder || email);
   const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
-    ? data?.enabled && (!email || data.emailEnabled) && typeof view === 'string' && typeof updatedAt === 'string'
+    ? ai?.put && data.enabled && (!email || data.emailEnabled) && typeof view === 'string' && typeof updatedAt === 'string'
     : fields && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
   const canRun = schedule.canRun && !needsRefresh && (isDashboard
-    ? data.enabled && saved.current && typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
+    ? ai?.now && data.enabled && saved.current && typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
     : valid && !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
   const savedCalendar = deliveryCalendar(saved?.form);
@@ -164,7 +220,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
     form.time !== savedCalendar.time || form.timeZone !== savedCalendar.timeZone ||
     (form.every === 'month' && form.day !== savedCalendar.day) ||
     (form.every === 'week' && form.days.join(',') !== savedCalendar.days.join(',')) ||
-    (isDashboard ? email !== savedReminder
+    (isDashboard ? email !== savedReminder || ai?.changed
       : email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields)));
 
   function confirm() {
@@ -174,15 +230,19 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
       action: options => api.del(path, options), success: 'Schedule removed.',
     });
     if (!valid) return;
-    const body = isDashboard ? { form, view, updatedAt }
+    const body = isDashboard ? { form, view, updatedAt, ...ai.put }
       : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
     if (isDashboard && (data.emailEnabled || savedReminder)) body.email = email;
     if (!isDashboard && !fields.condition && saved?.conditionId) body.removeConditionId = saved.conditionId;
     run('Saving…', {
-      action: options => api.put(path, body, isDashboard ? options
+      action: options => api.put(path, body, isDashboard ? dashboardOptions(options)
         : { ...options, aiProvider: body.prompt ? aiProvider : undefined }),
       success: 'Schedule activated.',
     });
+  }
+
+  function dashboardOptions(options) {
+    return ai.provider ? { ...options, aiProvider: ai.provider } : options;
   }
 
   return (
@@ -214,6 +274,8 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
           <DeliveryTime value={timing} onChange={setTiming} form={form} disabled={editingLocked} />
           {isDashboard ? <>
             <div>Saving replaces the scheduled view with your current view.</div>
+            {ai && <SummarySettings state={ai} draft={summary} onChange={setSummary}
+              data={data} dashboard={projection?.dashboard} disabled={!!busy || !data.enabled} />}
             {showReminder && <div>
               <Field inline label="Email an Inbox reminder">
                 <input type="checkbox" aria-describedby={disclosure} checked={email}
@@ -221,7 +283,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
                   onChange={e => setEmail(e.target.checked)} />
               </Field>
               <div id={disclosure} className="muted small">
-                Only a sign-in link to your Inbox goes to your verified address. No dashboard name, filters, rows or attachment.
+                Only a sign-in link to your Inbox goes to your verified address. No dashboard name, filters, rows, summary or attachment.
               </div>
               {!data.emailEnabled && <div role="status">Email is unavailable.
                 {' '}{email ? 'Turn off the reminder and save for Inbox only.' : 'Save for Inbox only.'}</div>}
@@ -281,7 +343,7 @@ function DeliveryDialog({ target, isDashboard, view, onClose }) {
             <div className="report-delivery-actions">
               <Button disabled={!!busy || !canRun || !!changed} onClick={() => run('Queuing…', {
                 manual: true,
-                action: options => api.post(`${path}/now`, {}, isDashboard ? options
+                action: options => api.post(`${path}/now`, isDashboard ? ai.now : {}, isDashboard ? dashboardOptions(options)
                   : { ...options, aiProvider: saved.prompt ? aiProvider : undefined }),
               })}>
                 Run now
