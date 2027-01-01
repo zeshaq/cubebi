@@ -11740,3 +11740,9 @@ An isolated run delivered three messages to Mailpit. The seven CSV attachments i
 [Named Inbox links](/decisions/0086-dashboard-inbox-readers) let an Explorer add up to 19 colleagues without sharing saved controls, email, files or AI answers. Migration 0043 makes each notice unique per person and run. An opt-out survives replacement and recreation of the schedule.
 
 The PostgreSQL test left a schedule while the next delivery was checking accounts. A final check under the Inbox lock prevented a new link. The tests also covered changed grants, disabled accounts, private answers and downloads, list replacement and manual request limits. Desktop and narrow browser checks covered the sender and reader actions.
+
+## 2027-01-02 · Trace Semantic SQL in a draft review
+
+The [model editor](/guide/semantic-model#review-semantic-sql) flags dashboards that use SQL reports and links to those reports. A simple single-view statement can show possible removed fields. Every SQL report remains on the review list, including statements with no recognizable fields.
+
+The isolated PostgreSQL test checked both views, a dashboard mixing JSON and SQL, repeated links in nested drafts, pages crossing 101 items and a dashboard using seven SQL reports. Only the first five linked IDs and the full count appear on its row. The impact response omitted SQL text, filter values and subscriber details.

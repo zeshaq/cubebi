@@ -23,8 +23,9 @@ function downloadYaml(name, yaml) {
 }
 
 function AffectedItem({ kind, id, details }) {
-  const label = <code>{kind} #{id}</code>;
   const sql = kind === 'sql-review';
+  const name = sql ? 'SQL report' : kind;
+  const label = <code>{name} #{id}</code>;
   if (!details && !sql) return <li>{label}</li>;
 
   const { members, activeDeliveries, reportId, possibleMembers, sqlReportIds, sqlReportCount } = details ?? {};
@@ -46,7 +47,7 @@ function AffectedItem({ kind, id, details }) {
         {(!href || alert) && label}
         {alert && href && ' · '}
         {href && <a href={href} target="_blank" rel="noopener noreferrer"
-          aria-label={`${alert ? 'report' : kind} #${targetId} (opens in a new tab)`}>
+          aria-label={`${alert ? 'report' : name} #${targetId} (opens in a new tab)`}>
           {alert ? <code>report #{targetId}</code> : label}
         </a>}
       </span>
@@ -86,7 +87,7 @@ function Impact({ result, starts, busy, onPage }) {
       <h2>Change impact</h2>
       {result.removed.length > 0 && <p>
         Content matches include published dashboards, drafts and controls.
-        Manually review every report marked Review SQL and the dashboard tiles that link to it.
+        Check each SQL report and the dashboard tiles that use it.
         Possible fields are hints and may be incomplete or missing.
       </p>}
       <section className="model-editor-certified" aria-labelledby="certified-heading">

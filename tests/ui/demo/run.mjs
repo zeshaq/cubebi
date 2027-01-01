@@ -95,12 +95,14 @@ const server = createServer((req, res) => {
             ],
           } : undefined,
         ...(req.method === 'POST' && { yaml: paged ? body.yaml : validatedYaml, exportYaml }),
-        affected: last ? [{ kind: 'report', id: 411 },{kind:'sql-review',id:9}]
-          : [{kind:'alert',id:7},{kind:'dashboard',id:4},...Array.from({ length: 99 }, (_, i) =>
-              paged && i === 98 ? modelCursor : {kind:'report',id:i+1})],
-        affectedDetails: last ? { 'report:411': {members:['sales.city'],activeDeliveries:0}, 'sql-review:9': {members:[],activeDeliveries:0} } : {
+        affected: last ? [{ kind: 'report', id: 411 },{kind:'sql-review',id:9},{kind:'sql-review',id:12}]
+          : [{kind:'alert',id:7},{kind:'dashboard',id:4},{kind:'dashboard',id:6},...Array.from({ length: 98 }, (_, i) =>
+              paged && i === 97 ? modelCursor : {kind:'report',id:i+1})],
+        affectedDetails: last ? { 'report:411': {members:['sales.city'],activeDeliveries:0}, 'sql-review:9': {members:[],activeDeliveries:0,possibleMembers:['sales.city','sales.revenue']},
+          'sql-review:12': {members:[],activeDeliveries:0} } : {
           'alert:7': {reportId:8,members:['sales.city']},
           'dashboard:4': {members:['sales.city','sales.revenue'],activeDeliveries:2},
+          'dashboard:6': {members:[],activeDeliveries:1,sqlReportIds:[9,12,15,16,21],sqlReportCount:7},
           'report:1': {members:['sales.revenue'],activeDeliveries:1},
         },
         affectedTruncated: req.method === 'POST' && !last,
@@ -748,17 +750,20 @@ async function journey() {
     await page.click('button', 'Validate');
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'first affected page');
     assert.equal(await page.count('.model-editor-affected li'), 101);
-    const impactItems = () => page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].slice(0,4)
+    const impactItems = () => page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].slice(0,5)
        .map(item=>[[...item.children].map(part=>part.textContent).join(' · '),item.querySelector('a')?.getAttribute('href')??null]));
     assert.deepEqual(await impactItems(), [
       ['alert #7 · report #8 · Matched sales.city','#/reports/8'],
       ['dashboard #4 · Matched sales.city, sales.revenue · 2 active deliveries','#/dashboards/4'],
+      ['dashboard #6 · Review SQL · report #9 · report #12 · report #15 · report #16 · report #21 · +2 more · 1 active delivery','#/dashboards/6'],
       ['report #1 · Matched sales.revenue · 1 active delivery','#/reports/1'],
       ['report #2',null],
     ]);
     assert.ok(await page.eval(()=>[...document.querySelectorAll('.model-editor-affected a')].every(a=>
       a.target==='_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
       a.getAttribute('aria-label')?.includes('new tab'))));
+    assert.deepEqual(await page.eval(()=>[...document.querySelectorAll('.model-editor-affected li:nth-child(3) a')]
+      .map(a=>a.getAttribute('href'))),['#/dashboards/6',...['9','12','15','16','21'].map(id=>'#/reports/'+id)]);
     await page.focus('.model-editor-affected a');
     await checkModelEdit();
     await page.noOverflow();
@@ -767,7 +772,8 @@ async function journey() {
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 2', 'last affected page');
     assert.deepEqual(await impactItems(), [
       ['report #411 · Matched sales.city','#/reports/411'],
-      ['sql-review #9 · Review SQL','#/reports/9'],
+      ['SQL report #9 · Review SQL · Possible fields sales.city, sales.revenue','#/reports/9'],
+      ['SQL report #12 · Review SQL','#/reports/12'],
     ]);
     assert.equal(await page.count('.model-editor-pages button'), 1);
     await checkModelEdit();
@@ -794,7 +800,7 @@ async function journey() {
     assert.ok(!savedImpact.includes('offline review'));
     assert.equal(await page.count('.model-editor-certified li'), 0);
     const modelPosts = () => page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/model-drafts/sales').length;
-    assert.ok(await page.eval(() => document.body.innerText.includes('SQL dependencies are unknown')));
+    assert.ok(await page.eval(() => document.body.innerText.includes('Possible fields are hints and may be incomplete or missing.')));
     const beforeDownload = modelPosts();
     const verification = '.model-editor-verify';
     assert.equal(await page.count(verification), 0);

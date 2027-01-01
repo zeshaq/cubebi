@@ -20,6 +20,9 @@ describe('standalone model drafts', () => {
     reportId: null,
     members: ref.kind === 'sql-review' ? [] : ['sales.revenue'],
     activeDeliveries: ref.kind === 'report' ? 2 : 0,
+    statement: ref.kind === 'sql-review' ? "SELECT MEASURE(revenue) FROM sales WHERE city='private_input'" : null,
+    sqlReportIds: ref.kind === 'dashboard' ? [9] : null,
+    sqlReportCount: ref.kind === 'dashboard' ? 1 : 0,
   });
   const source = (name: string) => readFile(new URL(`../../cube/model/views/${name}.yml`, import.meta.url), 'utf8');
 
@@ -96,12 +99,13 @@ describe('standalone model drafts', () => {
         revision: 0,
         sqlReviewRequired: true,
         affectedDetails: {
-          'dashboard:5': { members: ['sales.revenue'], activeDeliveries: 0 },
+          'dashboard:5': { members: ['sales.revenue'], activeDeliveries: 0, sqlReportIds: [9], sqlReportCount: 1 },
           ['report:' + ID]: { members: ['sales.revenue'], activeDeliveries: 2 },
-          'sql-review:9': { members: [], activeDeliveries: 0 },
+          'sql-review:9': { members: [], possibleMembers: ['sales.revenue'], activeDeliveries: 0 },
         },
       },
     });
+    expect(JSON.stringify(preview.body)).not.toMatch(/private_input|statement|SELECT /);
     expect(app.seen.find((q) => q.text.includes('affected_reports AS ('))?.values).toEqual([
       ['sales.revenue'],
       102,
