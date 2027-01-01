@@ -16,11 +16,11 @@
 | Finding | Evidence still needed |
 | --- | --- |
 | **R18** · AI quality | Keep grading pending until the owner authorizes an independent judge for the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
-| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Repeat [delivery recovery](#rollback-with-a-local-mail-receiver) from a previous release with an agreed warehouse recovery point and accepted-work policy. Obtain the owner’s decision on the completed evidence. |
+| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Use the [approved first-release baseline](#first-release-recovery-baseline) for recovery. Keep the [warehouse test](#synthetic-warehouse-recovery) separate from deployment acceptance. Obtain the owner’s decision on the completed evidence. |
 
 Once R18 and R19 are resolved, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
-Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on the warehouse recovery point and how to reconcile accepted work. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
+Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on a recovery point and replay source for any real warehouse. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
 Only the isolated chat evaluation used paid AI, with synthetic data. The pilot and production remained unchanged. The lab sent no external mail. All development packages stayed private.
 
@@ -71,9 +71,44 @@ Repeat verification for each release build. The CubeBI image adds local configur
 
 - **Application controls.** The reviewers checked identity, per-user access, masking, sharing, audit and disabled AI behavior against the source and existing tests. The upgrade from `06bc28a` to `316ed09` used the same target Git tree as the merge. It passed 211 verification checks, the API suites including 348 access and 490 role checks, 352 browser checks and 374 recovery checks. Both revisions already had application migration 0033 and realm script 0007. This development rehearsal built its own images.
 - **Finished images.** All 11 archived image identities and their inventory reports matched the private review record. The [CI image job](https://github.com/zeshaq/cubebi/actions/runs/53015753938/job/164156403998) reported 786 high and 10 critical occurrences across 11 images. The [report-only policy](/guide/dependency-policy) allows the job to pass. Shared components can appear repeatedly, and CI built or pulled its own images. These totals cannot establish how many findings apply to the archive. The review lacked itemized decisions and retest evidence tied to its image digests.
-- **Recovery and delivery.** An all-service restart could resume dispatch before receipt reconciliation. The [staged restart procedure](version-upgrade#stage-the-isolated-restart) keeps the worker and HTTPS entry stopped during reconciliation and uses the selected images with builds and pulls disabled.
+- **Distribution files.** The archived license and 527 dependency entries matched the source inventory. The [client distribution check](/guide/releases#distribution-checks) passed on the 69 files served by the archived proxy, including the browser notices. All 11 CycloneDX reports matched the inventory. These checks establish file consistency only.
+- **Recovery and delivery.** An all-service restart could resume dispatch before receipt reconciliation. The [staged restart procedure](version-upgrade#stage-the-isolated-restart) keeps the worker and HTTPS entry stopped during reconciliation and uses the selected images with builds and pulls disabled. The Compose regression test checks the service dependencies at each start for every combination of the two mail overlays with AI off.
 
-**Database follow-up on 1 January.** The [delivery ledger queries](version-upgrade#reconcile-delivery-receipts) tracked one synthetic pending request through migration 0033 and a separate restore of 0032. Both application and Keycloak dumps were restored on disposable PostgreSQL instances. This exercise used no mail receiver. It leaves the previous-release rollback and receipt check open.
+**Database follow-up on 1 January.** The [delivery ledger queries](version-upgrade#reconcile-delivery-receipts) tracked one synthetic pending request through migration 0033 and a separate restore of 0032. Both application and Keycloak dumps were restored on disposable PostgreSQL instances. The [separate worker rehearsal](#rollback-with-a-local-mail-receiver) added the independent receiver.
+
+### First-release recovery baseline
+
+The owner approved two tests for standalone v1.0 on 1 January 2027. No earlier published release combines the tagged content with the delivery worker.
+
+1. **Tagged content.** Upgrade [`phase-0`](https://github.com/zeshaq/cubebi/commit/34af56b109f5762bc67747534636e37f1b9569f6) to the chosen revision. The tag predates Keycloak and the worker. On the [isolated source upgrade](version-upgrade#prove-the-change-on-a-copy) to `d3b8fbb`, the normalized content hash matched. A separate check matched all seven report links, positions and widths in the generated dashboard document and confirmed its first published version. The migrated dashboard and seven reports had the expected `everyone` grants. All 33 application migration and seven realm script checksums matched. The Cube Store image changed and retained its data volume. The unchanged restart recreated zero containers.
+2. **Worker rollback.** Use the archived [`705ecb3`](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) development images as the earlier worker. Upgrade to the chosen package, restore onto separate volumes with the earlier images and [match every receipt](#rollback-with-a-local-mail-receiver). This use of `705ecb3` grants no production clearance for its old pins.
+
+**Browser regression.** The first tagged run passed 344 of 352 browser checks. Two checks failed in both themes at desktop and phone widths. The keyboard sequence required **Filter** and the tab order required **Highlight matches**. Migration 0010 leaves cross-filtering off. The current demo seed turns it on. The test now reads the published setting and checks the corresponding controls. The [offline fixture](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh) exercises both settings. The application and stored dashboard remain unchanged.
+
+[Test revision `a9f08ca`](https://github.com/zeshaq/cubebi/commit/a9f08ca455e3b5ae0af2664c7af19e00b63882f9) changes four test files. The application and migrations match `d3b8fbb`. Each run used its own source build. The image IDs for the ten target services stayed consistent within each run from startup through the API checks.
+
+| Development copy | Saved cross-filtering | Chromium checks | Restore checks | Overall |
+| --- | --- | ---: | ---: | --- |
+| `phase-0` to `d3b8fbb` | Off | 344/352 | 374/374 | Failed on keyboard checks |
+| Fresh `a9f08ca` | On | 352/352 | 374/374 | Passed |
+| `phase-0` to `a9f08ca`, first attempt | Off | 352/352 | Interrupted during setup | Incomplete |
+| `phase-0` to `a9f08ca`, clean retry | Off | 352/352 | 374/374 | Passed |
+
+Each copy passed 211 startup checks, 170 Node API tests and 1,324 other API checks. The complete restore suites covered 22 cases each. The configuration refusal tests passed on those copies. The first corrected upgrade exited 143 during restore setup. The cause is unknown. The clean retry started from the tag with new volumes. It matched the original content, all 40 ledger entries and the generated dashboard fields, including the disabled cross-filter setting.
+
+A separate offline test deliberately supplied incorrect settings and removed or added **Filter** and **Exclude** buttons. The keyboard checks rejected all 14 variations across desktop and narrow screens.
+
+Repeat the tagged upgrade and worker rollback against the same frozen candidate. These development results do not qualify a release. Keep the worker and entry stopped while any outcome is uncertain. Never resend confirmed work. The owner requires explicit approval for **each** replay, cancellation or schedule change during recovery.
+
+### Synthetic warehouse recovery
+
+A separate drill on two isolated PostgreSQL instances used the four sales tables from `d3b8fbb` and fictional transactions across 12 countries. The backup covered 74,330 orders through 30 December 2026 UTC. An independent journal retained the next 24 hourly batches. Those added 154 orders and 314 lines and changed 24 earlier order statuses.
+
+After restore and replay through 31 December UTC, **74,484 orders and 159,568 lines** matched the source. Every row in all four tables matched. PostgreSQL and an independent calculation agreed on 45 groups covering overall totals, months, countries, channels and statuses. The checks included units, revenue after discounts, cost and gross profit.
+
+The exercise rejected a missing batch, an equal-count substitution, an out-of-order batch and repeated batches. Interrupting the first transaction left the restored data unchanged. The warehouse reader could read all four tables and could not update orders. The first cleanup check ran before Docker finished removing the two instances. Both were confirmed absent. A repeat with a bounded removal check passed.
+
+This exercise used a test journal outside CubeBI. It demonstrates exact [recovery of the synthetic records](version-upgrade#recover-the-warehouse) through the chosen cutoff. Real data requires a separately agreed source, recovery point and tested replay path.
 
 ### Rollback with a local mail receiver
 
@@ -93,7 +128,7 @@ The test owner removed the two synthetic schedules that could repeat the earlier
 
 The worker resumed without repeating a delivery. A fresh request for the fourth report then produced exactly one more receipt. The restored database reused **run ID 2** for this request. Before rollback that number belonged to the manual request accepted after backup. The two requests had different request IDs and different reports. A further restart left the total at four unique receipts, with no missed or repeated messages. Retain the independent receipt log across a restore.
 
-Before acceptance, repeat the rehearsal from a compatible previous release. Agree on the warehouse recovery point and how to resolve accepted work and future schedules. Record each high and critical finding against the exact images, document applicability, correct and retest applicable findings, and obtain the owner’s decision. Keep the production hold.
+The [approved baseline](#first-release-recovery-baseline) replaces the previous-release requirement for standalone v1.0. Record each high and critical finding against the exact images, document applicability, correct and retest applicable findings, and obtain the owner’s decision. Keep the production hold.
 
 ### Browser checks with the private pilot certificate
 

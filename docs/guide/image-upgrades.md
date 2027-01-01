@@ -74,9 +74,11 @@ pass before the live deploy. Per-image extra checks:
 
 ## Deployment and rollback
 
-Before deployment, preserve the old commit, images, model, configuration and a verified [backup](/runbooks/backup-restore). Include a separate warehouse backup if the data cannot be regenerated. Follow the [rebuild runbook](/runbooks/rebuild) in a maintenance window. Check the deployed versions, sign-in, representative queries and stored reports.
+For standalone HTTPS with delivery enabled, use the [staged upgrade and rollback procedure](/runbooks/version-upgrade#verify-the-isolated-https-profile) with the original overlay list. Reconcile accepted work with the receiver while the worker and entry are stopped. Keep the verified images available for rollback.
 
-If verification fails, stop writes. When storage and schemas are unchanged, return to the previous pins and rebuild. For incompatible migrations, restore the matching pre-upgrade backup onto compatible storage first. Never start an older Postgres binary on a data directory upgraded to a new major version. Rehearse the complete recovery on a copy before reopening access.
+On the base development stack, preserve the old commit, images, model, configuration and a verified [backup](/runbooks/backup-restore). Include a separate warehouse backup if the data cannot be regenerated. Follow the [rebuild runbook](/runbooks/rebuild) in a maintenance window. Check the deployed versions, sign-in, representative queries and stored reports.
+
+If verification fails, stop writes. On the base stack with unchanged storage and schemas, return to the previous pins and rebuild. For incompatible migrations, restore the matching pre-upgrade backup onto compatible storage first. Never start an older Postgres binary on a data directory upgraded to a new major version. Rehearse the complete recovery on a copy before reopening access.
 
 ## Release note
 

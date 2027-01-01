@@ -64,7 +64,11 @@ To test worker operations with synthetic jobs in an isolated PostgreSQL containe
 
 ## Check delivery after a restart or restore
 
-Stop the worker before [restoring data](/runbooks/backup-restore). Reconcile outstanding sends before restarting it. Backups omit the queue. On restart the worker rebuilds dispatch entries from stored runs. After downtime only the latest due time within six hours is eligible for catch-up. The missed count is capped at 1,000.
+For standalone HTTPS, [stop the worker and entry](/runbooks/version-upgrade#stage-the-isolated-restart) before recovery. Keep both stopped while [matching receipts](/runbooks/version-upgrade#reconcile-delivery-receipts). Never replay a confirmed delivery. For standalone v1.0, each replay, cancellation or schedule change during recovery needs explicit owner approval.
+
+On the base stack, stop the worker before [restoring data](/runbooks/backup-restore). Reconcile outstanding sends before restarting it. Backups omit the queue. On restart the worker rebuilds dispatch entries from stored runs. After downtime only the latest due time within six hours is eligible for catch-up. The missed count is capped at 1,000.
+
+After reconciliation and restart, verify delivery in the app and with the recipient.
 
 1. Check worker health and confirm the [delivery overlays](/runbooks/standalone#check-a-missing-delivery) are active. In [Jobs](#view-jobs), open **Schedules** and check the next time, last result and runs. A paused or stopped schedule has no next run.
 2. Match the daily due time to its run, accounting for the browser and schedule time zones. Have the owner choose **Refresh** in **Reports → Schedule** to check the manual request separately. A daily run marked missed with `still_running` can overlap a successful **Run now** request, as seen in [standalone acceptance testing](/runbooks/standalone-v1-assessment).

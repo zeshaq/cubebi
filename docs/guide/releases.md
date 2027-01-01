@@ -4,21 +4,27 @@ The [changelog](https://github.com/zeshaq/cubebi/blob/main/CHANGELOG.md) records
 
 ## Upgrade an existing installation
 
+**For standalone HTTPS with a delivery worker**, follow the [isolated upgrade procedure](/runbooks/version-upgrade#verify-the-isolated-https-profile) before taking a backup or starting any services. Keep the exact overlay list and use the verified archive. Keep the entry and worker stopped until [receipt reconciliation](/runbooks/version-upgrade#reconcile-delivery-receipts) is complete. Starting all services together can resend a message that was delivered after the backup.
+
+The steps below apply to the **base development stack**. If you use extra services, rehearse the exact configuration separately.
+
 1. Record the running commit and image digests. Review changes between that commit and the target in `.env.example`, `platform/migrations`, `keycloak/realm`, Compose and the model. Use the [image upgrade policy](image-upgrades) for pin changes.
 2. Run the [upgrade rehearsal](image-upgrades#proving-it-on-a-copy) from the installed revision to the target on an isolated copy. Check permissions, sign-in and existing reports on the copy. A seeded test cannot check the data unique to your installation.
 3. Schedule downtime, pause writes and follow [Backup and restore](/runbooks/backup-restore). Keep matching application and Keycloak dumps with the private environment file, model and previous commit. Back up the warehouse separately if it contains data beyond the reproducible sample.
-4. Check out the reviewed target commit in a clean deployment checkout. Keep the existing `.env`. Run `./scripts/init-env.sh --add-missing` and review changed settings privately. Follow the [rebuild runbook](/runbooks/rebuild) for changes to service names or ports. Keep any additional Compose files in the invocation.
+4. Check out the reviewed target commit in a clean deployment checkout. Keep the existing `.env`. Run `./scripts/init-env.sh --add-missing` and review changed settings privately. Follow the [rebuild runbook](/runbooks/rebuild) for changes to service names or ports. Retain the previous images, settings and volumes for rollback.
 5. Run `docker compose up -d --build --wait`, then `./scripts/verify.sh`. Inspect migration and realm job exit codes, sign in, check grants and compare a representative dashboard with its pre-upgrade state before resuming writes.
 
 ## Recovery
 
-When schemas, storage and realm state are unchanged, restore the previous checkout and configuration, rebuild and verify.
+For standalone HTTPS, follow the [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart) with the preserved images on separate clean volumes. Keep dispatch and entry stopped while any delivery is uncertain. The linked database restore procedures can restart services. Use those commands only on the base development stack.
+
+If the base stack’s schemas, storage and realm state are unchanged, restore its previous checkout and configuration, rebuild and verify.
 If a new migration ran, the old migration runner may refuse the newer database. Restore the matching pre-upgrade dumps
 using the [application restore](/runbooks/backup-restore#restore) and [Keycloak restore](/runbooks/backup-restore#restore-the-keycloak-database) procedures on compatible database versions. Account for lost writes and audit events since the backup. Sessions are cleared. Verify sign-in and authorisation again.
 
 ## Build a pinned commit
 
-Clone the project, check out the full SHA with `git checkout --detach <sha>`, and verify the output of `git rev-parse HEAD`. Follow the prerequisites and first-run steps in [Getting started](getting-started). On a fresh checkout run `./scripts/init-env.sh` and review local settings. Run `docker compose build` to build the application images, then start the stack with `docker compose up -d --wait`. Run the demo seeding steps only on a new demo installation.
+For a fresh development installation, clone the project, check out the full SHA with `git checkout --detach <sha>`, and verify the output of `git rev-parse HEAD`. Follow the prerequisites and first-run steps in [Getting started](getting-started). On a fresh checkout run `./scripts/init-env.sh` and review local settings. Run `docker compose build` to build the application images, then start the stack with `docker compose up -d --wait`. Run the demo seeding steps only on a new demo installation.
 
 ### What is pinned, and what is downloaded
 
