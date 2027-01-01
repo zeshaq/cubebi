@@ -22,8 +22,38 @@ function downloadYaml(name, yaml) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function AffectedItem({ kind, id, details }) {
+  const label = <code>{kind} #{id}</code>;
+  if (!details) return <li>{label}</li>;
+
+  const { members, activeDeliveries, reportId } = details;
+  const sql = kind === 'sql-review';
+  const alert = kind === 'alert';
+  const targetId = alert ? reportId : id;
+  let href;
+  if (Number.isSafeInteger(targetId) && targetId > 0) {
+    if (kind === 'report' || sql || alert) href = `#/reports/${targetId}`;
+    if (kind === 'dashboard') href = `#/dashboards/${targetId}`;
+  }
+
+  return (
+    <li>
+      {(!href || alert) && label}
+      {alert && href && ' · '}
+      {href && <a href={href} target="_blank" rel="noopener noreferrer"
+        aria-label={`${alert ? 'report' : kind} #${targetId} (opens in a new tab)`}>
+        {alert ? <code>report #{targetId}</code> : label}
+      </a>}
+      {sql ? <strong> · Review SQL</strong> : Array.isArray(members) && members.length > 0 &&
+        <span> · Matched <code>{members.join(', ')}</code></span>}
+      {Number.isSafeInteger(activeDeliveries) && activeDeliveries > 0 &&
+        <strong className="small"> · {activeDeliveries} active {activeDeliveries === 1 ? 'delivery' : 'deliveries'}</strong>}
+    </li>
+  );
+}
+
 function Impact({ result, starts, busy, onPage }) {
-  const { certified, affected, affectedNext, affectedTruncated } = result;
+  const { certified, affected, affectedDetails, affectedNext, affectedTruncated } = result;
   const page = starts.length + 1;
   const groups = [
     ['Removed members', result.removed],
@@ -69,7 +99,9 @@ function Impact({ result, starts, busy, onPage }) {
             {affectedNext && <Button disabled={busy} onClick={() => onPage([...starts, affectedNext])}>Next</Button>}
           </nav>}
           {affected.length ? <ul key={page} className="model-editor-affected" tabIndex={0} aria-labelledby="affected-heading">
-            {affected.map(({ kind, id }) => <li key={`${kind}-${id}`}><code>{kind} #{id}</code></li>)}
+            {affected.map(({ kind, id }) => (
+              <AffectedItem key={`${kind}-${id}`} kind={kind} id={id} details={affectedDetails?.[`${kind}:${id}`]} />
+            ))}
           </ul> : page > 1 ? <p role="status">No matches remain on this page. Use Previous to review earlier matches.</p>
             : <span className="muted">None</span>}
         </section>
