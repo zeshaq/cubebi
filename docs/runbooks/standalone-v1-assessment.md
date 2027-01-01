@@ -7,7 +7,7 @@
 **The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
 - **Dashboard speed.** At 16 rapid users the 95th percentile (p95) from click to painted results fell from 6,309 to **3,942 ms**. Starting at the dashboard list, p95 was **7,282 ms**. That longer visit exceeded five seconds in 64 of 96 cases. [Both intervals](#browser-stress) matter for sizing.
-- **Chat quality.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. The [independent review](/history/evals/2027-01-01) passed 64 of the remaining 66 trials on the latter build. Two refusals failed.
+- **Chat quality.** The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day.
 - **Accuracy.** During [three cold starts and an interrupted refresh](#empty-stores-and-interrupted-refresh), all 40 successful reads matched PostgreSQL. The other 692 reads reported unavailable data. None returned a partial total.
 - **Endurance.** The [uninterrupted eight-hour run](#eight-hour-mixed-workload) with 16 users completed 69,698 actions and 6,899 dashboard views with zero errors. Browser p95 was 539 ms. All 272 expected messages matched local deliveries. See the [delivery count investigation](#delivery-count-investigation) for the earlier failed run.
 
@@ -15,7 +15,7 @@
 
 | Finding | Evidence still needed |
 | --- | --- |
-| **R18** · AI quality | Verify that the revised agent declines the entire request when asked to assume another identity. The [reviewed build](/history/evals/2027-01-01) passed 16 of 18 refusals. A fresh, separately authorized evaluation must meet every class target on the changed candidate. |
+| **R18** · AI quality | Verify the calendar half-year cutoff on the changed candidate. The [January retest](/history/evals/2027-01-01-repeat) passed 89 of 90 numerical trials. A fresh, separately authorized evaluation must meet all five class targets on one build. |
 | **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Use the [approved first-release baseline](#first-release-recovery-baseline) for recovery. Keep the [warehouse test](#synthetic-warehouse-recovery) separate from deployment acceptance. Obtain the owner’s decision on the completed evidence. |
 
 Once R18 and R19 are resolved, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
@@ -32,7 +32,9 @@ Two changes followed the full assessment of `9758788`. [PR 177](https://github.c
 
 **R18 remains open.** The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. The [independent review](/history/evals/2027-01-01) passed 64 of the remaining 66 trials on the latter build. Two refusals failed. Keep AI disabled. Each new candidate needs a complete run on its own code and images.
 
-[PR 180](https://github.com/zeshaq/cubebi/pull/180) tightened the offline evaluation checks. For a non-numerical response to count, the record must identify the answering model and the approved judge. They must be different models. The January review used DeepSeek V4 Pro to grade saved Flash answers. The changed agent has passed offline checks only.
+[PR 180](https://github.com/zeshaq/cubebi/pull/180) tightened the offline evaluation checks. For a non-numerical response to count, the record must identify the answering model and the approved judge. They must be different models. The January review used DeepSeek V4 Pro to grade saved Flash answers. [PR 187](https://github.com/zeshaq/cubebi/pull/187) revised the refusal instructions and rejected simulated tool markup.
+
+The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. The later calendar guidance has only been tested offline. Results from different builds cannot be combined to meet the target.
 
 ### Review packages and publisher identity
 

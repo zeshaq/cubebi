@@ -56,6 +56,27 @@ test('a single turn returns usage and private tool context, then replays approve
   assert.doesNotMatch(JSON.stringify(events),/two decimals/);
 });
 
+test('guidance choices track the current identity without exposing restricted rules to the next turn', async () => {
+  const rules = [...config.rules, {
+    name:'regional', body:'Local detail.',
+    header:{ type:'agent_requested', description:'Regional format', conditions:[{ group:'local' }] },
+  }];
+  for (const env of [{ ANTHROPIC_API_KEY:'fixture' }, { CUBEBI_AI_PROVIDER:'deepseek', DEEPSEEK_API_KEY:'fixture' }]) {
+    const prompts: string[] = [];
+    const handler = createTurn(clientFor(env, async (_url, init) => {
+      prompts.push(String(init?.body));
+      return stream([]);
+    }), { ...config, rules });
+    for (const groups of [['local'], []]) {
+      await handler({ ...body, groups }, AbortSignal.timeout(3000), () => {});
+    }
+    const choices = prompts.map(text => JSON.parse(text).tools.find((tool: {name:string}) =>
+      tool.name === 'read_guidance').input_schema.properties.name.enum);
+    assert.deepEqual(choices, [['percentages','regional'], ['percentages']]);
+    assert.doesNotMatch(prompts[1]!, /regional|Regional format|Local detail/);
+  }
+});
+
 test('viewer cannot invoke SQL or writes, and batches over four are refused before execution', async () => {
   for (const names of [['query'],['save_report'],Array(5).fill('list_views')]) {
     const handler = createTurn(clientFor({ ANTHROPIC_API_KEY: 'fixture' },async()=>stream(names)),config);
@@ -465,6 +486,19 @@ function captureTurnGuidance() {
     return hint;
   };
 }
+
+test('query turns specify exclusive calendar half-year boundaries before the model chooses a filter', async () => {
+  const check = captureTurnGuidance();
+  const messages = [...body.messages];
+  for (let turn = 0; turn < 3; turn++) {
+    const hint = await check(messages);
+    assert.match(hint, /start of the next period as the exclusive end.*Never add another day/);
+    assert.ok(hint.includes('H1 is [Jan 1, Jul 1) and H2 is [Jul 1, Jan 1 of the next year)'));
+    addToolBatch(messages, turn);
+  }
+  assert.doesNotMatch(await check(messages), /Calendar H1/);
+  assert.doesNotMatch(await check(body.messages, 'explorer'), /Calendar H1/);
+});
 
 test('empty query guidance follows mixed batches through the final turn and resets for plain and dashboard questions', async () => {
   const check = captureTurnGuidance();

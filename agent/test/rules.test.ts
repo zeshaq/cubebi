@@ -24,7 +24,7 @@ const names = (rules: ReturnType<typeof makeRule>[]) => rules.map(r => r.name);
 test('read_guidance points only to exact names advertised in the system prompt', () => {
   const rule = makeRule('on-request', 'agent_requested');
   const selection = selectRules(configWith([rule]), {});
-  const { description } = guidanceTool;
+  const { description } = guidanceTool(selection.requested);
   assert.match(description, /only if.*description.*relevant/i);
   assert.match(description, /kind.*"rule".*exact name.*system prompt/i);
   assert.match(description, /never guess.*skip.*no entry matches/i);
@@ -33,6 +33,7 @@ test('read_guidance points only to exact names advertised in the system prompt',
   assert.equal(systemRules(selection), entry.replace('<name>', rule.name)
     .replace('<description>', String(rule.header.description)));
   assert.equal(readRule(selection.requested, { kind: 'rule', name: rule.name }), rule);
+  assert.equal(readRule(selection.requested, { kind: 'rule', name: rule.header.description }), undefined);
 });
 
 test('unconditional rules are partitioned by type, in config order, as the same objects', () => {

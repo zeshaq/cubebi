@@ -11593,3 +11593,9 @@ The [operator instructions](/runbooks/version-upgrade#reconcile-delivery-receipt
 [DeepSeek V4 Pro reviewed 66 saved Flash responses](/history/evals/2027-01-01) on `705ecb3`. All 90 numerical trials retained their earlier passes. Two of 18 refusals failed. No query ran in either case. The scorer checks the judge model and a separate response ID for every Pro review. The December record remains unchanged.
 
 The chat instructions now cover combined identity and data requests. DeepSeek chat discards malformed tool text even when a marker spans chunks. Offline replay rejected both affected replies, retained the third and preserved usage accounting. Keep AI disabled. A fresh authorized evaluation is required before R18 can pass. R19 and the production hold remain in effect.
+
+## 2027-01-01 · Retest chat and clarify calendar half-years
+
+The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. Flash returned 89 correct numerical answers with matching date filters. V4 Pro accepted all 66 non-numerical responses. The lab checked provider calls and charges against the recorded token counts.
+
+Thirteen guidance lookups failed because Flash supplied descriptions. The tool now lists the exact names visible to the user. Query turns also give the exclusive end of each calendar half-year. The regression test checks the reminder on all three query turns and its absence on the final turn and in sessions without query access. The follow-up change still needs live evaluation. R18 and R19 remain open. Keep AI disabled and production on hold.

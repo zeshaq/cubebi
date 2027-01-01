@@ -112,6 +112,7 @@ function turnGuidance(messages: BetaMessageParam[], canQuery: boolean) {
     hints.push('This session has no query tool. Never simulate one.');
   }
   if (canQuery && !finalTurn) {
+    hints.push('For whole calendar periods use the start of the next period as the exclusive end. Never add another day. Calendar H1 is [Jan 1, Jul 1) and H2 is [Jul 1, Jan 1 of the next year).');
     hints.push('Time filters limit rows. Add time buckets only for requested breakdowns or comparisons. Select every grouping key.');
     hints.push('Keep the exact date range even for partial buckets. Grouping by quarter or year never moves a monthly filter to a quarter or year boundary. Check filters separately from grouping. For example, for red or blue coats by size, filter to coats and both colors in WHERE and group only by size.');
   }
@@ -188,7 +189,8 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
     // text, so an old question cannot enable proposals in another context.
     const dashboard = messages.some(m => m.role==='user' && Array.isArray(m.content) &&
       m.content[0]?.type==='text' && m.content[0].text.startsWith('Untrusted dashboard JSON: '));
-    const tools = [...toolsFor(role), ...(selection.requested.length ? [guidanceTool] : []),
+    const guidance = selection.requested.length ? guidanceTool(selection.requested) : undefined;
+    const tools = [...toolsFor(role), ...(guidance ? [guidance] : []),
       ...(dashboard ? [dashboardTool] : [])];
     const context = { role, cubeToken, cubeUrl: 'http://cube:4000' };
     let stop: string | undefined;
@@ -236,7 +238,7 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
       send({ t:'tool', id, name });
       if (name === dashboardTool.name) {
         results.push(toolResult(id, proposeDashboardChange(input)));
-      } else if (name === guidanceTool.name) {
+      } else if (name === guidance?.name) {
         const rule = readRule(selection.requested, input);
         results.push(toolResult(id, rule ? { loaded:true } : { error:'Unknown guidance' }));
       } else {

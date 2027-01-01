@@ -6,7 +6,7 @@ Before sending, check that your organization permits sharing the question and re
 
 All roles can ask about visible views. Developers and administrators can also ask for queries and preview tables and charts. Check the displayed series and source rows before using a chart. The preview chooses numeric values automatically. Saving a report or changing a dashboard draft requires a separate confirmation.
 
-For a relative period, Chat gives the model the current UTC date and time. For a named time zone, Chat asks the model to use the local calendar first. For example, “last 12 months” means the 12 complete calendar months before this one. Specify exact dates and a time zone when your reporting calendar differs. When **Show SQL** is available, check the date filter before relying on the answer.
+For a relative period, Chat gives the model the current UTC date and time. For a named time zone, Chat asks the model to use the local calendar first. For example, “last 12 months” means the 12 complete calendar months before this one. For a calendar half-year, the first half starts on 1 January and stops before 1 July. The second half starts on 1 July and stops before 1 January of the next year. Specify exact dates and a time zone when your reporting calendar differs. When **Show SQL** is available, check the date filter before relying on the answer.
 
 Name the breakdown you want. For example, “Show total sales for the North and South regions by month” requests one total per month across both regions. To compare them, ask for sales by month and region. Check that the table has one row per requested group and that the dates cover the intended period. A 24-month window grouped by quarter can include nine quarter labels if the first and last quarters are partial.
 
