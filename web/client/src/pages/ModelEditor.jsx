@@ -6,6 +6,7 @@ import Field from '../ui/Field.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import DraftQueryPreview from './DraftQueryPreview.jsx';
 import './ModelEditor.css';
 
 const views = ['sales', 'orders_overview'];
@@ -249,6 +250,9 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
       </section>}
       <div role="status">{busy || message}</div>
+      {Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
+        <DraftQueryPreview key={JSON.stringify([name, result.previewMembers])}
+          view={name} members={result.previewMembers} />}
       {result && <Impact result={result} starts={starts} busy={!!busy} onPage={next => submit('page', next)} />}
     </div>
   );
