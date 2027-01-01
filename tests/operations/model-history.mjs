@@ -48,6 +48,12 @@ export async function modelHistory({pool,request,owner}) {
   assert.deepEqual(await records(),before);
   const saved=await write('PUT',restore);
   assert.equal(saved.revision,current.revision+1);
+  assert.ok(!('original' in saved) && !('exportYaml' in saved));
+  const ready=await write('POST',{revision:saved.revision,yaml:saved.yaml});
+  assert.equal(ready.original,current.original);
+  assert.match(ready.exportYaml,/name: sales/);
+  const edited=await write('POST',{revision:saved.revision,yaml:'# comment\n'+saved.yaml});
+  assert.ok(!('original' in edited) && !('exportYaml' in edited));
   await write('PUT',restore,409);
   await signIn('new-name');
   const history=await read('?history=1');

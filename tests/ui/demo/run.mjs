@@ -66,6 +66,8 @@ const modelRequests = [];
 const exportYaml = '# Sales view\nviews:\n  - name: "sales"\n';
 let modelRevision = 0;
 let validatedYaml = modelYaml;
+let bundledView = modelYaml;
+let formattedView = exportYaml;
 let startupReply;
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -82,7 +84,7 @@ const server = createServer((req, res) => {
       const paged = req.method === 'POST' && body.yaml === editedModelYaml;
       const last = paged && body.after;
       return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
-        original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
+        original: bundledView, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
         ...(req.method !== 'GET' && { previewMembers: [
           { draft:'sales.net_sales', live:'sales.revenue' },
           { draft:'sales.item', live:'sales.product' },
@@ -96,7 +98,7 @@ const server = createServer((req, res) => {
               { name: 'delivery-areas', members: ['sales.city'] },
             ],
           } : undefined,
-        ...(req.method === 'POST' && { yaml: paged ? body.yaml : validatedYaml, exportYaml }),
+        ...(req.method === 'POST' && { yaml: paged ? body.yaml : validatedYaml, exportYaml: formattedView }),
         affected: last ? [{ kind: 'report', id: 411 },{kind:'sql-review',id:9},{kind:'sql-review',id:12}]
           : [{kind:'alert',id:7},{kind:'dashboard',id:4},{kind:'dashboard',id:6},...Array.from({ length: 98 }, (_, i) =>
               paged && i === 97 ? modelCursor : {kind:'report',id:i+1})],
@@ -816,6 +818,7 @@ async function journey() {
     const modelPosts = () => page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/model-drafts/sales').length;
     assert.ok(await page.eval(() => document.body.innerText.includes('Possible fields are hints and may be incomplete or missing.')));
     const beforeDownload = modelPosts();
+    const beforePatch = modelRequests.length;
     const verification = '.model-editor-verify';
     assert.equal(await page.count(verification), 0);
     await page.eval(() => {
@@ -823,16 +826,19 @@ async function journey() {
       const click = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'click');
       const blobs = new Map();
       const downloads = [];
+      const files = [];
       URL.createObjectURL = blob => {
         const url = create.call(URL, blob);
         blobs.set(url, blob);
         return url;
       };
       HTMLAnchorElement.prototype.click = function () {
+        files.push([this.download, blobs.get(this.href).type]);
         downloads.push(blobs.get(this.href).text());
       };
       window.modelDownloads = {
         read: () => Promise.all(downloads),
+        files,
         restore() {
           URL.createObjectURL = create;
           if (click) Object.defineProperty(HTMLAnchorElement.prototype, 'click', click);
@@ -887,8 +893,42 @@ async function journey() {
       assert.equal(await page.count(verification), 0);
       assert.equal(modelPosts(), beforeDownload + 4);
       assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml, exportYaml]);
-    } finally {
+
+      const patch = () => page.click('button', 'Download review patch');
+      await patch();
+      await page.waitFor(() => document.body.innerText.includes('Validated YAML differs from the saved file.'), 'changed patch refused');
       validatedYaml = modelYaml;
+      bundledView = '# Updated image\n' + modelYaml;
+      await patch();
+      await page.waitFor(() => document.body.innerText.includes('The original view could not be confirmed.'), 'changed base refused');
+      bundledView = modelYaml;
+      formattedView = modelYaml;
+      await patch();
+      await page.waitFor(() => document.body.innerText.includes('There is no patch to download.'), 'unchanged view');
+      assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml, exportYaml]);
+      formattedView = exportYaml;
+      await patch();
+      await page.waitFor(() => document.querySelector('#patch-heading'), 'review patch instructions');
+      const file = 'sales-r' + modelRevision + '.patch';
+      const files = await page.eval(() => window.modelDownloads.files);
+      assert.deepEqual(files.at(-1), [file, 'text/x-diff;charset=utf-8']);
+      const downloaded = await page.eval(() => window.modelDownloads.read());
+      assert.equal(downloaded.length, 3);
+      assert.ok(downloaded[2].startsWith('diff --git a/cube/model/views/sales.yml b/cube/model/views/sales.yml\n'));
+      assert.ok(downloaded[2].includes('\n+# Sales view\n'));
+      assert.ok(await page.eval(name => document.querySelector('.model-editor-verify').innerText
+        .includes('git apply --check "$HOME/Downloads/' + name + '"'), file));
+      assert.equal(modelPosts(), beforeDownload + 8);
+      assert.deepEqual(modelRequests.slice(beforePatch).map(r => r.method), Array(8).fill('POST'));
+      await page.noOverflow();
+      await toggleModelEdit();
+      assert.equal(await page.count(verification), 0);
+      assert.ok(await page.eval(() => [...document.querySelectorAll('button')]
+        .find(b => b.textContent === 'Download review patch').disabled));
+      await toggleModelEdit();
+    } finally {
+      validatedYaml = bundledView = modelYaml;
+      formattedView = exportYaml;
       await page.eval(() => window.modelDownloads.restore());
     }
     schedule = null;

@@ -11770,3 +11770,9 @@ The PostgreSQL fixture reproduced a missed calculation input and an incidental f
 [Go to line](/guide/semantic-model#find-a-validation-error) focuses the submitted YAML at a known problem. Positions come from the parser or the affected editable value. The API returns a safe message without source excerpts. Edits clear the old location.
 
 The checks include duplicate keys, invalid aliases, Unicode, Windows line endings, missing or invalid locations, keyboard navigation and an attempted stale save. A failed save leaves both the shared revision and its audit history unchanged. Compilation on a separate copy remains a distinct step.
+
+## 2027-01-02 · Download a model change for Git review
+
+The [patch download](/guide/semantic-model#download-a-git-patch) targets a fixed view path and includes full context. The exporter preserves untouched source lines, including folded descriptions and policy comments, while retaining the check that the resulting YAML matches the validated model. The editor refuses a stale or changed base.
+
+Both sample views passed Git checks in disposable repositories. The tests applied and reversed a single alias change and refused an unrelated change to the base. The desktop and narrow browser downloads of a sample title edit matched the same checked patch. Its YAML compiled in the isolated warehouse and both shipped examples passed for seven sample identities.

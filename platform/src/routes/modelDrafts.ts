@@ -85,17 +85,16 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
         if (inserted.rowCount !== 1) throw new Error('Draft was not saved');
         await writeRecord(db, { actor: actorOf(res), action: 'model.draft.save', detail: { view: name, revision } });
       }
+      // Return both sides of a review patch from the same validation. A
+      // continued page, unsaved edit or PUT is never an export operation.
+      const canExport = req.method === 'POST' && !after && current?.source === body.yaml && draft.yaml === body.yaml;
       return {
         yaml: draft.yaml,
         added: draft.added,
         previewMembers: draft.previewMembers,
         removed: draft.removed,
         certified: certifiedImpact(draft.removed),
-        // Only release the formatted copy after revalidating the exact saved bytes.
-        exportYaml:
-          req.method === 'POST' && !after && current?.source === body.yaml && draft.yaml === body.yaml
-            ? draft.exportYaml
-            : undefined,
+        ...(canExport ? { original, exportYaml: draft.exportYaml } : {}),
         revision,
         // SQL can contain aliases or unqualified measures. Never claim it is safe
         // based on a string search, even when the bounded list omits its IDs.

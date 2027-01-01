@@ -9,6 +9,7 @@ import Skeleton from '../ui/Skeleton.jsx';
 import ModelHistory from './ModelHistory.jsx';
 import DraftQueryPreview from './DraftQueryPreview.jsx';
 import { modelLocation } from './modelLocation.js';
+import { modelPatch } from './modelPatch.js';
 import './ModelEditor.css';
 
 const views = ['sales', 'orders_overview'];
@@ -32,11 +33,11 @@ function revealLocation(input, { line, offset }) {
   input.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
 
-function downloadYaml(name, yaml) {
-  const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml;charset=utf-8' }));
+function downloadFile(file, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${name}.yml`;
+  link.download = file;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -179,7 +180,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [starts, setStarts] = useState([]);
   const [busy, setBusy] = useState('Loading draft…');
   const [message, setMessage] = useState('');
-  const [downloaded, setDownloaded] = useState(false);
+  const [downloaded, setDownloaded] = useState(null);
   const [error, setError] = useState(null);
   const [location, setLocation] = useState(null);
   const [stale, setStale] = useState(false);
@@ -228,7 +229,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   }, [dirty, draftGuard, tellUnsaved]);
 
   function clearFeedback() {
-    setDownloaded(false);
+    setDownloaded(null);
     setResult(null);
     setStarts([]);
     setMessage('');
@@ -262,11 +263,12 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   }
 
   async function submit(action, nextStarts = []) {
-    if (busy || stale || !draft || (action === 'download' && !saved)) return;
+    const exporting = action === 'download' || action === 'patch';
+    if (busy || stale || !draft || (exporting && !saved)) return;
     const { signal } = controller.current;
     const body = { yaml, revision: draft.revision };
     if (action === 'page') {
-      setDownloaded(false);
+      setDownloaded(null);
       if (nextStarts.length) body.after = nextStarts.at(-1);
       setError(null);
       setLocation(null);
@@ -290,19 +292,38 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         return;
       } else if (action === 'page') {
         setStarts(nextStarts);
-      } else if (action === 'download') {
+      } else if (exporting) {
         // Check the saved revision again even after a successful save in this tab.
         if (data.yaml !== draft.yaml) {
           setError('Validated YAML differs from the saved file. Reload and review it before downloading.');
           return;
         }
-        if (!data.exportYaml) {
+        if (typeof data.exportYaml !== 'string' || !data.exportYaml) {
           setError('The validated file is unavailable. Reload and try again.');
           return;
         }
-        downloadYaml(name, data.exportYaml);
-        setDownloaded(true);
-        setMessage('Saved draft validated. Download started.');
+        if (action === 'patch') {
+          // A tab can outlive a platform upgrade. Require the same bundled
+          // original the operator reviewed and a freshly validated export.
+          if (!data.original || data.original !== draft.original ||
+              !Number.isSafeInteger(draft.revision) || draft.revision < 1) {
+            setError('The original view could not be confirmed. Reload and review it before downloading a patch.');
+            return;
+          }
+          const patch = modelPatch(name, data.original, data.exportYaml);
+          if (patch) {
+            const file = `${name}-r${draft.revision}.patch`;
+            downloadFile(file, patch, 'text/x-diff;charset=utf-8');
+            setDownloaded({ patch: file });
+            setMessage('Saved draft validated. Review patch download started.');
+          } else {
+            setMessage('The saved view matches the original. There is no patch to download.');
+          }
+        } else {
+          downloadFile(`${name}.yml`, data.exportYaml, 'application/yaml;charset=utf-8');
+          setDownloaded({ yaml: true });
+          setMessage('Saved draft validated. Download started.');
+        }
       } else {
         setMessage(dirty ? 'YAML is valid. Changes remain unsaved.' : 'YAML is valid.');
       }
@@ -363,6 +384,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           <Button disabled={!!busy || stale} onClick={() => submit('validate')}>Validate</Button>
           <Button variant="primary" disabled={!!busy || stale || saved} onClick={() => submit('save')}>Save draft</Button>
           <Button disabled={!!busy || stale || !saved} onClick={() => submit('download')}>Download saved YAML</Button>
+          <Button disabled={!!busy || stale || !saved} onClick={() => submit('patch')}>Download review patch</Button>
         </div>
         {stale && <p role="alert">This draft has changed since you loaded it. Copy any edits you want to keep,
           then use Reload latest above and reapply them before saving.</p>}
@@ -371,7 +393,15 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           onClick={() => revealLocation(editor.current, location)}>Go to line {location.line}</Button>}
       </section>}
       <div role="status">{busy || message}</div>
-      {downloaded && saved && !stale && <section className="card model-editor-verify" aria-labelledby="verify-heading">
+      {downloaded?.patch && saved && !stale && <section className="card model-editor-verify" aria-labelledby="patch-heading">
+        <h2 id="patch-heading">Review the change in Git</h2>
+        <p>The patch changes only <code>cube/model/views/{name}.yml</code>. On a clean review branch
+          matching the original model, check that it applies before changing any files.</p>
+        <code>{`git apply --check "$HOME/Downloads/${downloaded.patch}"`}</code>
+        <p>Replace the path if needed. If the check passes, use <code>git apply</code> with the same
+          file, inspect the diff and run the model checks. CubeBI does not commit or deploy this change.</p>
+      </section>}
+      {downloaded?.yaml && saved && !stale && <section className="card model-editor-verify" aria-labelledby="verify-heading">
         <h2 id="verify-heading">Verify the downloaded draft</h2>
         <p>With Docker running and the platform built, run this command from the checkout root.
           If you saved the file elsewhere, replace the quoted path.</p>
