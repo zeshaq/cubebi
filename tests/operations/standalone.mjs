@@ -12,6 +12,7 @@ import { tileCsv } from '../tests/operations/tile-csv.mjs';
 import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerChatSchedule } from './dist/routes/chatSchedule.js';
 import { renderDashboard } from './dist/jobs/renderDashboard.js';
+import { dashboardReaders, readerDirectory } from '../tests/operations/dashboard-readers.mjs';
 import { dashboardAttachments } from '../tests/operations/dashboard-attachments.mjs';
 import { dashboardSummaryTest } from '../tests/operations/dashboard-summary.mjs';
 import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
@@ -67,6 +68,8 @@ const observe = (value,hook) => { observed=value; afterCheck=hook; };
 let address='subscriber@example.test',directoryUnavailable=false,disableDuringSummary=false,verified=true;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
+  const reader=await readerDirectory(url);
+  if(reader) return reader;
   if(url.endsWith(owner)&&directoryUnavailable)return new Response(null,{status:503});
   if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:verified,email:address});
   if(url.includes('/groups?'))return Response.json([]);
@@ -123,7 +126,7 @@ try{
     });
     if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
     if(route.endsWith('/answer')) assert.equal(response.headers.get('cache-control'),'no-store');
-    const result=await response.json();
+    const result=response.status===204 ? null : await response.json();
     if (Array.isArray(status)) {
       assert.ok(status.includes(response.status),JSON.stringify(result));
       return response.status;
@@ -746,6 +749,11 @@ try{
       await tick(pool,boss,handlers);
       await dispatch(pool,boss,handlers);
     },
+  });
+  await dashboardReaders({
+    pool,owner,request,due,mail,summaries,loads,issuer:config.provider.issuer,
+    changeRole:value=>{changed=value;},
+    run:async()=>{await tick(pool,boss,handlers);await dispatch(pool,boss,handlers);},
   });
   await dashboardAttachments({
     pool,owner,request,due,mail,loads,

@@ -71,6 +71,7 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'dashboard.delivery.save': { actor: ACTOR, action: 'dashboard.delivery.save', objectId: 7 },
   'dashboard.delivery.delete': { actor: ACTOR, action: 'dashboard.delivery.delete', objectId: 7 },
   'dashboard.delivery.now': { actor: ACTOR, action: 'dashboard.delivery.now', objectId: 7 },
+  'dashboard.delivery.leave': { actor: ACTOR, action: 'dashboard.delivery.leave', objectId: 7 },
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'report.move': { actor: ACTOR, action: 'report.move', objectId: 7, detail: MOVED },
   'report.grant': { actor: ACTOR, action: 'report.grant', objectId: 7, detail: GRANTED },
@@ -144,13 +145,17 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0039 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0043 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0039_chat_schedule.sql', import.meta.url), 'utf8');
-    const beforeChat = AUDIT_ACTIONS.filter((a) => !a.startsWith('chat.schedule.'));
+    const latest = await readFile(new URL('../migrations/0043_dashboard_readers.sql', import.meta.url), 'utf8');
+    const chat = await readFile(new URL('../migrations/0039_chat_schedule.sql', import.meta.url), 'utf8');
+    const chatActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(chat)?.[1] ?? '';
+    const beforeReaders = AUDIT_ACTIONS.filter((a) => a !== 'dashboard.delivery.leave');
+    expect([...chatActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeReaders);
+    const beforeChat = beforeReaders.filter((a) => !a.startsWith('chat.schedule.'));
     const dashboard = await readFile(new URL('../migrations/0035_dashboard_deliveries.sql', import.meta.url), 'utf8');
     const dashboardActions =
       /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(dashboard)?.[1] ?? '';
@@ -277,6 +282,7 @@ describe('auditRecord: every action and its detail keys', () => {
       'dashboard.delivery.save': 'ok dashboard ',
       'dashboard.delivery.delete': 'ok dashboard ',
       'dashboard.delivery.now': 'ok dashboard ',
+      'dashboard.delivery.leave': 'ok dashboard ',
       'report.delete': 'ok report cascaded_items',
       'report.move': 'ok report from_folder_id,to_folder_id',
       'report.grant': 'ok report principal_type,principal,level,previous_level',

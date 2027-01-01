@@ -17,7 +17,8 @@ import { inTransaction } from '../db.js';
 import { requestId } from '../observability.js';
 import { knownClaims } from '../directory.js';
 import { HttpError } from '../errors.js';
-import { PATHS, type RefusalHook } from '../permissions.js';
+import { PATHS, roleHolds, type RefusalHook } from '../permissions.js';
+import { approveReaders, displayReaders } from '../jobs/dashboardReaders.js';
 import { clearDelivery, deliveryStatus, lockSchedule, queueDelivery, saveDelivery } from './deliveryQueue.js';
 import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, type Body } from '../validate.js';
@@ -54,6 +55,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
       const targetKind = dashboard ? 'dashboard' : 'report';
       const { role } = identityFor(sessionOf(res)!);
       const enabled = process.env.CUBEBI_DELIVERIES === 'true';
+      const canName = roleHolds(role, 'content.write');
       const emailEnabled = enabled && process.env.CUBEBI_MAIL_ENABLED === 'true';
       const session = sessionOf(res)!;
       const filesEnabled =
@@ -86,16 +88,14 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         const body = (req.body === undefined ? {} : req.body) as Body;
         if (board && method !== 'GET') {
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object');
-          if (method === 'PUT') {
-            onlyKeys(body, ['form', 'updatedAt', 'view', 'email', 'summary', 'summaryId', 'file', 'fileId']);
-            if (Object.hasOwn(body, 'email') && typeof body.email !== 'boolean')
-              throw new HttpError(400, 'Invalid reminder setting');
-          } else onlyKeys(body, method === 'POST' ? ['summaryId', 'fileId'] : []);
+          if (method === 'DELETE') onlyKeys(body, []);
         }
         const args = [id, owner, issuer];
         if (method === 'GET') {
           const fields = board
             ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view,
+               d.dashboard_readers AS "selectedIds",
+               CASE WHEN cardinality(d.dashboard_readers)>0 THEN d.id END AS "readerId",
                d.dashboard_file->>'format' AS "fileFormat",
                CASE WHEN ${currentView} AND d.dashboard_file->>'format'='csv' THEN d.dashboard_file->'tiles' END AS "fileTiles",
                CASE WHEN d.dashboard_file IS NOT NULL THEN d.id END AS "fileId",
@@ -115,15 +115,22 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               board ? [...args, context, board.published_version] : [...args, context, report?.version, aiEnabled],
             )
           ).rows[0];
-          if (board)
+          if (board) {
+            if (row) {
+              const ids = row.selectedIds as string[];
+              delete row.selectedIds;
+              if (ids?.length) Object.assign(row, await displayReaders(db, owner, ids, canName));
+            }
             return {
               enabled,
+              readersEnabled: enabled && canName,
               emailEnabled,
               filesEnabled,
               aiEnabled,
               ...(aiEnabled && { aiProvider, rowLimit: config.aiMaxRows ?? 100 }),
               delivery: row ?? null,
             };
+          }
           const target = aiEnabled && report ? alertTarget(report) : null;
           return {
             emailEnabled,
@@ -151,10 +158,11 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             conditioned?: boolean;
             dashboard_summary?: unknown;
             dashboard_file?: unknown;
+            readers?: string[];
           }>(
             `SELECT id,email,inbox_reminder,prompt,ai_provider,run_now${
               board
-                ? ', dashboard_summary, dashboard_file, ' + currentView + ' AS current'
+                ? ', dashboard_summary, dashboard_file, dashboard_readers AS readers, ' + currentView + ' AS current'
                 : ', prompt_condition IS NOT NULL AS conditioned, (prompt_condition IS NULL OR (condition_context=$4::jsonb AND condition_version=$5)) AS current'
             } FROM report_deliveries${board ? ' d' : ''} WHERE ${field}=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
             [...args, context, board ? board.published_version : report?.version],
@@ -162,6 +170,10 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         ).rows[0];
         let summary: SummaryInput | null = null;
         let attachment: DashboardFile | null = null;
+        const readers =
+          board && (method === 'PUT' || method === 'POST')
+            ? await approveReaders(db, owner, canName, old && { id: old.id, readers: old.readers ?? [] }, method, body)
+            : [];
         if (board && method !== 'DELETE') {
           // An older dialog cannot silently send, replace or remove an approved attachment.
           if (
@@ -235,8 +247,8 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               if (body.updatedAt !== board.updated_at.toISOString())
                 throw new HttpError(409, 'Reload the dashboard and check your controls');
               insert = {
-                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt,dashboard_summary,ai_provider,dashboard_file)
-                VALUES($1,$2,$3,$4,$5,$6,$7,false,'',$8,$9,$10) RETURNING id`,
+                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt,dashboard_summary,ai_provider,dashboard_file,dashboard_readers)
+                VALUES($1,$2,$3,$4,$5,$6,$7,false,'',$8,$9,$10,$11) RETURNING id`,
                 values: [
                   ...args,
                   board.published_version,
@@ -246,6 +258,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
                   summary,
                   aiProvider,
                   attachment,
+                  readers,
                 ],
               };
             } else {

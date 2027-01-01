@@ -3,6 +3,8 @@ import { api, currentMe } from '../api.js';
 import { aiProviderName } from './aiProvider.js';
 import { fileForm, fileFormat, fileState, visibleCharts } from './dashboardAttachment.js';
 import { dashboardSummary, summaryForm, summaryState } from './dashboardSummary.js';
+import DashboardReaders from './DashboardReaders.jsx';
+import { readerForm, readerState } from './dashboardReaders.js';
 import DeliveryTime from './DeliveryTime.jsx';
 import PromptCondition, { ConditionResult } from './PromptCondition.jsx';
 import { conditionChanged, conditionFields, conditionForm, refreshCondition } from './promptCondition.js';
@@ -135,6 +137,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
   const [timing, setTiming] = useState(defaultScheduleForm);
   const [email, setEmail] = useState(false);
   const [file, setFile] = useState(null);
+  const [recipients, setRecipients] = useState(null);
   const [summary, setSummary] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [condition, setCondition] = useState(() => conditionForm(null));
@@ -179,6 +182,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
           setRemoving(false);
           setSummary(null);
           setFile(null);
+          setRecipients(null);
           setData(null);
           setBusy('Refreshing…');
         }
@@ -192,6 +196,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
         if (isDashboard) {
           setSummary(previous => previous ?? summaryForm(result));
           setFile(previous => previous ?? fileForm(result));
+          setRecipients(previous => previous ?? readerForm(result));
         } else {
           setCondition(previous => manual || preserve ? refreshCondition(previous, result) : conditionForm(result));
         }
@@ -250,17 +255,18 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
   const ai = isDashboard && data && summary ? summaryState(data, summary, projection) : null;
   const charts = projection && data.filesEnabled ? visibleCharts(target, dashboardView.activeTabs) : [];
   const attachment = isDashboard && data && file ? fileState(data, file, projection, email, charts) : null;
+  const people = isDashboard && data && recipients ? readerState(data, recipients) : null;
   const showReminder = isDashboard && (data?.emailEnabled === true || savedReminder || email);
   const fields = isDashboard ? null : conditionFields(data, condition, email, prompt);
   const valid = form && (isDashboard
-    ? ai?.put && attachment?.put && data.enabled && (!email || data.emailEnabled) &&
+    ? ai?.put && attachment?.put && people?.put && data.enabled && (!email || data.emailEnabled) &&
       typeof view === 'string' && typeof updatedAt === 'string'
     : fields && ((email && data?.emailEnabled) || (prompt.trim() && data?.aiEnabled)) && prompt.length <= 1000);
   const aiProvider = data?.aiProvider ?? 'anthropic';
   const rowLimit = data?.rowLimit ?? 100;
   const providerChanged = saved?.prompt && data.aiEnabled && (saved.aiProvider ?? 'anthropic') !== aiProvider;
   const canRun = schedule.canRun && !needsRefresh && (isDashboard
-    ? ai?.now && attachment?.now && data.enabled && saved.current &&
+    ? ai?.now && attachment?.now && people?.now && data.enabled && saved.current &&
       typeof saved.view === 'string' && (!savedReminder || data.emailEnabled)
     : valid && !providerChanged && (!saved.email || data.emailEnabled) &&
       (!saved.prompt || data.aiEnabled) && (saved.email || saved.prompt?.trim()));
@@ -269,7 +275,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
     form.time !== savedCalendar.time || form.timeZone !== savedCalendar.timeZone ||
     (form.every === 'month' && form.day !== savedCalendar.day) ||
     (form.every === 'week' && form.days.join(',') !== savedCalendar.days.join(',')) ||
-    (isDashboard ? email !== savedReminder || ai?.changed || attachment?.changed
+    (isDashboard ? email !== savedReminder || ai?.changed || attachment?.changed || people?.changed
       : email !== saved.email || prompt !== saved.prompt || conditionChanged(saved, fields)));
 
   function confirm() {
@@ -279,7 +285,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
       action: options => api.del(path, options), success: 'Schedule removed.',
     });
     if (!valid) return;
-    const body = isDashboard ? { form, view, updatedAt, ...ai.put, ...attachment.put }
+    const body = isDashboard ? { form, view, updatedAt, ...ai.put, ...attachment.put, ...people.put }
       : { form, email: email && data.emailEnabled, prompt: data.aiEnabled ? prompt.trim() : '', ...fields };
     if (isDashboard && (data.emailEnabled || savedReminder)) body.email = email;
     if (!isDashboard && !fields.condition && saved?.conditionId) body.removeConditionId = saved.conditionId;
@@ -310,7 +316,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
         <div id={description}>
           <strong>{target.name}</strong>
           <div>{removing ? 'Remove this schedule and cancel any queued run? A run that has started must finish first.' :
-            isDashboard ? 'Only you receive a link in your Inbox. Opening it applies the saved controls to live data with your current access.' :
+            isDashboard ? 'Your Inbox link opens live data with your saved controls and current access.' :
             'Schedules are private and run with your current access.'}</div>
         </div>
         {notice && <div role="status">{notice}</div>}
@@ -346,6 +352,8 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
                 {' '}{email ? (file?.format ? 'Turn off email and save for Inbox only.'
                   : 'Turn off the reminder and save for Inbox only.') : 'Save for Inbox only.'}</div>}
             </div>}
+            {people && <DashboardReaders data={data} draft={recipients} state={people}
+              disabled={!!busy || !data.enabled} onChange={next => { setNotice(''); setRecipients(next); }} />}
             {attachment?.stale && <div role="alert">The saved attachment changed elsewhere.
               Close and reopen Schedule to review it before saving or running.</div>}
             {attachment?.invalid && <div role="alert">The saved attachment approval is invalid.
@@ -405,7 +413,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
             <div className="report-delivery-actions">
               <Button disabled={!!busy || !canRun || !!changed} onClick={() => run('Queuing…', {
                 manual: true,
-                action: options => api.post(`${path}/now`, isDashboard ? { ...ai.now, ...attachment.now } : {},
+                action: options => api.post(`${path}/now`, isDashboard ? { ...ai.now, ...attachment.now, ...people.now } : {},
                   isDashboard ? dashboardOptions(options)
                   : { ...options, aiProvider: saved.prompt ? aiProvider : undefined }),
               })}>

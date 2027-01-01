@@ -74,6 +74,8 @@ before requesting another one.
 
 A [dashboard delivery](/decisions/0079-dashboard-deliveries) shares the report queue and its per-person quota. A successful run commits an Inbox pointer with the run. The Inbox resolves the saved controls only for the current owner with matching identity, content access and published version. The dashboard checks each tile again on opening.
 
+For [named Inbox recipients](/decisions/0086-dashboard-inbox-readers), the worker resolves each local identity and checks dashboard grants separately. Each eligible person gets a pointer to the published dashboard. An Inbox lock serializes publication with that person’s permanent opt-out. Only the schedule owner can receive a saved view, answer or attachment.
+
 A successful [scheduled report analysis](/decisions/0080-report-answers) writes an Inbox reference to the specific run. Opening an answer checks current report access and the owner’s data scope in one snapshot. The schedule holds the only saved copy of the latest answer. The Inbox never stores the prompt or the result.
 
 A [conditional analysis](/decisions/0081-prompt-conditions) checks one report measure before any model reservation. It uses the alert evaluator with private comparison history bound to the delivery. The worker checks access again after the query and after any model call. A successful check commits the comparison state and any answer with the job outcome.

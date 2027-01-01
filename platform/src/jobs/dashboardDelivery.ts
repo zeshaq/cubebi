@@ -1,12 +1,21 @@
 import type pg from 'pg';
 import { isDeepStrictEqual } from 'node:util';
 import { currentReportSources, parseSummaryInput, type SummaryInput } from './summarySources.js';
-import { contentIdentity, dashboardObject, loadContent, type DashboardRow } from '../contentAccess.js';
+import {
+  contentIdentity,
+  dashboardObject,
+  loadContent,
+  type ContentIdentity,
+  type DashboardRow,
+} from '../contentAccess.js';
 import type { SessionRow } from '../sessionStore.js';
 import { identityFor } from '../viewAs.js';
 import type { Handler } from './runner.js';
 import { fileApproval } from './fileApproval.js';
 import { presetView } from '../routes/presets.js';
+import { roleHolds } from '../permissions.js';
+import { validReaderIds } from './dashboardReaders.js';
+import { publishDashboardLinks } from './publishReaders.js';
 import { StopDelivery } from './policy.js';
 
 type Owner = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'> & { email?: string | null };
@@ -30,11 +39,12 @@ export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner:
       dashboard_summary: unknown;
       ai_provider: string;
       dashboard_file: unknown;
+      dashboard_readers: unknown;
       dashboard_view: string;
       published_version: number;
     }
   >(
-    `SELECT b.id,b.folder_id,b.owner_sub,b.published_version,d.inbox_reminder,d.dashboard_summary,d.ai_provider,d.dashboard_file,d.dashboard_view,
+    `SELECT b.id,b.folder_id,b.owner_sub,b.published_version,d.inbox_reminder,d.dashboard_summary,d.ai_provider,d.dashboard_file,d.dashboard_view,d.dashboard_readers,
         (b.published_version=d.dashboard_version AND d.dashboard_context=$5::jsonb) AS current
        FROM report_deliveries d JOIN dashboards b ON b.id=d.dashboard_id
        JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
@@ -48,6 +58,9 @@ export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner:
     who.sub !== job.person_sub ||
     !(await loadContent(db, [dashboardObject(row)])).mayView(who, dashboardObject(row))
   )
+    throw new StopDelivery();
+  const readers = row.dashboard_readers;
+  if (!validReaderIds(readers, job.person_sub) || (readers.length && !roleHolds(who.role, 'content.write')))
     throw new StopDelivery();
   const summary = row.dashboard_summary == null ? null : parseSummaryInput(row.dashboard_summary);
   if (summary && !(await currentReportSources(db, owner, new Map([[row.id, summary]]))).has(row.id))
@@ -66,21 +79,39 @@ export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner:
       throw new StopDelivery();
     }
     if (!(await currentReportSources(db, owner, new Map([[row.id, file]]))).has(row.id)) throw new StopDelivery();
+  }
+  if (file || readers.length) {
     const current = await db.query(
       "SELECT 1 FROM job_runs WHERE id=$1 AND person_sub=$2 AND target_id=$3 AND schedule_id=$4 AND attempt=$5 AND kind='delivery' AND status='running'",
       [job.id, job.person_sub, job.target_id, job.schedule_id, job.attempt],
     );
     if (!current.rowCount) throw new StopDelivery();
   }
-  return { reminder: row.inbox_reminder, summary, provider: row.ai_provider, file };
+  const { id, owner_sub, folder_id, published_version } = row;
+  return {
+    board: { id, owner_sub, folder_id, published_version },
+    readers,
+    reminder: row.inbox_reminder,
+    summary,
+    provider: row.ai_provider,
+    file,
+  };
 }
 
 type Approval = Awaited<ReturnType<typeof checkDashboardDelivery>>;
 
-export function dashboardPublisher(job: Job, owner: Owner, approval?: Approval, answer?: string) {
+export function dashboardPublisher(
+  job: Job,
+  owner: Owner,
+  approval?: Approval,
+  answer?: string,
+  audience: ContentIdentity[] = [],
+) {
   return async (db: pg.PoolClient) => {
     const current = await checkDashboardDelivery(db, job, owner);
-    if (approval ? !isDeepStrictEqual(approval, current) : current.summary || current.reminder)
+    if (
+      approval ? !isDeepStrictEqual(approval, current) : current.summary || current.reminder || current.readers.length
+    )
       throw new StopDelivery();
     if (current.summary) {
       if (!answer) throw new Error('Summary unavailable');
@@ -91,11 +122,7 @@ export function dashboardPublisher(job: Job, owner: Owner, approval?: Approval, 
       );
       if (saved.rowCount !== 1) throw new StopDelivery();
     }
-    await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [job.person_sub]);
-    await db.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)", [
-      job.person_sub,
-      { deliveryId: job.target_id, runId: job.id },
-    ]);
+    await publishDashboardLinks(db, job, current.board, current.readers, audience);
   };
 }
 

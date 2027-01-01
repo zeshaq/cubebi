@@ -19,6 +19,14 @@ const active = {
   busy: false, recent: false, manual: null,
 };
 
+test('a shared dashboard explains the longer wait for another manual run', () => {
+  const recent = { ...active, recent: true };
+  assert.match(deliveryState(recent).reason, /after a minute/);
+  const shared = deliveryState({ ...recent, readerId: 21 });
+  assert.equal(shared.canRun, false);
+  assert.match(shared.reason, /five minutes/);
+});
+
 test('only the accepted manual request can supply its result', () => {
   const saved = { ...active, lastStatus: 'ok' };
   assert.deepEqual(manualState(saved, 'mine'), { status: null, pending: true });

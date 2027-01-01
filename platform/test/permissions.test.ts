@@ -738,6 +738,7 @@ describe('the gate, for each role', () => {
     { method: 'HEAD', path: '/api/inbox/unread', permission: 'signed-in', reaches: 'db' },
     { method: 'GET', path: '/api/inbox/1/answer', permission: 'signed-in', reaches: 'unavailable' },
     { method: 'HEAD', path: '/api/inbox/1/answer', permission: 'signed-in', reaches: 'unavailable' },
+    { method: 'POST', path: '/api/inbox/1/leave', body: {}, permission: 'signed-in', reaches: 'db' },
     { method: 'POST', path: '/api/inbox/read', body: { ids: [1] }, permission: 'signed-in', reaches: 'db' },
     { method: 'GET', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'HEAD', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },

@@ -49,6 +49,7 @@ export const AUDIT_ACTIONS = [
   'dashboard.delivery.save',
   'dashboard.delivery.delete',
   'dashboard.delivery.now',
+  'dashboard.delivery.leave',
   'chat.schedule.save',
   'chat.schedule.delete',
   'chat.schedule.now',

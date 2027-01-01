@@ -4,6 +4,7 @@ import ChatSchedule from '../components/ChatSchedule.jsx';
 import DownloadButtons from '../components/DownloadButtons.jsx';
 import { notice } from '../components/inbox/notices.js';
 import Button from '../ui/Button.jsx';
+import Dialog from '../ui/Dialog.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
@@ -17,6 +18,9 @@ const strings = {
   failed: 'The inbox could not be loaded', failedWrite: 'The inbox could not be updated',
   more: 'Show older notifications', loading: 'Loading…',
   showAnswer: 'Read answer', hideAnswer: 'Hide answer', unavailable: 'This answer is no longer available.',
+  leave: 'Leave schedule', leaveTitle: 'Leave this schedule?',
+  leaveBody: 'You will stop receiving links to this dashboard from this sender, even if they recreate the schedule.',
+  leaveFailed: 'Could not leave this schedule. Please try again.',
 };
 
 function answerText(data) {
@@ -74,7 +78,12 @@ export default function Inbox() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(null);
   const [writing, setWriting] = useState(false);
+  const writePending = useRef(false);
   const [open, setOpen] = useState(null);
+  const [leave, setLeave] = useState(null);
+
+  const leaveId = leave && !page?.viewAs && page?.items.some((item) =>
+    item.id === leave.id && notice(item).leaveId === leave.id) ? leave.id : null;
 
   const openItem = open && !page?.viewAs && page?.items.find((item) => {
     if (item.id !== open.id) return false;
@@ -90,13 +99,14 @@ export default function Inbox() {
     const controller = new AbortController();
     const { before } = cursor;
     setError(null);
+    setLeave(null);
     setBusy(true);
     api.get('/api/inbox' + (before ? '?before=' + before : ''), { signal: controller.signal })
       .then(({ items, viewAs, hasQuestion }) => {
         if (controller.signal.aborted) return;
         setPage((last) => ({
-          items: before && !viewAs ? [...last.items, ...items] : items,
-          viewAs, hasQuestion, more: items.length === 50,
+          items: viewAs ? [] : before ? [...last.items, ...items] : items,
+          viewAs, hasQuestion, more: !viewAs && items.length === 50,
         }));
       })
       .catch((e) => { if (!controller.signal.aborted) setError({ message: e.message }); })
@@ -104,10 +114,21 @@ export default function Inbox() {
     return () => controller.abort();
   }, [cursor]);
 
-  async function mark(item) {
-    if (writing) return;
+  function beginWrite() {
+    if (writePending.current) return false;
+    writePending.current = true;
     setWriting(true);
     setError(null);
+    return true;
+  }
+
+  function endWrite() {
+    writePending.current = false;
+    setWriting(false);
+  }
+
+  async function mark(item) {
+    if (!beginWrite()) return;
     const through = page.items[0].id;
     try {
       await api.post('/api/inbox/read', item ? { ids: [item.id] } : { through });
@@ -117,7 +138,25 @@ export default function Inbox() {
     } catch (e) {
       setError({ message: e.message, retry: () => mark(item) });
     } finally {
-      setWriting(false);
+      endWrite();
+    }
+  }
+
+  async function leaveSchedule() {
+    if (!leaveId || busy || !beginWrite()) return;
+    setLeave({ id: leaveId });
+    try {
+      await api.post(`/api/inbox/${leaveId}/leave`, {});
+      setLeave(null);
+      setOpen(null);
+      setPage(null);
+      setBusy(true);
+      setCursor({ before: null });
+      window.dispatchEvent(new Event('cubebi-inbox'));
+    } catch {
+      setLeave({ id: leaveId, error: strings.leaveFailed });
+    } finally {
+      endWrite();
     }
   }
 
@@ -136,8 +175,8 @@ export default function Inbox() {
       {page && !page.items.length && <EmptyState message={page.viewAs ? strings.viewAs : strings.empty} />}
       <div className="list">
         {page?.items.map((item) => {
-          const { title, caption, href, answerId } = notice(item);
-          const dashboardReady = !page.viewAs && item.kind === 'dashboard_ready' && href &&
+          const { title, caption, href, answerId, leaveId: sharedId } = notice(item);
+          const dashboardReady = !page.viewAs && item.kind === 'dashboard_ready' && !sharedId && href &&
             item.object && Number.isSafeInteger(item.id) && item.id > 0;
           const expanded = item === openItem;
           const detail = (
@@ -151,7 +190,7 @@ export default function Inbox() {
             </>
           );
           return (
-            <div key={item.id} className={dashboardReady ? 'list-row inbox-dashboard-row' :
+            <div key={item.id} className={dashboardReady || sharedId ? 'list-row inbox-dashboard-row' :
               answerId ? 'list-row inbox-answer-row' : 'list-row'}>
               {href ? <a className="list-main" href={href} onClick={() => { if (!item.readAt) mark(item); }}>{detail}</a>
                 : <div className="list-main">{detail}</div>}
@@ -160,6 +199,8 @@ export default function Inbox() {
                 {dashboardReady ? (expanded ? 'Hide summary' : 'Read summary')
                   : (expanded ? strings.hideAnswer : strings.showAnswer)}
               </Button>}
+              {sharedId && !page.viewAs &&
+                <Button disabled={writing || busy} onClick={() => setLeave({ id: sharedId })}>{strings.leave}</Button>}
               {!item.readAt &&
                 <Button disabled={writing} onClick={() => mark(item)}>{strings.read}</Button>}
               {expanded && <Answer summary={dashboardReady} id={answerId} unread={!item.readAt} writing={writing} onRead={() => mark(item)} />}
@@ -171,6 +212,10 @@ export default function Inbox() {
       {page?.more && <Button disabled={busy || writing} onClick={() => setCursor({ before: page.items.at(-1).id })}>
         {busy ? strings.loading : strings.more}
       </Button>}
+      <Dialog open={!!leaveId} title={strings.leaveTitle} confirmLabel={strings.leave}
+        busy={writing} error={leave?.error} onConfirm={leaveSchedule} onCancel={() => setLeave(null)}>
+        {strings.leaveBody}
+      </Dialog>
     </div>
   );
 }

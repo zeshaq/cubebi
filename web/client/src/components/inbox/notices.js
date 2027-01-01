@@ -35,16 +35,28 @@ function alertFired({ object, detail, expired }) {
   };
 }
 
-function dashboardReady({ id, object, detail, expired, summaryAvailable }) {
-  const view = detail?.view;
-  if (expired || object?.kind !== 'dashboard' || !Number.isSafeInteger(object.id) || object.id < 1 ||
-      typeof object.name !== 'string' || !object.name.trim() || object.expired || detail?.expired ||
-      typeof view !== 'string' || view.length > 8000 || !/^[A-Za-z0-9._~!*'()%=&-]*$/.test(view)) {
-    return { title: 'This dashboard is no longer available.' };
+function dashboardReady({ id, object, detail, expired, summaryAvailable, sharedSchedule }) {
+  const unavailable = { title: 'This dashboard is no longer available.' };
+  const validId = Number.isSafeInteger(id) && id > 0;
+  const available = !expired && object?.kind === 'dashboard' && Number.isSafeInteger(object.id) && object.id > 0 &&
+    typeof object.name === 'string' && object.name.trim() && !object.expired && !detail?.expired;
+  if (sharedSchedule === true) {
+    if (!validId) return unavailable;
+    return {
+      leaveId: id,
+      caption: 'Someone else scheduled this dashboard. Your current access applies.',
+      ...(available ? {
+        title: `Dashboard ready · ${object.name}`,
+        href: `#/dashboards/${object.id}`,
+      } : unavailable),
+    };
   }
+  if (sharedSchedule !== undefined && sharedSchedule !== false) return unavailable;
+  const view = detail?.view;
+  if (!available || typeof view !== 'string' || view.length > 8000 || !/^[A-Za-z0-9._~!*'()%=&-]*$/.test(view)) return unavailable;
   return {
     title: `Dashboard ready · ${object.name}`,
-    ...(summaryAvailable === true && Number.isSafeInteger(id) && id > 0 && { answerId: id }),
+    ...(summaryAvailable === true && validId && { answerId: id }),
     href: `#/dashboards/${object.id}${view ? '?' + view : ''}`,
   };
 }
