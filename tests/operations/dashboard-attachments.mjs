@@ -68,6 +68,7 @@ export async function dashboardAttachments({pool,owner,request,due,mail,loads,re
       const me=await check('/api/me');
       assert.equal(me.status,200);
       assert.equal(JSON.parse(me.body).role,'developer');
+      assert.equal(JSON.parse(me.body).country,null);
       assert.doesNotMatch(me.body,/subscriber|csrf|token|session|issuer|password/i);
       const view=await check(allowed);
       assert.equal(view.status,200);

@@ -91,6 +91,22 @@ async function readDashboard(pool: pg.Pool, file: File, owner: Owner) {
   });
 }
 
+// Profile-based dashboard controls need the same default as the signed-in
+// application. The renderer never needs the subscriber's address or session.
+export function renderProfile(owner: Owner) {
+  const { role, country } = identityFor(owner);
+  return {
+    role,
+    country,
+    realRole: role,
+    permissions: permissionsOf(role),
+    viewAs: null,
+    groups: [],
+    roles: [role],
+    linkHosts: [],
+  };
+}
+
 const sockets = {
   read: '/run/cubebi-job-tickets/read.sock',
   render: '/run/cubebi-renderer/renderer.sock',
@@ -125,16 +141,7 @@ export function renderDashboard(
         fileApproval({ format: file.format, sources: file.sources, recipient: file.recipient }, owner, true);
         let result: unknown;
         if (read.kind === 'me') {
-          const { role } = identityFor(owner);
-          result = {
-            role,
-            realRole: role,
-            permissions: permissionsOf(role),
-            viewAs: null,
-            groups: [],
-            roles: [role],
-            linkHosts: [],
-          };
+          result = renderProfile(owner);
         } else if (read.kind === 'dashboard') {
           result = await readDashboard(pool, approval, owner);
           projected = true;

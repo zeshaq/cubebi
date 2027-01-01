@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { HttpError } from '../src/errors.js';
 import { canReceiveFile, fileApproval } from '../src/jobs/fileApproval.js';
-import { renderRead } from '../src/jobs/renderDashboard.js';
+import { renderProfile, renderRead } from '../src/jobs/renderDashboard.js';
 
 const owner = { userSub: 'subscriber', claims: { roles: ['explorer'] }, email: 'owner@example.test', viewAs: null };
 const first = { itemId: 3, reportId: 1, version: 6 };
@@ -91,4 +91,11 @@ test('no other objects, writes, credentials, SQL, duplicate query keys or onward
     assert.throws(() => renderRead(7, { path: load, method: 'POST', body }));
   assert.throws(() => renderRead(7, { path: load, method: 'POST', body: JSON.stringify(params), cookie: 'none' }));
   assert.throws(() => renderRead(7, { path: '/api/me', method: 'DELETE' }));
+});
+
+test('worker print controls apply the current profile country without exposing an address', () => {
+  const profile = renderProfile({ ...owner, claims: { ...owner.claims, country: 'Qatar' } });
+  assert.equal(profile.country, 'Qatar');
+  assert.equal(renderProfile(owner).country, null);
+  assert.doesNotMatch(JSON.stringify(profile), /subscriber|owner@example|email|csrfToken|userSub/);
 });
