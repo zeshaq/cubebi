@@ -11561,3 +11561,11 @@ The repeat upgrade verified the replacement and retained the volume. During its 
 Three read-only reviewers assessed the application controls, finished images and recovery evidence for [PR 182](https://github.com/zeshaq/cubebi/pull/182). The [review of `d3b8fbb`](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) recommended holding production. The image job reports counts across separate CI builds. Itemized decisions and retests tied to the archived images remain outstanding.
 
 The former upgrade command rebuilt images and could start dispatch before the operator checked receipts. The [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart) uses the selected images, holds the worker and entry during reconciliation and requires a second check before reopening access. The Compose dependency order was checked with neither, either and both SMTP overlays. Release acceptance still requires rollback with prior receipts.
+
+## 2027-01-01 · Check pending deliveries before rollback
+
+The [upgrade runbook](/runbooks/version-upgrade#reconcile-delivery-receipts) now checks pending manual requests before they reach run history. It also covers scheduled occurrences and runs detached from deleted schedules. Operators must match receipts individually because equal totals can hide a repeated delivery and a missing one.
+
+On two fresh, network-isolated PostgreSQL instances, the application and Keycloak dumps from a synthetic rehearsal passed checksums and restored successfully. The migration runner built from `8a31075` applied 0033 to the first copy. A separate restore returned to 0032. The read-only queries returned the same two delivery records and one pending request ID at all three points. Application migration checksums matched the source. Realm, user and Keycloak changelog counts matched across restores.
+
+Two more copies exercised recovery with an in-memory queue substitute. The older request became `missed` with no enqueue. With a recent acceptance time the same request became `queued` once. Both retained the ID. The queries also showed a detached refusal. No worker dispatched mail. [R19](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) remains open for the archived images, a full rollback with receiver evidence and the owner’s decision.
