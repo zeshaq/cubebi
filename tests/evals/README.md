@@ -1,7 +1,7 @@
 # Eval questions for the AI agent
 
 Questions with their truths, a grader that needs no model, and a scorer (plan 3.2 package 2, tasks 3.6.1 and 3.6.2).
-Everything here is offline: no model, no stack, no key, no package. `tests/web/evals.test.mjs` runs it all:
+To check the question set and scorer offline without a model, running stack or key, run
 
 ```sh
 node --test tests/web/evals.test.mjs
@@ -13,7 +13,7 @@ This checks the grader and the local tool registry. Use [the offline comparison]
 
 Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview shows separate totals for answering and reviewing all questions. It uses assumed token counts. The default Anthropic scenario allows twelve Opus calls and one Sonnet review per repetition, including a possible review of a numerical mismatch. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
 
-Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 5` to try a simulated budget stop. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
+Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 1` to try a simulated budget stop with either provider at the default repetition count. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
 
 Use `scripts/run-evals.sh --provider deepseek` for the [standalone scenario](../../docs/history/evals/2027-01-01-calendar.md). Preflight accepts the same provider selection after `--preflight`. Duplicate and unknown providers stop the check. The default remains `anthropic`.
 
@@ -25,7 +25,9 @@ With three repetitions the standalone preview allows four Flash calls per trial 
 | DeepSeek V4 Pro | 66 | 20,000 | 1,024 | 2.01003264 |
 | Total | 690 | | | 8.74923264 |
 
-The smaller fixture rehearsal reserves for the questions it exercises. Neither command contacts a provider. Actual token counts and cache reads vary. Check current prices and enforce the approved cumulative budget separately before a real evaluation.
+The 24-question fixture rehearsal simulates USD 4.75497216 at three repetitions. `--max-usd` applies to that rehearsal. A simulated USD 5 cap therefore allows the fixtures to finish even though the estimate for the full set is higher. The offline report records zero actual spend. See [how to read the two estimates](../../docs/reference/testing.md#preview-the-cost-of-a-chat-evaluation).
+
+Actual token counts and cache reads vary. Check current prices and enforce the approved cumulative budget separately before a real evaluation.
 
 For an isolated integration, pass the selected provider explicitly to `createAsk`. It sends the same provider header as Chat on each run. A provider mismatch ends that attempt. Keep truth data, prompts, credentials and per-user logs out of public reports.
 
@@ -89,8 +91,8 @@ model in the build's `model` field and the configured judge in `judge`. Leave
   Flash and Pro share a provider. Never use a Claude alias at this endpoint.
 
 These checks establish consistency only. Retain private evidence for each verdict and
-reconcile it with the actual model calls. Price Pro separately at its [own rates](https://api-docs.deepseek.com/quick_start/pricing/).
-The offline Flash preview above does not price Pro.
+reconcile it with the actual model calls. The DeepSeek preview includes a separate estimate for V4 Pro
+reviews in the full total. For actual spend, reconcile the review tokens at [Pro rates](https://api-docs.deepseek.com/quick_start/pricing/) and the answer tokens at Flash rates.
 Missing repetitions, errors, unresolved reviews and overridden exact failures block acceptance.
 Offline fixture scores cannot qualify. Independently reconcile cache reads and writes with billed
 usage, confirm zero calls when AI is disabled, and verify the spending cap stops a request before
