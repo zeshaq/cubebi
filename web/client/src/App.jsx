@@ -2,7 +2,10 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import AiBanner from './components/AiBanner.jsx';
 import { printRoute } from './components/printRoute.js';
 import './print.css';
-import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
+import {
+  api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn,
+  sentToSignIn, sessionExpired, sessionMarker, setSession,
+} from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
 import NoAccess from './ui/NoAccess.jsx';
@@ -128,14 +131,16 @@ function useSessionInStep(drawn, unsaved) {
       if (event?.type === 'message') missed.current = true;
       return;
     }
-    if ((!asksAgain(l) && !asksAgain(d)) || sentToSignIn()) return;
+    // The API session can change before React updates the drawn user.
+    const session = sessionMarker();
+    if (!session || (!asksAgain(l) && !asksAgain(d)) || sentToSignIn()) return;
     if (asking.current) {
       asking.current.again = true;
       return;
     }
     const run = { again: false };
     asking.current = run;
-    const stillHere = () => now.current.drawn === d;
+    const stillHere = () => now.current.drawn === d && sessionMarker() === session;
     try {
       const me = await api.get('/api/me', { redirect401: false });
       if (stillHere()) {
@@ -146,7 +151,7 @@ function useSessionInStep(drawn, unsaved) {
       }
     } catch (e) {
       // After a sign-out of this tab its own view is shown, so a 401 that arrives then sends nobody to the sign-in.
-      if (e.status === 401 && stillHere() && !sentToSignIn()) redirectToSignIn();
+      if (e.status === 401 && stillHere() && !sentToSignIn()) sessionExpired(session);
     } finally {
       asking.current = null;
       if (run.again && stillHere()) ask();
@@ -251,13 +256,14 @@ export default function App() {
   useEffect(() => {
     if (user || signedOut || unsupported || path === '#/sign-in' || path === '#/signed-out') return;
     let live = true;
+    const session = sessionMarker();
     setStartupError('');
     api.get('/api/me', { redirect401: false }).then((me) => {
-      if (!live) return;
+      if (!live || sessionMarker() !== session) return;
       setSession(me);
       setUser(me);
     }).catch((e) => {
-      if (!live) return;
+      if (!live || sessionMarker() !== session) return;
       if (e.message === 'Not signed in') redirectToSignIn();
       else setStartupError(e.message);
     });

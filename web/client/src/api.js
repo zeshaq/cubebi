@@ -1,5 +1,6 @@
 import { RETURN_KEY, toKeep } from './components/returnRoute.js';
 import { dashboardNavigation, readWithBackoff } from './readBackoff.js';
+import { sessionRedirects } from './sessionRedirects.js';
 import cube from '@cubejs-client/core';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -32,13 +33,18 @@ export function can(permission) {
 }
 
 let currentUser = null;
+const redirects = sessionRedirects(() => redirectToSignIn());
 let dashboardReads = dashboardNavigation();
 
 export function currentMe() {
   return currentUser;
 }
 
+export const sessionMarker = redirects.marker;
+export const sessionExpired = redirects.expired;
+
 export function setSession(user) {
+  redirects.start();
   dashboardReads = dashboardNavigation();
   metaPromise = undefined;
   currentUser = user ? { governed: user.governed === true, downloads: user.downloads === true, scheduledCsv: user.scheduledCsv === true, sub: user.sub, email: user.email, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
@@ -55,6 +61,7 @@ export function keepCsrfToken(me) {
 
 export function clearSession() {
   try { sessionStorage.removeItem(RETURN_KEY); } catch { /* Storage may be unavailable. */ }
+  redirects.clear();
   currentUser = null;
   csrfToken = '';
   permissions = new Set();
@@ -174,7 +181,7 @@ export function retrySessionRequests() {
   for (const entry of [...pending]) entry.run();
 }
 
-async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false }) {
+async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false, origin: sessionMarker() }) {
   const retry = () => fetchWithAuth(url, init, options, state);
   const session = currentUser;
   const token = csrfToken;
@@ -193,7 +200,7 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   } else {
     res = await read();
   }
-  if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
+  if (res.status === 401 && options.redirect401 !== false) sessionExpired(state.origin);
   if (res.status === 403) {
     // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).
     res.clone().json().then((body) => { if (body?.error === ROLE_REFUSAL) emit('cubebi-role-refused'); }, () => {});
@@ -241,7 +248,8 @@ class SessionTransport {
       body: requestMethod === 'POST' ? JSON.stringify(params) : null,
       signal: signal || (fetchTimeout ? AbortSignal.timeout(fetchTimeout) : undefined),
     };
-    const subscribe = (callback) => fetchWithAuth(url, init)
+    const origin = sessionMarker();
+    const subscribe = (callback) => fetchWithAuth(url, init, {}, { automaticDone: false, origin })
       .then((response) => callback(response, () => subscribe(callback)));
     return { subscribe };
   }
@@ -297,7 +305,11 @@ export const api = {
 // waitForSignInService): a sign-out that waits for the sign-in service can be retried or dropped by the caller. Once the
 // signal is aborted no further request is started either: a request already sent runs to its end (the server may act
 // on it), and the sign-out stops there with an AbortError instead of asking GET /api/me or trying again.
-export async function signOutSession(everywhere, { signal, onWait } = {}) {
+export function signOutSession(everywhere, options) {
+  return redirects.duringSignOut(() => sendSignOut(everywhere, options));
+}
+
+async function sendSignOut(everywhere, { signal, onWait } = {}) {
   const path = everywhere ? '/api/auth/logout-everywhere' : '/api/auth/logout';
   const notSignedIn = (e) => {
     if (e?.status !== 401) throw e;

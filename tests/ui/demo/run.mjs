@@ -1,3 +1,4 @@
+import { signOutChecks } from './signOut.mjs';
 import { navigationChecks, startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
@@ -316,7 +317,10 @@ try {
       await releaseDashboard(page, api, loads);
       console.log(theme, width, 'dashboard release checks passed');
     }
-  } else await journey();
+  } else {
+    await signOutChecks(page, handler => { startupReply = handler; });
+    await journey();
+  }
   assert.deepEqual(page.problems, []);
 } catch (e) {
   if (page) console.error(page.problems);

@@ -11788,3 +11788,9 @@ Tests cover all five intervals, dates excluded by the current metadata, renamed 
 The [conflict review](/guide/semantic-model#resolve-a-save-conflict) shows changes from the same starting revision. It suggests matching or independent line edits and leaves ambiguous changes for manual review. Continuing updates the local editor. The server still checks the revision on every validation and save.
 
 Desktop and narrow browser checks cover a failed read, a changed original, a second conflicting edit, manual resolution and a concurrent identical save. On disposable PostgreSQL, the stale write failed and the reviewed version retained both field changes. Only successful saves added audit entries.
+
+## 2027-01-02 · Keep the signed-out page visible after a slow request
+
+A delayed Inbox response could start sign-in during or after a successful sign-out. The client now checks that a request belongs to the current session before starting sign-in on a 401. Both sign-out actions, a deliberate new sign-in and normal session expiry are covered by the [browser test](/reference/testing#demo-dashboard-in-ci-test-demo-ui-sh).
+
+A WebKit timeout in the isolated HTTPS checks prompted this investigation. The original failure identified only the broad sign-out step. The test now distinguishes opening the menu, choosing the action, waiting for the response and displaying the signed-out page.

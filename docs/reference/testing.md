@@ -660,6 +660,11 @@ npm --prefix web run build
 ./scripts/test-demo-ui.sh
 ```
 
+The default checks hold an Inbox request open and sign out through the account menu. The Inbox
+returns a 401 either before the sign-out response arrives or after the signed-out page appears.
+That page must stay visible until the user chooses **Sign in**.
+The check covers both sign-out actions. A 401 on an active session must still start sign-in.
+
 For the production review, run `./scripts/test-demo-ui.sh --release` after the same build.
 The release checks hold a measure response until a newer grain response has arrived, verify the
 loading state and reset, and emulate print media on the second dashboard tab. They run in both
