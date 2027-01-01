@@ -59,7 +59,7 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 - Build the standalone revenue summary in one table to avoid partial totals while individual months refresh. Check complete coverage on a disposable copy before enabling alerts.
 - Keep manual delivery outcomes tied to the accepted request. Preserve filter values, saved report settings and unsaved dashboard notes. Keep compact charts and their labels inside the printable area. Parameterized SQL reports explain why print and rendered downloads are unavailable.
-- Validate offline view downloads, include draft dependencies in impact checks and show gaps in retained history. The [standalone acceptance record](docs/runbooks/standalone-acceptance.md) lists the tested scope and remaining release checks.
+- Validate offline view downloads, show affected public certified queries and draft dependencies in impact checks, and show gaps in retained history. The [standalone acceptance record](docs/runbooks/standalone-acceptance.md) lists the tested scope and remaining release checks.
 
 - Saved charts became reports: `charts` renamed to `reports`, `dashboard_items.chart_id` to `report_id` (1.6.1).
 - Cube configuration and model are built into the `cubebi-cube` image at deploy time, not mounted from the working tree (1.2.5).

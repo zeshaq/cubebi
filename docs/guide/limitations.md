@@ -160,7 +160,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 |---|---|---|---|
 | A short retention period can leave gaps in query totals on the Usage page. Older metrics may have no recorded value. | Check the retention window and distinguish unavailable values from measured zeros. | [Usage](/guide/query-history#usage) | Operational limit |
 | Operator alerts on service health are not built. The status page is read by hand. | Check the status page manually. | [Phase 5](/roadmap/phase-5-ops-modeling-lakes) | 5.3.2 |
-| The standalone editor covers the two shipped views. Impact previews are advisory and exclude SQL, full compilation and branch deployment. | Review the YAML diff and run model checks before deployment. | [View drafts](/guide/semantic-model#edit-a-view-draft) | 5.5.1, 5.5.4 |
+| The standalone editor covers the two shipped views. Impact previews are advisory. They cover the shipped public examples. SQL, local agent changes, restricted examples, full compilation and branch deployment need separate checks. | Review the YAML diff and run model checks before deployment. | [View drafts](/guide/semantic-model#edit-a-view-draft) | 5.5.1, 5.5.4 |
 | Production integration and acceptance are pending. | Use only sample data on the development stack. | [Phase 5](/roadmap/phase-5-ops-modeling-lakes) | 5.10.2, 5.10.3, 5.10.5, 5.10.6 |
 
 ## Hardening and packaging

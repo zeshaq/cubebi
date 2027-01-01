@@ -1,0 +1,19 @@
+{
+  "examples": [
+    {
+      "name": "orders-by-channel",
+      "members": [
+        "orders_overview.channel",
+        "orders_overview.count"
+      ]
+    },
+    {
+      "name": "revenue-by-city",
+      "members": [
+        "sales.city",
+        "sales.revenue"
+      ]
+    }
+  ],
+  "reviewRequired": false
+}

@@ -5,6 +5,7 @@ import type pg from 'pg';
 import type { Config } from '../config.js';
 import { inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
+import { certifiedImpact } from '../certifiedImpact.js';
 import { validateModelDraft } from '../modelDraft.js';
 import { PATHS } from '../permissions.js';
 import { sessionOf } from '../session.js';
@@ -78,6 +79,7 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
         yaml: draft.yaml,
         added: draft.added,
         removed: draft.removed,
+        certified: certifiedImpact(draft.removed),
         // Only release the formatted copy after revalidating the exact saved bytes.
         exportYaml:
           req.method === 'POST' && current?.source === body.yaml && draft.yaml === body.yaml

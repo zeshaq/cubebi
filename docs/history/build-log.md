@@ -11629,3 +11629,9 @@ The isolated database test covered a competing check, revocation and the 30-entr
 [Daily checks](/decisions/0078-daily-alerts) now use the local directory and a separate baseline. A manual check cannot suppress the next scheduled notification. Late runs originally used the dispatch time, which could select the wrong complete period. A test across local midnight now verifies that the scheduled instant selects the period.
 
 A clean rebuild found the Inbox catalogue check still expected three partial unique indexes. It now verifies the fourth index on the alert run ID and the updated notice constraints. The disposable PostgreSQL worker test exercised real queue dispatch with synthetic directory and Cube responses. It covered a disabled owner, changing access during a check, notification rollback, recovery, retention and deletion. Networkless Chromium checked the editor and linked notice at desktop and narrow widths. External notifications and production activation remain outside this change.
+
+## 2027-01-01 · Preview affected certified queries in standalone view drafts
+
+Changing a member alias could leave a certified example referring to the old name. The [draft editor](/guide/semantic-model#check-certified-queries) now lists the example and its lost members on validation and save. A generated index keeps prompts, filters and restricted examples out of the platform build. The offline model check also verifies that the index matches the shipped examples.
+
+The PostgreSQL test changed aliases on each shipped view, checked the result on either side of the 101-item content limit, restored the original members and verified refusal for non-admins. SQL, runtime configuration changes and compilation still require separate review.

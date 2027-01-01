@@ -5,7 +5,7 @@
 Four tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
 a review and a safe path to production. **5C** connects lakehouse data sources. **5D** integrates CubeBI with DataMesh.
 
-The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Saved downloads preserve the offline view format (R12). For 5.5.4 the editor includes draft and published dependencies, flags Semantic SQL for manual review and warns beyond 101 references (R13). Certified queries and a full check against the proposed model remain open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
+The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Saved downloads preserve the offline view format (R12). For 5.5.4 the editor includes draft and published dependencies, flags Semantic SQL for manual review and warns beyond 101 references (R13). It also lists shipped [certified queries](/guide/semantic-model#check-certified-queries) affected by removals and aliases. Full validation against a compiled proposal remains open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
 
 The [status collector](/runbooks/service-status) checks the configured TLS origin and enabled overlays (R14).
 [Performance](/guide/query-performance) distinguishes expired history from retained buckets with zero recorded traffic (R15).
@@ -60,7 +60,7 @@ The [status collector](/runbooks/service-status) checks the configured TLS origi
 | 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. | L | 5.4.2 | ☐ |
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
-| 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break. Standalone combines the in-app impact preview with [offline certified example checks](/guide/semantic-model#review-a-downloaded-view). SQL and external consumers still need review. | M | 5.5.2 | ☐ |
+| 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break. The [standalone preview](/guide/semantic-model#check-certified-queries) names affected public certified examples and their removed members. SQL, local overrides and compilation still need review. | M | 5.5.2 | ☐ |
 | 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used **Reworked 2026-12-08 (O10):** CubeBI's own layer only (measures, views, where used); tables and lineage link to DataMesh's catalogue. | M | | ✅ |
 
 ## Track 5C: Data-lake integrations (2–3 weeks for the first engine)
@@ -167,3 +167,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-25: Completed the 19c fixtures and release handoff (5.10.2, 5.10.4). Live compatibility and capacity remain subject to lab acceptance.
 - 2026-12-26: Implemented 5.10.3 with sealed credentials, per-call exchange, grouped loads, cancellation, bounded queues and refusal tests. The simulator verifies the HTTP path. Live service capacity and compatibility remain for 5.10.6 and lab acceptance.
 - 2026-12-26: Admin Usage (5.1.4) aggregates daily activity with PostgreSQL GROUP BY CUBE inside the platform. Cube Core gains no access to private app tables. Query history (5.1.5) now has bounded retention and redaction.
+- 2027-01-01 · Added an independent list of public certified examples and missing members to validation and save for 5.5.4. The offline test detects a stale index and also checks eligible restricted examples.

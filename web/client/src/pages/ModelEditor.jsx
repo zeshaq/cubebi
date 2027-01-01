@@ -22,6 +22,7 @@ function downloadYaml(name, yaml) {
 }
 
 function Impact({ result }) {
+  const { certified } = result;
   const groups = [
     ['Removed members', result.removed, false],
     ['Added members', result.added, false],
@@ -31,10 +32,23 @@ function Impact({ result }) {
     <section className="card">
       <h2>Change impact</h2>
       {result.removed.length > 0 && <p>
-        Matches include published dashboards, drafts and controls. Review Semantic SQL separately.
+        Content matches include published dashboards, drafts and controls.
         Entries marked sql-review need manual checks because SQL dependencies are unknown.
-        Also check formulas, certified queries and external uses.
       </p>}
+      <section className="model-editor-certified" aria-labelledby="certified-heading">
+        <h3 id="certified-heading">Certified queries</h3>
+        {certified ? <>
+          <p>Checked {certified.checked} public {certified.checked === 1 ? 'example' : 'examples'} across both shipped views.
+            {certified.checked > 0 && !certified.affected.length && ' None of the checked examples would lose members.'}</p>
+          {certified.affected.length > 0 && <ul>
+            {certified.affected.map(({ name, members }) => (
+              <li key={name}><code>{name}</code> would lose <code>{members.join(', ')}</code>.</li>
+            ))}
+          </ul>}
+          {certified.reviewRequired && <p>Other shipped examples need offline review.</p>}
+        </> : <p>Results are unavailable. Review the shipped examples manually.</p>}
+        <p>Only shipped examples are indexed. Review local edits, formulas, external uses and Semantic SQL separately.</p>
+      </section>
       {result.affectedTruncated && <p role="status">
         Only the first {result.affected.length} matches are shown. Review the remaining content before deploying.
       </p>}

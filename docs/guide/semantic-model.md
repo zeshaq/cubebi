@@ -60,6 +60,12 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Check certified queries
+
+**Validate** and **Save draft** show a separate **Certified queries** section, even when the content list has reached 101 matches. For example, renaming `sales.city` to `sales.town` leaves the shipped `revenue-by-city` example referring to `sales.city`. Restore the original member or update the example as part of the same reviewed change.
+
+The editor checks the public examples shipped with this build across both views. It lists only affected example names and the members they would lose. This works with AI off. Examples with audience restrictions or unsupported queries need offline review. Check any local changes to the agent configuration separately. The preview does not compile the changed model or run the queries.
+
 ### Review a downloaded view
 
 1. Create a review branch from the version used for the draft. Replace the matching file under `cube/model/views/` with the saved YAML and inspect the diff. Check join paths, aliases, policies, masking and the full list of consumers flagged by **Validate**.

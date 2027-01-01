@@ -58,7 +58,14 @@ const server = createServer((req, res) => {
   if (path === '/api/admin/model-drafts/sales') {
     if (req.method === 'PUT') modelRevision++;
     return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
-      original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue'], added: [],
+      original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
+      certified: req.method === 'PUT' ? { checked: 7, affected: [], reviewRequired: false }
+        : req.method === 'POST' && modelRevision === 0 ? {
+          checked: 7, reviewRequired: true, affected: [
+            { name: 'market-totals', members: ['sales.revenue', 'sales.city'] },
+            { name: 'delivery-areas', members: ['sales.city'] },
+          ],
+        } : undefined,
       ...(req.method === 'POST' && { yaml: validatedYaml, exportYaml }),
       affected: Array.from({ length: 101 }, (_, i) => ({ kind: 'report', id: i + 1 })),
       affectedTruncated: req.method === 'POST'
@@ -423,10 +430,26 @@ async function journey() {
     await page.waitFor(() => document.body.innerText.includes('YAML is valid.'), 'preview model impact');
     assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101+)')));
     assert.ok(await page.eval(() => document.body.innerText.includes('Only the first 101 matches')));
+    const certifiedText = () => page.eval(() => document.querySelector('.model-editor-certified').textContent);
+    const preview = await certifiedText();
+    assert.ok(preview.includes('Certified queries'));
+    assert.ok(preview.includes('Checked 7 public examples across both shipped views.'));
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.model-editor-certified li')].map(li => li.textContent)), [
+      'market-totals would lose sales.revenue, sales.city.',
+      'delivery-areas would lose sales.city.',
+    ]);
+    assert.ok(preview.includes('Other shipped examples need offline review.'));
+    const reminder = 'Review local edits, formulas, external uses and Semantic SQL separately.';
+    assert.ok(preview.includes(reminder));
     await page.click('button', 'Save draft');
     await page.waitFor(() => document.body.innerText.includes('Shared draft saved'), 'model revision');
     assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101)')));
     assert.ok(await page.eval(() => !document.body.innerText.includes('Only the first 101 matches')));
+    const savedImpact = await certifiedText();
+    assert.ok(savedImpact.includes('None of the checked examples would lose members.'));
+    assert.ok(savedImpact.includes(reminder));
+    assert.ok(!savedImpact.includes('offline review'));
+    assert.equal(await page.count('.model-editor-certified li'), 0);
     const modelPosts = () => page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/model-drafts/sales').length;
     assert.ok(await page.eval(() => document.body.innerText.includes('SQL dependencies are unknown')));
     const beforeDownload = modelPosts();
@@ -456,6 +479,9 @@ async function journey() {
     try {
       await page.click('button', 'Download saved YAML');
       await page.waitFor(() => document.body.innerText.includes('Saved draft validated. Download started.'), 'saved YAML download');
+      const legacyImpact = await certifiedText();
+      assert.ok(legacyImpact.includes('Results are unavailable.'));
+      assert.ok(!legacyImpact.includes('None of the checked examples'));
       assert.equal(modelPosts(), beforeDownload + 1);
       assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml]);
 

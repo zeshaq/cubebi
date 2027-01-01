@@ -260,6 +260,8 @@ Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` 
 
 On both validation and save, `affected` contains up to 101 distinct references ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
 
+The separate `certified` object includes `checked` (number of eligible public examples in the shipped index), `affected` (an array of `{name, members}` with only the lost references) and `reviewRequired` (other shipped examples need offline review). This list is independent of the content limit. It covers both shipped views and excludes local configuration changes and conditional examples.
+
 Removing a member sets `sqlReviewRequired`. Dashboard matches include unpublished drafts and controls. A `sql-review` entry identifies a Semantic SQL report whose dependencies need manual review. It does not confirm a broken reference.
 
 An invalid draft returns 400. A stale revision returns 409. Fetch the latest revision and reconcile changes before saving again.

@@ -98,6 +98,14 @@ try{
     const route='/admin/model-drafts/'+view;
     const source=await request('GET',undefined,200,route,'admin');
     const edit={revision:source.revision,yaml:source.original.replace('alias: '+member,'alias: '+alias)};
+    const certifiedMember = view==='sales' ? 'city' : 'channel';
+    const name = view==='sales' ? 'revenue-by-city' : 'orders-by-channel';
+    const certified = {checked:2, reviewRequired:false, affected:[{name,members:[view+'.'+certifiedMember]}]};
+    const include = view==='sales' ? 'country, city, segment' : 'status, channel, count';
+    const withExample = {...edit, yaml: edit.yaml.replace(include, include.replace(certifiedMember,
+      '{name: '+certifiedMember+', alias: renamed_'+certifiedMember+'}'))};
+    await request('POST',withExample,403,route,'developer');
+    await request('PUT',withExample,403,route,'viewer');
     const qualified=view+'.'+member;
     const used=await content('Member reference','json',{dimensions:[qualified]});
     const board = async (name,doc,published) => (await pool.query(
@@ -114,6 +122,7 @@ try{
     assert.deepEqual(result.added,[view+'.'+alias]);
     assert.equal(result.sqlReviewRequired,true);
     assert.equal(result.affectedTruncated,false);
+    assert.deepEqual(result.certified,{checked:2,reviewRequired:false,affected:[]});
     assert.deepEqual(result.affected,[
       ...[hidden,published,control,live].map(id=>({kind:'dashboard',id})),
       {kind:'report',id:used.id},{kind:'sql-review',id:sql.id},
@@ -122,12 +131,18 @@ try{
       await pool.query(`INSERT INTO reports(name,query_kind,query,owner_sub)
         SELECT 'Boundary '||n,'json',$1::jsonb,'impact-extra' FROM generate_series(1,$2::int) n`,
         [{dimensions:[qualified]},count-result.affected.length]);
-      const boundary=await preview();
+      const boundary=await request('POST',withExample,200,route,'admin');
+      assert.deepEqual(boundary.certified,certified);
       assert.equal(boundary.affected.length,Math.min(count,101));
       assert.equal(boundary.affectedTruncated,count>101);
       assert.equal(boundary.sqlReviewRequired,true);
       await pool.query("DELETE FROM reports WHERE owner_sub='impact-extra'");
     }
+    const saved = await request('PUT',withExample,200,route,'admin');
+    assert.deepEqual(saved.certified,certified);
+    assert.equal(saved.revision,source.revision+1);
+    const restored = await request('POST',{yaml:source.original,revision:saved.revision},200,route,'admin');
+    assert.deepEqual(restored.certified.affected,[]);
     await pool.query("DELETE FROM dashboards WHERE owner_sub='impact'");
     await pool.query('DELETE FROM reports WHERE id=$1',[used.id]);
   }
