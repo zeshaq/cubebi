@@ -24,21 +24,24 @@ Keep mail on local test endpoints. Disable provider calls. The ordinary
 1. Record the source and target revisions, the image manifest and the exact Compose file list.
    Record content IDs and counts, access grants, schedules, the warehouse totals for each test
    country and the applied schema and realm versions. Check both sign-in and sign-out.
-2. Pause writes, worker dispatch and the entry point. Back up both databases and the matching
-   private settings together using the [backup runbook](backup-restore). Keep TLS material and
-   the old images under the same access controls. Verify that you can restore to another empty
-   copy. Keep the original volumes intact.
-3. Install the chosen images with the same overlays and settings. Allow only the versioned
-   migration and realm jobs to update their ledgers. Check their exit codes and the checksums.
-   Reuse the full Compose file list on every stop, start and redeploy. The base recovery helper
-   selects only the development file.
-4. Run the checks below from the target tree. For a slot copy, set the matching
-   `CUBEBI_SLOT`, scratch `TMPDIR` and `CUBEBI_PREFIX` (for example `cubebi-rb7` for slot 7).
-   Use the copy’s renamed Compose files and the test issuer trusted by curl. Omit flags
-   for relay groups that are absent.
+2. Block incoming traffic and pause writes. Stop the HTTPS entry and worker using the
+   [staged procedure](#stage-the-isolated-restart) below. Record in-flight jobs and collect
+   receipts from the local test sink. Preserve the original volumes, old images, TLS material
+   and private settings. Take matching backups of both databases and prove recovery on a
+   separate empty copy. Include a plan for warehouse data and work accepted after the backup.
+   The [base backup and restore blocks](backup-restore) select the development stack and
+   restart services. Do not run those blocks unchanged on the isolated profile. Stop if a
+   tested recovery procedure for the selected overlays is unavailable.
+3. Use the target archive and [stage the restart](#stage-the-isolated-restart).
+   Keep external access blocked throughout verification.
+4. Once the worker and entry are running, run the checks below from the target tree.
+   For a slot copy, set the matching `CUBEBI_SLOT`, scratch `TMPDIR` and `CUBEBI_PREFIX`
+   (for example `cubebi-rb7` for slot 7). Use the copy’s renamed Compose files and the
+   test issuer trusted by curl. The example includes both SMTP overlays with AI off.
+   Omit flags for absent relays.
 
 ```sh
-./scripts/verify-base-isolation.sh --standalone --smtp --directory-smtp --ai --check-state
+./scripts/verify-base-isolation.sh --standalone --smtp --directory-smtp --check-state
 ./scripts/status.sh --copy --json
 ```
 
@@ -56,14 +59,66 @@ For a rollback exercise, use the **old** images and matching pre-upgrade backups
 separate clean volumes. Check the old ledger and all baseline comparisons before
 reopening access. Never run an old application against a newer schema. A rollback to a
 backup loses later writes. It cannot retract messages or other external effects.
-Reconcile pending runs and sign-out cutoffs before re-enabling dispatch.
+Repeat the same staged restart for rollback.
+
+### Stage the isolated restart
+
+The delivery worker can dispatch as soon as it starts. A database restore can make a
+previously delivered message look pending again. Keep both the worker and the entry
+stopped until you reconcile the restored records with the receiving system.
+
+Use Bash in the installation directory. Keep the project name and exact overlay list
+for every command. This example uses the isolated HTTPS profile with AI off. Append
+any configured SMTP overlays to the array before the first command. Block external
+traffic first and keep it blocked even when the loopback listener returns.
+
+```bash
+stack=(docker compose -f docker-compose.yml -f docker-compose.worker.yml
+  -f docker-compose.deliveries.yml -f docker-compose.standalone-https.yml
+  -f docker-compose.isolated.yml)
+"${stack[@]}" stop https-entry worker
+"${stack[@]}" ps -a
+```
+
+Confirm both services are stopped. Complete the backup or recovery step with writes
+paused. Stop the old services before changing revisions. In the selected installation,
+recheck the project, overlay list and settings. Verify every local image ID against the
+chosen archive before starting anything. If a tag points elsewhere, stop.
+
+```bash
+"${stack[@]}" up -d --no-build --pull never --wait platform cube-refresh realm proxy
+"${stack[@]}" ps -a
+```
+
+Check that `db-setup`, `migrate` and `realm` exited successfully. Verify both ledgers,
+migration checksums, database contents, grants and sign-out cutoffs. Confirm neither
+`worker` nor `https-entry` is running. Compare schedules and run IDs, including work
+accepted since backup, with the retained receipts. Account for missing, duplicate
+and ambiguous outcomes before continuing. **If any outcome is uncertain, keep
+dispatch stopped.** A count alone cannot identify a repeated message.
+
+After reconciliation, start the worker.
+
+```bash
+"${stack[@]}" up -d --no-build --pull never --wait worker
+```
+
+Confirm worker health and check the run ledger and sink again. If they agree,
+start the loopback entry.
+
+```bash
+"${stack[@]}" up -d --no-build --pull never --wait https-entry
+```
+
+Run the [full HTTPS checks](#verify-the-isolated-https-profile) now. They require a
+healthy worker and entry. Keep writes paused until all comparisons pass.
 
 ## Cutover and rollback
 
-1. Review migration, realm and configuration changes using the [release checklist](/guide/releases). Pause writes, take [matching backups](backup-restore) and check that recovery works before stopping the old services. Keep volumes intact.
-2. In the clean deployment checkout at the selected target, retain the original environment and run `./scripts/init-env.sh --add-missing`. Review the new keys privately. Run `docker compose up -d --build --wait` with the same project name and overlays. Compose gates the platform on successful migration. Check `docker compose ps -a` for failed jobs before continuing.
-3. For the isolated profile, follow [the HTTPS checks](#verify-the-isolated-https-profile). On the development stack, run `./scripts/verify.sh`. Check login and dashboard values as a restricted viewer and an editor before enabling writes.
-4. On failure keep writes paused and stop the new services. Restore the previous revision, images and settings. If database or realm state changed, [restore both databases](backup-restore#restore) from the pre-upgrade backups on compatible versions before restarting the previous release. Never downgrade migration records by hand. Verify again and account for any writes lost since backup.
+1. Review migration, realm and configuration changes using the [release checklist](/guide/releases). Rehearse the exact upgrade and rollback on a copy first. Keep the original volumes intact.
+2. For the isolated profile, follow the [HTTPS procedure](#verify-the-isolated-https-profile) from the start, including the pause before backup. Retain the original environment, run `./scripts/init-env.sh --add-missing` in the selected target and review new keys privately before starting target services. Avoid rebuilding or starting all services together.
+3. On the development stack only, use the [development rehearsal](#prove-the-change-on-a-copy) and `./scripts/verify.sh`. On either profile, check login and dashboard values as a restricted viewer and an editor before enabling writes.
+4. On failure, block access, stop dispatch and keep writes paused. Stop the new services. Restore the previous revision, images and settings. If database or realm state changed, restore both databases from matching pre-upgrade backups on compatible versions. Never downgrade migration records by hand. Repeat reconciliation before dispatch and verify again before reopening access.
 
 ## Replay dashboard traffic
 
