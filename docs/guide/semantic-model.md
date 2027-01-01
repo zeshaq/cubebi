@@ -96,7 +96,27 @@ The preview only translates public names. It cannot test a changed calculation, 
 
 **Validate** and **Save draft** show a separate **Certified queries** section, even when the content list has reached 101 matches. For example, renaming `sales.city` to `sales.town` leaves the shipped `revenue-by-city` example referring to `sales.city`. Restore the original member or update the example as part of the same reviewed change.
 
-The editor checks the public examples shipped with this build across both views. It lists only affected example names and the members they would lose. This works with AI off. Examples with audience restrictions or unsupported queries need offline review. Check any local changes to the agent configuration separately. The preview does not compile the changed model or run the queries.
+The editor checks the public examples shipped with this build across both views. It lists only affected example names and the members they would lose. This works with AI off. Examples with audience restrictions or unsupported queries need offline review. Use the [local example check](#check-local-certified-queries) for your own agent configuration. The preview does not compile the changed model or run the queries.
+
+### Check local certified queries
+
+Use this check before changing a view that your own certified queries depend on. It reads a downloaded draft and a complete [agent configuration directory](/guide/agent-config) on your computer. It works with AI off, without Docker or database access.
+
+From a trusted checkout matching the draft’s original model, build the platform and agent with Node 22. For a sales draft, run
+
+```sh
+npm --prefix platform ci
+npm --prefix platform run build
+npm --prefix agent ci
+npm --prefix agent run build
+node scripts/check-draft-examples.mjs sales "$HOME/Downloads/sales.yml" "./agents"
+```
+
+Replace `./agents` with your own directory containing `config.yml`, `rules/`, `certified_queries/` and `skills/`. Keep it outside the checkout if it contains private material. For the other view use `orders_overview` and its downloaded file. You can find the command under **Check local certified queries** after a download.
+
+The check compares the public names in the draft and the other unchanged view against every eligible example, including those with audience restrictions. For instance, renaming `sales.city` can produce `Missing sales.city (used by 1).` Review the affected examples locally. Output includes counts and removed public names. Example names, requests, conditions, filter values and unknown field names stay out of the output.
+
+An empty set, unsupported query, unknown field, missing member or invalid input fails the check. Review any skipped examples by hand. A pass covers names only. [Compile the draft](#compile-a-downloaded-view) and check access and results on a copy before use.
 
 ### Compile a downloaded view
 

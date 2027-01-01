@@ -67,6 +67,8 @@ Run `npm ci && npm test` in `agent/` to validate the repository configuration be
 
 The tests read the two standalone view files in `cube/model/views/` without starting the agent or calling a provider.
 They check public names in measures, dimensions and time dimensions of eligible examples, including examples with conditions.
+To check a downloaded view before replacing any files, run the [local example check](/guide/semantic-model#check-local-certified-queries). It also accepts a separate agent directory and counts examples for every audience.
+
 An alias replaces the source name. For example, a missing `sales.city` in `revenue-by-city` means the view or the example
 needs review. The name check covers explicit, unprefixed includes. Run the API suite on a copy to check compilation,
 and [compare results](/guide/semantic-model#review-a-downloaded-view) to check meaning and access.
