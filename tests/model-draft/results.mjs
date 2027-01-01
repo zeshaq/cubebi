@@ -5,6 +5,30 @@ export function check(condition, message) {
   if (!condition) throw new DraftError(message);
 }
 
+export function verifyAliasRows(data, { key, countryKey, country, scope, excludeCountry = false }) {
+  check(Array.isArray(data), 'Invalid alias result.');
+  check(['own', 'all', 'none'].includes(scope), 'Unknown sample scope.');
+  if (scope === 'none' || (scope === 'own' && excludeCountry)) {
+    check(data.length === 0, 'Unexpected alias rows outside the sample scope.');
+    return;
+  }
+  check(data.length > 0, 'No sample result for the alias.');
+  for (const row of data) {
+    check(
+      row &&
+        typeof row === 'object' &&
+        !Array.isArray(row) &&
+        Object.hasOwn(row, key) &&
+        Object.hasOwn(row, countryKey),
+      'Invalid alias result row.',
+    );
+    const value = row[countryKey];
+    check(typeof value === 'string' && value.trim(), 'Missing sample country.');
+    if (scope === 'own') check(value === country, 'Alias result outside the sample country.');
+    if (excludeCountry) check(value !== country, 'Alias result includes the excluded country.');
+  }
+}
+
 export function verifyGroups(data, expected, example, masked) {
   const { view, dimension, measure } = example;
   const key = view + '.' + dimension;

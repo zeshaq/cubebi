@@ -174,7 +174,9 @@ scripts/check-model-draft.sh sales "$HOME/Downloads/sales.yml"
 
 For the other view use `orders_overview` and its downloaded file. Replace the quoted path if needed. Docker may need to fetch the pinned images on first use. The script starts its own temporary sample database, Cube and Cube Store. It leaves your running installation and the source files unchanged.
 
-The check compiles the approved YAML, tests new aliases and compares the two shipped certified queries with PostgreSQL totals for seven sample identities. It also checks restricted rows and masked cost values. For example, renaming `sales.product` to `sales.item` should print `Queried sales.item.` Renaming `sales.city` breaks the revenue-by-city example. The command reports the missing field and exits before starting the database.
+The check compiles the approved YAML and queries every renamed field as seven sample users. A reader limited to Germany must see German rows and get an empty result when Germany is excluded. A reader with access to all countries must still see rows outside Germany. A reader with no country or global access must get no rows.
+
+It also compares the two shipped certified queries with PostgreSQL totals and checks masked cost values. For example, renaming `sales.product` to `sales.item` should print `Queried sales.item.` Renaming `sales.city` breaks the revenue-by-city example. The command reports the missing field and exits before starting the database.
 
 A successful run covers the exported view and the [specified sample checks](/reference/testing#check-a-downloaded-model-view). Review other reports, custom examples and calculations separately.
 

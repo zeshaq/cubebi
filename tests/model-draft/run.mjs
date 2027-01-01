@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as pause } from 'node:timers/promises';
 import { cubeTokenPayload, signCubeToken } from '../../platform/dist/cubeIdentity.js';
 import { accessIdentities } from '../api/access-identities.mjs';
-import { DraftError, check, verifyGroups } from './results.mjs';
+import { DraftError, check, verifyAliasRows, verifyGroups } from './results.mjs';
 
 const { Client } = createRequire(new URL('../../platform/package.json', import.meta.url))('pg');
 const plan = JSON.parse(readFileSync('/check/plan.json', 'utf8'));
@@ -62,31 +62,54 @@ async function call(id, query) {
 }
 
 async function compiledView() {
-  const id = identities.find((item) => item.code === 'ALLF');
-  const metadata = await call(id);
+  const allFinance = identities.find((item) => item.code === 'ALLF');
+  check(
+    identities.length === 7 &&
+      new Set(identities.map((id) => id.code)).size === 7 &&
+      allFinance?.scope === 'all' &&
+      ['own', 'none'].every((scope) => identities.some((id) => id.scope === scope)),
+    'Missing sample identities.',
+  );
+  const metadata = await call(allFinance);
   const view = metadata.cubes.find((c) => c.name === plan.view);
   check(view, 'The expected public view is missing.');
   const fields = new Map([...view.measures, ...view.dimensions].map((field) => [field.name, field]));
   for (const { draft } of plan.previewMembers) check(fields.has(draft), 'Compiled metadata is missing ' + draft + '.');
   for (const name of plan.removed) check(!fields.has(name), 'Removed field is still exposed as ' + name + '.');
   console.log(`Compiled ${plan.view} with ${plan.previewMembers.length} expected public fields.`);
+  const countryKey = plan.view + '.country';
   for (const name of plan.added) {
     stage = 'querying ' + name;
-    const measures = view.measures.some((m) => m.name === name);
+    const isMeasure = view.measures.some((m) => m.name === name);
     const field = fields.get(name);
-    const selection = measures
-      ? { measures: [name] }
-      : field.type === 'time'
-        ? { timeDimensions: [{ dimension: name, granularity: 'day' }] }
-        : { dimensions: [name] };
-    // The reference city dimension is outside the daily sales rollup.
-    // Use raw sample rows even when the alias could use a production rollup.
-    if (plan.view === 'sales') selection.dimensions = [...(selection.dimensions ?? []), 'sales.city'];
-    const result = await call(id, { ...selection, limit: 1, timezone: 'UTC' });
-    const key = selection.timeDimensions ? name + '.day' : name;
-    check(result.data?.length === 1 && Object.hasOwn(result.data[0], key), 'No sample result for ' + name + '.');
+    const dimensions = [countryKey];
+    // Keep the sample outside the daily sales rollup.
+    if (plan.view === 'sales') dimensions.push('sales.city');
+    const order = Object.fromEntries(dimensions.map((dimension) => [dimension, 'asc']));
+    const query = { dimensions, order, limit: 5, timezone: 'UTC' };
+    if (isMeasure) query.measures = [name];
+    else {
+      if (field.type === 'time') query.timeDimensions = [{ dimension: name, granularity: 'day' }];
+      else dimensions.push(name);
+      order[name] = 'asc';
+    }
+    const key = query.timeDimensions ? name + '.day' : name;
+    const outside = { ...query, filters: [{ member: countryKey, operator: 'notEquals', values: [country] }] };
+    async function sample(id, excludeCountry = false) {
+      stage = 'querying ' + name + ' for ' + id.name + (excludeCountry ? ' outside the sample country' : '');
+      const result = await call(id, excludeCountry ? outside : query);
+      verifyAliasRows(result.data, { key, countryKey, country, scope: id.scope, excludeCountry });
+    }
+    for (const id of identities) {
+      await sample(id);
+      // A limited sample could otherwise hide out-of-scope groups on a later page.
+      await sample(id, true);
+    }
     console.log('Queried ' + name + '.');
   }
+  const count = plan.added.length;
+  if (count)
+    console.log(`Verified ${count} ${count === 1 ? 'alias' : 'aliases'} for ${identities.length} sample identities.`);
 }
 
 let stage = 'sample setup';
