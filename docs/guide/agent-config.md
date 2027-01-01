@@ -40,7 +40,7 @@ description: How to compare rates and margins across groups.
 Request the percentage measure at the target grain. Do not average group percentages.
 ```
 
-Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. All entries must match. A groups list matches any listed group. Country values match exactly. Chat includes matching always rules immediately. For agent_requested rules it lists descriptions and loads the text only when the model requests a matching name through read_guidance. Keep secrets out of guidance. Conditions select prompt text and grant no data access.
+Each header may include a `conditions` list. An entry can specify `group: finance`, `groups: [finance, sales]`, or `user_attribute: country` together with `values: [Germany]`. All entries must match. A groups list matches any listed group. Country values match exactly. Chat includes matching always rules immediately. For `agent_requested` rules, Chat shows the model the names and descriptions that match the current user. The `read_guidance` tool lists those names as choices. It loads the text only for an exact name match. Keep secrets out of guidance. Conditions select prompt text and grant no data access.
 
 ## Slash workflows
 

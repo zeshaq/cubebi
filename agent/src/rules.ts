@@ -43,15 +43,18 @@ export function selectRules(config: Pick<Config, 'rules'>, identity: Identity) {
   return { always, requested };
 }
 
-export const guidanceTool = {
-  name: 'read_guidance',
-  description: 'Load a rule only if its description is relevant. Set kind to "rule" and copy the exact name from an "Available rule <name>: <description>" entry in the system prompt. Never guess names. Skip this tool if no entry matches.',
-  strict: true,
-  input_schema: {
-    type: 'object', properties: { kind: { type: 'string', enum: ['rule'] }, name: { type: 'string' } },
-    required: ['kind', 'name'], additionalProperties: false,
-  },
-} satisfies BetaTool;
+// Build the schema per turn from the same visible rules used by readRule.
+export function guidanceTool(selected: Rule[]) {
+  return {
+    name: 'read_guidance',
+    description: 'Load a rule only if its description is relevant. Set kind to "rule" and copy the exact name from an "Available rule <name>: <description>" entry in the system prompt. Never guess names or use the description as the name. Skip this tool if no entry matches.',
+    strict: true,
+    input_schema: {
+      type: 'object', properties: { kind: { type: 'string', enum: ['rule'] }, name: { type: 'string', enum: selected.map(rule => rule.name) } },
+      required: ['kind', 'name'], additionalProperties: false,
+    },
+  } satisfies BetaTool;
+}
 
 export function readRule(selected: Rule[], input: unknown) {
   if (!isObject(input) || Object.keys(input).length !== 2 || !Object.hasOwn(input, 'kind') ||
