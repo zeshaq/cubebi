@@ -11798,3 +11798,9 @@ A WebKit timeout in the isolated HTTPS checks prompted this investigation. The o
 ## 2027-01-02 · Check renamed fields under each sample user
 
 The [downloaded view check](/guide/semantic-model#compile-a-downloaded-view) previously tried each new alias with one all-country finance user. It now checks country restrictions and empty results for all seven sample users. An extra query excluding Germany checks that access to other countries differs as expected. CI compiles renamed dates, dimensions and measures in both Sales and Orders. Reviewers still need to check calculations outside the certified examples against their own expected results.
+
+## 2027-01-02 · Check dashboard email during rollback
+
+The [standalone upgrade instructions](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy) stopped at migration 0042. The worker needs the reader list from 0043 and model draft saves need the audit action from 0044. The [recovery query](/runbooks/version-upgrade#reconcile-delivery-receipts) previously checked only the report email flag, which is always off for dashboard reminders and attachments.
+
+On disposable PostgreSQL 16, the query ran on schemas 0032, 0033 and 0044 and stopped on 0042. Twelve synthetic cases covered report links, Inbox reminders, PDF, PNG, CSV and deliveries without email. No schedules were created or messages sent. Confirm actual receipts separately before resuming dispatch.

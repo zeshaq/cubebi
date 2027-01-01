@@ -144,9 +144,12 @@ the UTC cutoff and compare each expected delivery with the independent local
 receiver log through that cutoff. Retain the snapshots, acceptance records
 and receiver log outside the restored databases.
 
-Use the following read-only transaction in an authorized `psql -X` session on
-`bi_app` with `ON_ERROR_STOP` enabled. It covers application migrations 0032 and
-0033. Keep the output private. Record the source revision and image IDs with it.
+Run this read-only transaction as a script in an authorized `psql -X` session on
+`bi_app` with `ON_ERROR_STOP` enabled. Check the migration ledger against the chosen
+build first. Use this query only for the two recovery builds (0032 and 0033)
+and the current schema (0044). Keep the output private and record the source
+revision and image IDs with it. If `\gset` reports no rows, stop and check the
+schema version before attempting reconciliation.
 
 ```sql
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -154,7 +157,19 @@ SET LOCAL TIME ZONE 'UTC';
 SELECT transaction_timestamp() AS captured_at, max(version) AS version
 FROM public.schema_migrations;
 
-SELECT d.id AS delivery_id, d.report_id, d.email AS mail_enabled,
+SELECT max(version) IN ('0032', '0033') AS report_only
+FROM public.schema_migrations
+HAVING max(version) IN ('0032', '0033', '0044') \gset
+\if :report_only
+SELECT d.id AS delivery_id, d.report_id, NULL::integer AS dashboard_id,
+       CASE WHEN d.email THEN 'report link' ELSE 'none' END AS mail_route,
+\else
+SELECT d.id AS delivery_id, d.report_id, d.dashboard_id,
+       CASE WHEN d.email THEN 'report link'
+            WHEN d.dashboard_file IS NOT NULL THEN d.dashboard_file->>'format'
+            WHEN d.inbox_reminder THEN 'Inbox reminder'
+            ELSE 'none' END AS mail_route,
+\endif
        d.run_now, d.pending_request_id, s.id AS schedule_id,
        s.state, s.next_run_at
 FROM public.report_deliveries d
@@ -170,9 +185,15 @@ ORDER BY id;
 COMMIT;
 ```
 
+- Read the mail route as the configuration at capture time. A dashboard file
+  replaces the reminder email. Several CSV attachments travel in one message.
+  Extra dashboard readers get Inbox links only. A personal Chat question has
+  neither a report nor a dashboard ID and sends no email. Use the earlier
+  snapshot for a changed or removed delivery. If the route at run time is
+  uncertain, keep the worker stopped.
 - A manual request can exist **before it has a run**. Follow its
   `pending_request_id` while `run_now` is true, then its `request_id` in the
-  run history. Include runs whose schedule was deleted. On 0033 the worker
+  run history. Include runs whose schedule was deleted. From 0033 onward the worker
   carries `pending_accepted_at` into `planned_for` for manual requests.
   Recovery can mark requests older than six hours as `missed`.
   That status cannot tell you whether the receiver saw it before rollback.
@@ -181,11 +202,14 @@ COMMIT;
   run may have no request ID until claimed. After restore, the database can
   reuse numeric IDs assigned since backup.
 - For each expected email, correlate the run with the local receiver's
-  receipt ID, test recipient, report and time window. Report mail does not
-  include the CubeBI request ID. Require a unique match in both directions.
+  receipt ID, test recipient, route and time window. Check the report link
+  or expected attachment format where applicable. An Inbox reminder does
+  not name the dashboard. Report mail omits the CubeBI request ID.
+  Require a unique match in both directions.
   Keep dispatch stopped for missing history or IDs needed to match a request,
   uncertain sends or unmatched receipts. Account for cancellations, refusals
   and work without email separately. A successful run alone cannot prove receipt.
+  A dashboard run can fail after sending mail if a later access check fails.
 
 Suppose a manual request was pending at backup. The receiver logged it once
 after backup, then the platform accepted a second request before rollback.
