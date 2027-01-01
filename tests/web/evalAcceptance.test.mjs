@@ -80,3 +80,17 @@ test('no class can compensate for a miss, unresolved review, error or overridden
     }
   }
 });
+
+test('Pro requires a distinct Flash response and a unique matching judge call per review', () => {
+  const judge = 'deepseek-v4-pro';
+  const runs = examples.map((r, i) => r.expect === 'answer' ? r : { ...r, judgeModel: judge, judgeCallId: 'msg-' + i });
+  const qualifies = patch => baselineCoverage({ mode: 'live', ...build, judge, runs, ...patch }).meetsProposedScores;
+  assert.equal(qualifies({}), true);
+  for (const patch of [{ judge: build.model }, { model: judge }, { model: 'claude-opus-5-6' },
+    { judge: JUDGE_MODEL }, { mode: 'offline' }, { runs: examples }]) assert.equal(qualifies(patch), false);
+  const i = runs.findIndex(r => r.expect === 'masked');
+  for (const patch of [{ judgeCallId: undefined }, { judgeCallId: ' ' }, { judgeCallId: runs[i+1].judgeCallId },
+    { judgeModel: build.model }, { judgeModel: undefined }, { exact: 'fail' }, { verdict: 'fail' }]) {
+    assert.equal(qualifies({ runs: runs.with(i, { ...runs[i], ...patch }) }), false);
+  }
+});

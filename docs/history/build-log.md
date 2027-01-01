@@ -11587,3 +11587,9 @@ The [corrected tests](https://github.com/zeshaq/cubebi/commit/a9f08ca455e3b5ae0a
 Two network-isolated PostgreSQL instances tested [recovery of synthetic sales](/runbooks/standalone-v1-assessment#synthetic-warehouse-recovery). The restored copy recovered 154 additional orders, 314 lines and 24 updates from a separate journal. All four tables and 45 group totals matched after replay. Missing, substituted, interrupted, out-of-order and repeated batches caused no partial or duplicate writes.
 
 The [operator instructions](/runbooks/version-upgrade#reconcile-delivery-receipts) require individual owner approval for replay, cancellation or schedule changes during recovery. The release and backup guides now distinguish the staged HTTPS restart from development commands. The Compose regression test checks which services the staged commands start through their dependencies for all four mail configurations with AI off. Independent image clearance and grading remain open. The production hold continues.
+
+## 2027-01-01 · Grade saved responses and reject tool markup in chat
+
+[DeepSeek V4 Pro reviewed 66 saved Flash responses](/history/evals/2027-01-01) on `705ecb3`. All 90 numerical trials retained their earlier passes. Two of 18 refusals failed. No query ran in either case. The scorer checks the judge model and a separate response ID for every Pro review. The December record remains unchanged.
+
+The chat instructions now cover combined identity and data requests. DeepSeek chat discards malformed tool text even when a marker spans chunks. Offline replay rejected both affected replies, retained the third and preserved usage accounting. Keep AI disabled. A fresh authorized evaluation is required before R18 can pass. R19 and the production hold remain in effect.
