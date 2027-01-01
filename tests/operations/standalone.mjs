@@ -139,6 +139,8 @@ try{
     const result=await preview();
     assert.deepEqual(result.removed,[qualified]);
     assert.deepEqual(result.added,[view+'.'+alias]);
+    assert.deepEqual(result.previewMembers.filter(m => m.draft !== m.live), [{draft:view+'.'+alias,live:qualified}]);
+    assert.ok(result.previewMembers.some(m => m.draft === measure && m.live === measure));
     assert.equal(result.sqlReviewRequired,true);
     assert.equal(result.affectedTruncated,false);
     assert.deepEqual(result.certified,{checked:2,reviewRequired:false,affected:[]});
@@ -187,6 +189,8 @@ try{
     }
     const saved = await request('PUT',withExample,200,route,'admin');
     assert.deepEqual(saved.certified,certified);
+    assert.ok(saved.previewMembers.some(m => m.draft === view+'.'+alias && m.live === qualified));
+    assert.ok(saved.previewMembers.some(m => m.draft === view+'.renamed_'+certifiedMember && m.live === view+'.'+certifiedMember));
     assert.equal(saved.revision,source.revision+1);
     await request('POST',{...withExample,after:first},409,route,'admin');
     const restored = await request('POST',{yaml:source.original,revision:saved.revision},200,route,'admin');

@@ -156,6 +156,7 @@ export function validateModelDraft(
   exportYaml: string;
   removed: string[];
   added: string[];
+  previewMembers: { draft: string; live: string }[];
 } {
   const template = parseModel(original);
   const draft = parseModel(proposed);
@@ -174,6 +175,7 @@ export function validateModelDraft(
   const originals = sources.map(includes);
   const before = new Set(originals.flat().map(exposed));
   const after = new Set<string>();
+  const previewMembers: { draft: string; live: string }[] = [];
   const protectedNames = new Set<string>();
   collectReferences(view.access_policy, protectedNames);
 
@@ -198,6 +200,9 @@ export function validateModelDraft(
         throw new Error("Use unique member names across the view. Do not reuse another member's original name.");
       }
       after.add(name);
+      // Pair the approved draft label with the original public name. The underlying
+      // cube field can have a different name and must never be used for a preview.
+      previewMembers.push({ draft: `${viewName}.${name}`, live: `${viewName}.${exposed(member)}` });
       rebuilt.push(candidate.alias === undefined ? member.name : { name: member.name, alias: candidate.alias });
     }
     if (next !== proposedIncludes.length) throw new Error(invalidIncludes);
@@ -216,5 +221,6 @@ export function validateModelDraft(
     exportYaml: formatExport(original, template),
     removed: difference(before, after),
     added: difference(after, before),
+    previewMembers,
   };
 }

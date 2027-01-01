@@ -60,6 +60,14 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Try a query before saving
+
+After **Validate** or **Save draft**, choose **Try a query**. Pick one measure and, optionally, a non-time dimension under **Group by**. The choices are limited to included members available in the running view. Choose **Run preview** to request up to ten rows in UTC with your current access. The normal row policies and masking apply. With no grouping you see one aggregate when data is available.
+
+For example, rename the `product` alias in `sales` to `item` and validate. Choose `sales.revenue` and group by `sales.item`. The table uses the draft name `sales.item` for the current `sales.product` values. Changing a selection clears the table. Editing the YAML clears the preview until you validate again.
+
+The preview only translates public names. It cannot test a changed calculation, compile the draft, or establish that the new files will deploy. Check that the installed model matches the bundled original before interpreting a result. Use the [separate copy checks](#check-certified-queries) to test the exported YAML.
+
 ### Check certified queries
 
 **Validate** and **Save draft** show a separate **Certified queries** section, even when the content list has reached 101 matches. For example, renaming `sales.city` to `sales.town` leaves the shipped `revenue-by-city` example referring to `sales.city`. Restore the original member or update the example as part of the same reviewed change.

@@ -16,6 +16,7 @@ import { retailJourney } from './retail.mjs';
 import { cubes, dashboard, printCategories, regional, result, tabbed } from './fixture.mjs';
 
 let alerts = [];
+let draftPreviewResponse = null;
 const aiChecks = [];
 let checked = 0;
 const loads = [];
@@ -74,6 +75,12 @@ const server = createServer((req, res) => {
       const last = paged && body.after;
       return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
         original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
+        ...(req.method !== 'GET' && { previewMembers: [
+          { draft:'sales.net_sales', live:'sales.revenue' },
+          { draft:'sales.item', live:'sales.product' },
+          { draft:'sales.ordered_at', live:'sales.ordered_at' },
+          { draft:'sales.missing', live:'sales.no_longer_available' },
+        ] }),
         certified: req.method === 'PUT' ? { checked: 7, affected: [], reviewRequired: false }
           : req.method === 'POST' && modelRevision === 0 ? {
             checked: 7, reviewRequired: true, affected: [
@@ -239,7 +246,12 @@ const server = createServer((req, res) => {
     if (!body) {
       const query = JSON.parse(url.searchParams.get('query'));
       loads.push(query);
+      if (draftPreviewResponse === 'deny') {
+        return res.writeHead(403, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ error: 'Not allowed for your role' }));
+      }
       body = result(query, api.get('/api/dashboards/3') === tabbed ? printCategories : undefined);
+      if (draftPreviewResponse === 'empty') body.results[0].data = [];
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(body));
@@ -603,8 +615,47 @@ async function journey() {
       assert.ok(await page.eval(() => document.body.innerText.includes('Revision 0 · Unsaved changes')));
       assert.equal(await certifiedText(), preview);
     };
+    const box = '.model-editor-preview';
+    const queriesBefore = loads.length;
+    const validations = modelRequests.length;
+    await page.click(box + ' button', 'Try a query');
+    await page.waitFor(() => document.querySelectorAll('.model-editor-preview select').length === 2, 'draft query choices');
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.model-editor-preview select')]
+      .map(s => [...s.options].map(o => o.value))), [['sales.net_sales'], ['', 'sales.item']]);
+    await page.choose(box + ' label:nth-child(2) select','sales.item (from sales.product)');
+    assert.equal(loads.length, queriesBefore);
+    await page.click(box + ' button', 'Run preview');
+    await page.waitFor(() => document.querySelector('.model-editor-preview tbody'), 'preview data');
+    assert.equal(loads.length, queriesBefore + 1);
+    const previewQuery = loads.at(-1);
+    assert.deepEqual(previewQuery.measures, ['sales.revenue']);
+    assert.deepEqual(previewQuery.dimensions, ['sales.product']);
+    assert.equal(previewQuery.limit, 10);
+    assert.equal(previewQuery.timezone, 'UTC');
+    assert.deepEqual(await page.texts(box + ' th'), ['sales.item','sales.net_sales']);
+    assert.deepEqual(await page.texts(box + ' tbody tr:first-child td'), ['Travel case','120']);
+    await page.noOverflow();
+    await checkContrast(page, 'Draft query preview');
+    await page.choose(box + ' label:nth-child(2) select','No grouping');
+    assert.equal(await page.count(box + ' table'), 0);
+    assert.equal(loads.length, queriesBefore + 1);
+    try {
+      draftPreviewResponse = 'deny';
+      page.allowStatus('/cubejs-api/v1/load',403);
+      await page.click(box + ' button', 'Run preview');
+      await page.waitFor(() => document.querySelector('.model-editor-preview [role=alert]')?.innerText
+        .includes('You do not have access'), 'preview access refusal');
+      assert.equal(await page.count(box + ' table'), 0);
+      draftPreviewResponse = 'empty';
+      await page.click(box + ' button', 'Retry');
+      await page.waitFor(() => document.querySelector('.model-editor-preview')?.innerText.includes('No rows returned.'), 'empty preview');
+    } finally {
+      draftPreviewResponse = null;
+    }
+    assert.equal(modelRequests.length, validations);
     const startPaging = modelRequests.length;
     await toggleModelEdit();
+    assert.equal(await page.count(box), 0);
     await page.click('button', 'Validate');
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'first affected page');
     assert.equal(await page.count('.model-editor-affected li'), 101);

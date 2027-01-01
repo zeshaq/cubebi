@@ -57,7 +57,7 @@ The [status collector](/runbooks/service-status) checks the configured TLS origi
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. | L | 5.4.2 | ☐ |
+| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. The [standalone query preview](/guide/semantic-model#try-a-query-before-saving) tries renamed fields against the running view. Branch compilation is still open. | L | 5.4.2 | ☐ |
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual). The [standalone API suite](/guide/semantic-model#review-a-downloaded-view) checks shipped query results against PostgreSQL for each access scope. Publishing and provider evaluation remain separate. | M | 5.5.2, 3.5.3 | ☐ |
 | 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break. The [standalone preview](/guide/semantic-model#check-certified-queries) names affected public certified examples and their removed members. SQL, local overrides and compilation still need review. | M | 5.5.2 | ☐ |
@@ -169,3 +169,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-26: Admin Usage (5.1.4) aggregates daily activity with PostgreSQL GROUP BY CUBE inside the platform. Cube Core gains no access to private app tables. Query history (5.1.5) now has bounded retention and redaction.
 - 2027-01-01 · Added paging through affected content and a separate list of public certified examples and missing members to validation and save for 5.5.4. The offline test detects a stale index and also checks eligible restricted examples.
 - 2027-01-01 · For 5.5.3 the core API suite ran both shipped examples against the sample Cube and compared scoped results with PostgreSQL. All 388 access checks passed on the rehearsal copy.
+- 2027-01-01 · For 5.5.1, an administrator can validate an unsaved draft and [try its field names](/guide/semantic-model#try-a-query-before-saving) in a ten-row preview. The current Cube view supplies the data.

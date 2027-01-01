@@ -286,6 +286,8 @@ Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` 
 - `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged. Revalidating the exact saved YAML also returns `exportYaml` with equivalent values and the bundled layout.
 - `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
 
+Validation and save also return `previewMembers`, one pair of qualified names per retained member. For a renamed product the pair is `{"draft":"sales.item","live":"sales.product"}`. The server derives `live` from the original view’s public name. The [query preview](/guide/semantic-model#try-a-query-before-saving) matches these pairs to the current catalogue, then runs a normal Cube request on demand. Validating the YAML alone never requests data.
+
 On both validation and save, `affected` contains up to 101 distinct references per page ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
 
 The separate `certified` object includes `checked` (number of eligible public examples in the shipped index), `affected` (an array of `{name, members}` with only the lost references) and `reviewRequired` (other shipped examples need offline review). This list is independent of the content limit. It covers both shipped views and excludes local configuration changes and conditional examples.
