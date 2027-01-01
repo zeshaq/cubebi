@@ -73,7 +73,9 @@ bounds with the reference window at the time of the run. Check the filter before
 grouping, including partial quarters. Record `strictDateMatch: true` on that run
 only after verifying a match. Missing or false evidence withholds acceptance credit
 even when the exact grader passes the rows. The helper reads this evidence from
-the caller. The offline runner cannot establish it. For the other four classes,
+the caller. For a saved standalone evaluation, [check the recorded decisions](../../docs/reference/testing.md#verify-the-dates-in-saved-chat-queries)
+with `scripts/run-evals.sh --check-dates RECORD --streams ABSOLUTE_DIRECTORY`.
+Keep the private stream files outside the repository. For the other four classes,
 an exact `review` requires an independent passing verdict. Record the answering
 model in the build's `model` field and the configured judge in `judge`. Leave
 `judge` null when no judge ran. The response must identify the configured model.

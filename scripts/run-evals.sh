@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# -ge 1 && $1 == --check-dates ]]; then
+  shift
+  exec node tests/operations/evals/check-dates.mjs "$@"
+fi
 if [[ $# -ge 1 && $1 == --compare ]]; then
   shift
   exec node tests/operations/evals/compare.mjs "$@"

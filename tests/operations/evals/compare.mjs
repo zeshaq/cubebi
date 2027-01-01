@@ -48,6 +48,18 @@ function usage(record, trials, reviews) {
   return count(a.nanoUsd + j.peakNanoUsd);
 }
 
+function questionnaire() {
+  const { questions } = loadSet(root);
+  const hash = createHash('sha256').update(JSON.stringify(questions)).digest('hex');
+  return { questions, hash };
+}
+
+export function validatedQuestions(record) {
+  const { questions, hash } = questionnaire();
+  assess(record, questions, hash);
+  return questions;
+}
+
 function assess(record, questions, questionHash) {
   fields(record, 'revision model mode judge seed promptSourcesSha256 started ended answerUsage p95Ms questionHash referenceHash judgeUsage reviewStarted reviewEnded runs coverage');
   check(record.mode === 'live' && record.model === 'deepseek-flash' && record.judge === DEEPSEEK_JUDGE,
@@ -100,8 +112,7 @@ function assess(record, questions, questionHash) {
 export function compareRecords(reference, candidate, expectedRevision) {
   check(typeof expectedRevision === 'string' && revision.test(expectedRevision)
     && candidate?.revision === expectedRevision, 'Candidate does not match the requested revision');
-  const { questions } = loadSet(root);
-  const hash = createHash('sha256').update(JSON.stringify(questions)).digest('hex');
+  const { questions, hash } = questionnaire();
   const before = assess(reference, questions, hash);
   const after = assess(candidate, questions, hash);
   check(reference.seed === candidate.seed && reference.referenceHash === candidate.referenceHash,
@@ -114,7 +125,7 @@ export function compareRecords(reference, candidate, expectedRevision) {
     regressed: changes.some(row => row.after < row.before) };
 }
 
-function read(name) {
+export function readRecord(name) {
   check(/^\d{4}-\d\d-\d\d(?:-[a-z0-9]+)*$/.test(name) && name.length <= 80, 'Use a dated record name without an extension');
   const fd = openSync(new URL('docs/history/evals/' + name + '.json', root),
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -132,7 +143,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const args = process.argv.slice(2);
     check(args.length === 4 && args[2] === '--candidate-revision' && revision.test(args[3]),
       'Use --compare REFERENCE CANDIDATE --candidate-revision FULL_COMMIT');
-    const result = compareRecords(read(args[0]), read(args[1]), args[3]);
+    const result = compareRecords(readRecord(args[0]), readRecord(args[1]), args[3]);
     console.log(JSON.stringify(result, null, 2));
     if (result.regressed) process.exitCode = 1;
   } catch (error) {
