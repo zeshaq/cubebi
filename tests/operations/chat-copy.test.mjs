@@ -90,3 +90,29 @@ test('an unrelated project, changed warehouse or enabled application stops befor
     assert.equal(probe.stdout,'');
   }
 });
+
+test('cleanup waits for the temporary container to release its image and reports a persistent conflict', () => {
+  const file = fileURLToPath(new URL('./chat-copy/verify.sh',import.meta.url));
+  for (const delay of [2, 200]) {
+    const probe = spawnSync('bash', ['-c', `
+      set -eu
+      source "$1"
+      remaining=$2
+      sleep() { :; }
+      docker() {
+        case "$*" in
+          "container stop -t 3 fixture") return 0 ;;
+          "container inspect fixture")
+            if (( remaining == 0 )); then return 1; fi
+            remaining=$((remaining-1))
+            ;;
+          "image rm copy:local") (( remaining == 0 )) ;;
+          *) echo 'unexpected Docker call' >&2; exit 10 ;;
+        esac
+      }
+      remove_chat_fixture fixture copy:local
+    `, 'probe',file,String(delay)],{encoding:'utf8'});
+    assert.equal(probe.status,delay===2?0:1);
+    assert.equal(probe.stderr,'');
+  }
+});
