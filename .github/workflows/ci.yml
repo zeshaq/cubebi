@@ -152,6 +152,8 @@ jobs:
           python3 tests/tools/test_verify_test_candidate.py
           python3 tests/tools/test_standalone_network.py
           python3 tests/tools/test_runtime_packaging.py
+          python3 -B tests/tools/test_collect_status.py
+          node --test tests/tools/status-collector.test.mjs tests/tools/status-page.test.mjs
 
       - name: Type-check (npm run typecheck)
         run: npm run typecheck

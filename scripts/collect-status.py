@@ -1,9 +1,15 @@
 """Read a bounded set of service states. Never include Docker logs, config or response bodies."""
 import datetime
+import fcntl
+import hashlib
 import json
+import os
+from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 
 # The platform has access to the private network, including Cube Store's
 # unexposed health port. No service credentials or Docker socket mount needed.
@@ -163,5 +169,107 @@ def collect(prefix, port):
                 services=list(services.values()), queueDepth=int(queued) if queued and queued.isdecimal() else None)
 
 
+SERVICE_NAMES = frozenset((*BASE, *OPTIONAL, *EXTRA))
+WORKER_ID = ('{{.Id}}|{{.State.Running}}|{{index .Config.Labels "com.docker.compose.project"}}'
+             '|{{index .Config.Labels "com.docker.compose.service"}}')
+
+
+def transitions(report, previous):
+    states = {item["name"]: item["state"] for item in report["services"]}
+    failed = {name for name, state in states.items() if state == "failed"}
+    recovered = {name for name in previous if states.get(name) == "healthy"}
+    # Keep an incident open during a restart or missing probe. Retiring
+    # an optional service clears its state without claiming it recovered.
+    pending = failed | {name for name in previous if states.get(name) in ("unknown", "starting")}
+    return sorted(failed - previous), sorted(recovered), sorted(pending)
+
+
+def send_changes(prefix, sub, failed, recovered):
+    # Pin the configured project's running worker, even if a container is
+    # replaced between inspection and delivery. No log or probe details cross.
+    worker = command("docker", "container", "inspect", "-f", WORKER_ID, prefix + "-worker")
+    if not worker or not re.fullmatch(r"[0-9a-f]{64}\|true\|" + re.escape(prefix) + r"\|worker", worker):
+        raise SystemExit("A running delivery worker for this installation is required.")
+    payload = dict(sub=sub, copy=prefix != "cubebi", failed=failed, recovered=recovered)
+    try:
+        sent = subprocess.run(["docker", "exec", "-i", worker.split("|")[0], "node", "dist/status-mail-main.js"],
+                              input=json.dumps(payload), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, check=True, timeout=55)
+        if sent.stdout.strip() == "accepted":
+            return
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        pass
+    raise SystemExit("Cannot confirm status mail. Check the worker, directory and mailbox before retrying.")
+
+
+def read_incidents(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return set()
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or info.st_size > 1024):
+            raise ValueError("Unsafe state")
+        previous = json.loads(source.read(1025))
+        if (not isinstance(previous, list) or
+                not all(isinstance(name, str) and name in SERVICE_NAMES for name in previous)):
+            raise ValueError("Invalid state")
+        return set(previous)
+
+
+def write_incidents(path, pending):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+        try:
+            json.dump(pending, output)
+            output.flush()
+            os.fsync(output.fileno())
+            os.replace(output.name, path)
+        finally:
+            Path(output.name).unlink(missing_ok=True)
+
+
+def notify(prefix, port, sub, directory):
+    if not re.fullmatch(r"cubebi(?:-rb[1-9]?)?", prefix):
+        raise SystemExit("Unknown installation.")
+    if not re.fullmatch(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", sub):
+        raise SystemExit("Set CUBEBI_STATUS_ADMIN_SUB to a local administrator's user ID.")
+    account = hashlib.sha256(sub.lower().encode("ascii")).hexdigest()
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError("Unsafe directory")
+            # Serialise collection and sending, so a delayed stale report
+            # cannot announce a recovery after a newer observation.
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            path = directory / (prefix + "-" + account + ".json")
+            previous = read_incidents(path)
+            failed, recovered, pending = transitions(collect(prefix, port), previous)
+            if failed or recovered:
+                send_changes(prefix, sub, failed, recovered)
+            if set(pending) != previous:
+                write_incidents(path, pending)
+            return "Status mail accepted." if failed or recovered else "No new service failures or recoveries."
+        finally:
+            os.close(fd)
+    except BlockingIOError:
+        raise SystemExit("Another status notification is in progress.") from None
+    except (ValueError, OSError):
+        raise SystemExit("Cannot use the private status state. Check permissions and the mailbox before retrying.") from None
+
+
 if __name__ == "__main__":
-    print(json.dumps(collect(*sys.argv[1:])))
+    if len(sys.argv) == 4 and sys.argv[3] == "--notify":
+        sub = os.environ.pop("CUBEBI_STATUS_ADMIN_SUB", "")
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        if not state.is_absolute():
+            raise SystemExit("XDG_STATE_HOME must be an absolute directory.")
+        print(notify(sys.argv[1], sys.argv[2], sub, state / "cubebi-status"))
+    elif len(sys.argv) == 3:
+        print(json.dumps(collect(*sys.argv[1:])))
+    else:
+        raise SystemExit("Use scripts/status.sh to check service status.")
