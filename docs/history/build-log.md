@@ -11599,3 +11599,9 @@ The chat instructions now cover combined identity and data requests. DeepSeek ch
 The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. Flash returned 89 correct numerical answers with matching date filters. V4 Pro accepted all 66 non-numerical responses. The lab checked provider calls and charges against the recorded token counts.
 
 Thirteen guidance lookups failed because Flash supplied descriptions. The tool now lists the exact names visible to the user. Query turns also give the exclusive end of each calendar half-year. The regression test checks the reminder on all three query turns and its absence on the final turn and in sessions without query access. The follow-up change still needs live evaluation. R18 and R19 remain open. Keep AI disabled and production on hold.
+
+## 2027-01-01 · Verify the revised chat on standalone PostgreSQL
+
+The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. The first-half order count used the correct July cutoff in all three repetitions. The lab reconciled 406 Flash calls and 66 distinct V4 Pro reviews. All 21 guidance lookups succeeded. The offline test checks the same reference hashes and separate review identifiers across both January runs.
+
+The result meets the proposed standalone threshold on the measured build. Keep R19 open, product AI off and production on hold. The shared O5 decision and qualification of a frozen candidate remain outstanding.
