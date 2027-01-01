@@ -1,4 +1,5 @@
 import DownloadButtons from '../components/DownloadButtons.jsx';
+import { resultCsv } from '../components/result/resultCsv.js';
 import TileCsv from '../components/result/TileCsv.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
@@ -280,6 +281,18 @@ function Tile({ dashboardId, dashboardUpdatedAt, item, cycle, view, widget, onPi
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
   const busy = loading || rewritten.loading || Boolean(compare && full.loading);
+  const csvNode = useRef(null);
+  const user = paper && currentMe();
+  const readable = user?.scheduledCsv === true && can('content.download') && !user.viewAs &&
+    dashboardId && allowed && !sql && !busy && !stopped && !error && !bindings.error && !rewritten.error &&
+    query && queryReady(item.report.query) && queryReady(query) && loaded && resultSet &&
+    JSON.stringify(loaded) === JSON.stringify(query);
+  // React detaches the previous callback ref before attaching a reader for a new answer.
+  const csvRef = readable ? (node) => {
+    if (csvNode.current) delete csvNode.current.cubebiReadCsv;
+    csvNode.current = node;
+    if (node) node.cubebiReadCsv = () => resultCsv(resultSet);
+  } : null;
   const toggles = !paper && type !== 'table' && (type !== 'kpi' || onDrill);
   const onMark = onDrill && !sql && !loading && resultSet
     ? (mark, whole) => onDrill({ query: whole ? base : loaded, mark, answered: (whole || resultSet).query().timeDimensions }) : undefined;
@@ -316,7 +329,7 @@ function Tile({ dashboardId, dashboardUpdatedAt, item, cycle, view, widget, onPi
     body = <Skeleton lines={3} />;
   }
   return (
-    <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id} aria-busy={busy || undefined}>
+    <section ref={csvRef} className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id} aria-busy={busy || undefined}>
       <div className="tile-head">
         <a href={reportHref(item.report, writes)} className="tile-title" title={writes && !sql ? strings.openExplore : strings.openReport}>
           {title || item.report.name}
