@@ -143,7 +143,7 @@ function HistoryPanel({ path, savedYaml, revision, disabled, onUse }) {
           </nav>}
         {page.revisions.length ? <ul key={page.starts.length} role="list" tabIndex={0} aria-label="Saved revisions">
           {page.revisions.map(entry => (
-            <li key={entry.revision}>
+            <li key={entry.revision} aria-current={selected?.revision === entry.revision ? "true" : undefined}>
               <div>
                 <strong>Revision {entry.revision}</strong> · <bdi>{entry.author?.trim() || 'Unknown author'}</bdi>
                 <time className="muted small" dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString()}</time>

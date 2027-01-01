@@ -6,6 +6,7 @@ import Field from '../ui/Field.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import ModelHistory from './ModelHistory.jsx';
 import DraftQueryPreview from './DraftQueryPreview.jsx';
 import './ModelEditor.css';
 
@@ -147,6 +148,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [error, setError] = useState(null);
   const [stale, setStale] = useState(false);
   const controller = useRef(null);
+  const editor = useRef(null);
   const path = `/api/admin/model-drafts/${name}`;
   const dirty = draft && yaml !== draft.yaml;
   const saved = draft && draft.saved && !dirty;
@@ -210,6 +212,16 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     } else {
       setAttempt(n => n + 1);
     }
+  }
+
+  function useRevision(selected) {
+    if (busy || stale || !draft || selected.revision >= draft.revision) return;
+    if (dirty && !window.confirm(`Discard unsaved edits and use revision ${selected.revision}?`)) return;
+    clearFeedback();
+    setYaml(selected.yaml);
+    setMessage(`Revision ${selected.revision} loaded as unsaved text. Validate the changes before saving.`);
+    editor.current?.focus();
+    return true;
   }
 
   async function submit(action, nextStarts = []) {
@@ -291,10 +303,12 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
           <summary>Original YAML</summary>
           <pre tabIndex={0}>{draft.original}</pre>
         </details>
+        <ModelHistory key={`${name}-${draft.revision}-${attempt}`} path={path}
+          savedYaml={draft.yaml} revision={draft.revision} disabled={!!busy || stale} onUse={useRevision} />
         <label htmlFor="model-editor-yaml">YAML for views/{name}.yml</label>
         <p id="model-editor-help" className="muted small">Only change the title, description (20 to 200 characters), permitted included members
           and their aliases. Validate to preview the impact without saving.</p>
-        <textarea id="model-editor-yaml" aria-describedby="model-editor-help" rows={20}
+        <textarea ref={editor} id="model-editor-yaml" aria-describedby="model-editor-help" rows={20}
           readOnly={!!busy || stale} spellCheck={false} autoCapitalize="off" autoCorrect="off"
           wrap="off" value={yaml} onChange={e => {
             setYaml(e.target.value);

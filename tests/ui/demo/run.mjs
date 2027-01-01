@@ -2,6 +2,7 @@ import { navigationChecks, startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
+import { modelHistoryFixture, modelHistoryJourney } from './modelHistory.mjs';
 import { readerFixture, readerSchedule } from './dashboardReaders.mjs';
 import { attachmentFixture, attachmentSchedule } from './dashboardAttachments.mjs';
 import { scheduledDashboard, summaryFixture } from './dashboardSummary.mjs';
@@ -70,6 +71,7 @@ const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   if (startupReply?.(url, res)) return;
+  if (modelHistoryFixture(req,res,url)) return;
   if (path === '/api/admin/model-drafts/sales') {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
@@ -1003,6 +1005,7 @@ async function journey() {
     await scheduledDashboard(page,api,dashboard,dashboardStamp,deliveryView);
     await attachmentSchedule(page,api,dashboard,dashboardStamp,deliveryView);
     await readerSchedule(page,api,dashboard,dashboardStamp,deliveryView);
+    await modelHistoryJourney(page,api);
     await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
   }

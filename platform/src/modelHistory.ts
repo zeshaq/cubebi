@@ -21,11 +21,7 @@ export async function readModelHistory(
     return { revision: draft.revision, yaml: draft.source };
   }
 
-  if (
-    !keys.includes('history') ||
-    query.history !== '1' ||
-    keys.some((key) => key !== 'history' && key !== 'before')
-  ) {
+  if (!keys.includes('history') || query.history !== '1' || keys.some((key) => key !== 'history' && key !== 'before')) {
     throw new HttpError(400, 'Invalid model history query');
   }
   const before = keys.includes('before') ? parseDbId(query.before) : null;

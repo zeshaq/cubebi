@@ -78,12 +78,12 @@
 #               and before `docker compose up` (the order of its lines, also checked by the self-test).
 #   pre-sessions  a dump from before migration 0002 (no table sessions, signed_out_everywhere or audit_log, no trigger
 #               function audit_log_append_only, the table charts, schema_migrations at 0001): the restore succeeds, the
-#               runner applies 0002 to 0043, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
+#               runner applies 0002 to 0044, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
 #               audit_log with its trigger; plan 1.4 package 4: sessions with its issuer; plan 1.4 package 8: with view_as).
 #   pre-reports (the group old, in a CI job of its own) a dump from just before migration 0007 (plan 1.6 package 1: the
 #               table charts, dashboard_items.chart_id, the audit checks of 0006, schema_migrations at 0006): the counts
 #               and drop-saved blocks, run against the scratch database in that shape, see its content; the restore
-#               accepts the dump, the runner applies 0007 to 0043 alone, and the content and the audit rows are the dump's
+#               accepts the dump, the runner applies 0007 to 0044 alone, and the content and the audit rows are the dump's
 #               (made-up audit rows of that time: the backup's own are left out of this fixture, since 0007 refuses the
 #               records of folders). One report of the backup was made private before the fixture went back to 0006, where
 #               no grant can be held: after the restore everyone has full access to it (plan 1.6 package 3, ADR 0041).
@@ -1482,7 +1482,7 @@ scratch_db() {
   fi
   docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" -c "$2" >/dev/null
 }
-# Undo 0043 through 0010 only in the scratch database used to manufacture older dumps.
+# Undo 0044 through 0010 only in the scratch database used to manufacture older dumps.
 UNDO_0010="DROP TABLE public.dashboard_reader_leaves, public.report_deliveries, public.model_drafts;
   DROP FUNCTION public.remove_delivery_schedule();
   CREATE TABLE public.query_log_flat (LIKE public.query_log INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
@@ -1692,7 +1692,7 @@ fi
 if want pre-sessions; then
   echo "Case pre-sessions: a dump from before migration 0002 (neither later session table, no audit log)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0010 $UNDO_0009 $UNDO_0008 $UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021', '0022', '0023', '0024', '0025', '0026', '0027', '0028', '0029', '0030', '0031', '0032', '0033', '0034', '0035', '0036', '0037', '0038', '0039', '0040', '0041', '0042', '0043')"
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0010 $UNDO_0009 $UNDO_0008 $UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021', '0022', '0023', '0024', '0025', '0026', '0027', '0028', '0029', '0030', '0031', '0032', '0033', '0034', '0035', '0036', '0037', '0038', '0039', '0040', '0041', '0042', '0043', '0044')"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
   drop_scratch
   check "pre-sessions: the dump has no sessions, signed_out_everywhere or audit_log table, and no audit_log_append_only function" \
@@ -1701,7 +1701,7 @@ if want pre-sessions; then
   backup
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
-  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0043" \
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0044" \
     "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | migration_trace "$ROOT/platform/migrations" 0001)" ok
   check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
     "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
@@ -1733,7 +1733,7 @@ if want pre-reports; then
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'sign-in', 'ok', NULL, NULL),
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'chart.create', 'ok', 'chart', 'made-up'),
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'view-as.start', 'ok', NULL, NULL);
-    DELETE FROM public.schema_migrations WHERE version IN ('0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021', '0022', '0023', '0024', '0025', '0026', '0027', '0028', '0029', '0030', '0031', '0032', '0033', '0034', '0035', '0036', '0037', '0038', '0039', '0040', '0041', '0042', '0043')" no-audit-rows
+    DELETE FROM public.schema_migrations WHERE version IN ('0007', '0008', '0009', '0010', '0011', '0012', '0013', '0014', '0015', '0016', '0017', '0018', '0019', '0020', '0021', '0022', '0023', '0024', '0025', '0026', '0027', '0028', '0029', '0030', '0031', '0032', '0033', '0034', '0035', '0036', '0037', '0038', '0039', '0040', '0041', '0042', '0043', '0044')" no-audit-rows
   AD="$(audit_state public "$SCRATCH_DB")"
   check "pre-reports: the fixture holds the three made-up audit rows of before 0007 and no other" "${AD%% *}" 3
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-reports.dump"
@@ -1755,7 +1755,7 @@ if want pre-reports; then
   add_test_audit pre-reports-before; backup; AB="$(audit_state)"
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-reports.dump"
-  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 through 0043 alone" \
+  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 through 0044 alone" \
     "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | migration_trace "$ROOT/platform/migrations" 0006)" ok
   check "pre-reports: the table is reports, and no table charts is left in public" \
     "$(psql_q -c "select to_regclass('public.reports') is not null, to_regclass('public.charts') is null")" "t|t"

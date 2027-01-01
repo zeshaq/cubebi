@@ -40,6 +40,16 @@
   border-top: 1px solid var(--border);
 }
 
+.model-history-panel li[aria-current] {
+  box-shadow: inset 3px 0 var(--accent);
+  padding-inline-start: 0.75rem;
+}
+
+.model-history-review {
+  border-block: 1px solid var(--border);
+  padding-block: 1rem;
+}
+
 .model-history-panel li > div {
   flex: 1 1 13rem;
   min-width: 0;
@@ -70,6 +80,14 @@
 }
 
 @media (max-width: 36rem) {
+  .model-history-review pre span {
+    min-width: 0;
+    padding-inline-start: 3.5ch;
+    text-indent: -3ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .model-history summary,
   .model-history button {
     box-sizing: border-box;

@@ -33,6 +33,12 @@ no second page: narrow the time or another filter. Without that line you see eve
 
 Every action and its details are in the [reference](/reference/configuration#audit-log).
 
+## Model draft saves
+
+On standalone installations, filter **Action** to `model.draft.save` to find the administrator, time, view and revision of a shared model draft save. The record excludes YAML and query results. Use [Revision history](/guide/semantic-model#review-earlier-drafts) in the model editor to see the changes. Earlier saves made before this action was added still appear in revision history.
+
+Viewing, validating or loading a revision into the editor leaves the shared draft unchanged. Only a successful **Save draft** records this action.
+
 ## What it does not say
 
 - **Not what was in it.** A record names a report by its number. It holds no name of a report, no query, no data, no password and no

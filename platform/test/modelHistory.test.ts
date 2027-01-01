@@ -38,7 +38,7 @@ describe('model history', () => {
       nextBefore: null,
     });
     expect(query).toHaveBeenCalledTimes(1);
-    const [sql, params] = query.mock.calls[0];
+    const [sql, params] = query.mock.calls[0] ?? [''];
     expect(params).toEqual(['sales', null]);
     const statement = sql.replace(/\s+/g, ' ');
     expect(statement).toContain('SELECT a.actor_name FROM public.audit_log a');

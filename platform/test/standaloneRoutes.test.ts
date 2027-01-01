@@ -115,6 +115,9 @@ describe('standalone model drafts', () => {
     ]);
     const saved = await app.send(admin, 'PUT', route, first);
     expect(saved).toMatchObject({ status: 200, body: { revision: 1, affected } });
+    expect(app.records()).toEqual([
+      ['model.draft.save', 'ok', null, null, JSON.stringify({ view: 'sales', revision: 1 })],
+    ]);
     expect(app.seen.find((q) => q.text.includes('INSERT INTO model_drafts'))?.values).toEqual([
       'sales',
       1,
@@ -130,7 +133,10 @@ describe('standalone model drafts', () => {
     const admin = await app.session('admin');
     const yaml = (await source('sales')).replace('ordered_at, revenue, units', 'ordered_at, units');
     const rows = Array.from({ length: count }, (_, i) => ({ kind: 'report', id: i + 1 }));
-    app.answer = (sql) => (sql.includes('affected_reports AS (') ? { rows: rows.map(match) } : {});
+    app.answer = (sql) => {
+      if (sql.includes('INSERT INTO model_drafts')) return { rowCount: 1 };
+      return sql.includes('affected_reports AS (') ? { rows: rows.map(match) } : {};
+    };
     for (const method of ['POST', 'PUT']) {
       const result = await app.send(admin, method, path + 'sales', { yaml, revision: 0 });
       expect(result.status).toBe(200);
@@ -173,6 +179,44 @@ describe('standalone model drafts', () => {
       expect([403, 409]).toContain((await app.send(simulated, method, path + 'sales')).status);
     }
     expect(app.texts().some((q) => q.includes('model_drafts'))).toBe(false);
+  });
+
+  it('restricts history to administrators on the standalone draft route', async () => {
+    const developer = await app.session('developer');
+    const admin = await app.session('admin');
+    const simulated = await app.session('admin', { role: 'developer', groups: [], country: null });
+    for (const params of ['?history=1', '?revision=1']) {
+      for (const method of ['GET', 'HEAD']) {
+        expect((await app.send(developer, method, path + 'sales' + params)).status).toBe(403);
+        expect([403, 409]).toContain((await app.send(simulated, method, path + 'sales' + params)).status);
+        expect((await app.send(admin, method, path + 'missing' + params)).status).toBe(404);
+      }
+      for (const method of ['PUT', 'POST']) {
+        expect(
+          (await app.send(admin, method, path + 'sales' + params, { yaml: await source('sales'), revision: 0 })).status,
+        ).toBe(400);
+      }
+    }
+    expect(app.texts().some((sql) => sql.includes('model_drafts'))).toBe(false);
+  });
+
+  it('does not audit a draft when the database accepted no row', async () => {
+    const admin = await app.session('admin');
+    app.answer = (sql) => (sql.includes('INSERT INTO model_drafts') ? { rowCount: 0 } : {});
+    const result = await app.send(admin, 'PUT', path + 'sales', { yaml: await source('sales'), revision: 0 });
+    expect(result.status).toBe(500);
+    expect(app.records()).toEqual([]);
+    expect(app.texts()).toContain('ROLLBACK');
+  });
+
+  it('rolls back the draft insert if the save cannot be audited', async () => {
+    const admin = await app.session('admin');
+    app.auditAnswer = { rowCount: 0 };
+    const result = await app.send(admin, 'PUT', path + 'sales', { yaml: await source('sales'), revision: 0 });
+    expect(result.status).toBe(500);
+    expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(true);
+    expect(app.texts()).toContain('ROLLBACK');
+    expect(app.texts()).not.toContain('COMMIT');
   });
 
   it('rejects unknown views and changes to approved policies', async () => {
