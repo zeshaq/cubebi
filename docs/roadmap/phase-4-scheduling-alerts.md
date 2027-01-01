@@ -15,7 +15,7 @@ The [local release](/runbooks/standalone) supports daily, weekly and monthly sav
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed scheduled run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
 
-[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. Other recipients and scheduled attachments remain open.
+[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. Other recipients and scheduled attachments remain open.
 
 For 4.7.1, standalone report prompts now [deliver the latest answer](/guide/inbox#private-report-answers) to the owner’s Inbox under the existing model spending limits. This covers saved reports. General scheduled Chat tasks and private thread history remain open.
 
@@ -122,3 +122,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-01 · For 4.4.1 and 4.4.2, added [private dashboard deliveries](/decisions/0079-dashboard-deliveries) with saved controls, immediate runs, access checks and cancellation. Tested a disabled account, revoked access, changed filters and failed Inbox writes on a copy.
 - 2027-01-01 · For 4.7.1, the Inbox can open a private report answer after a successful scheduled or manual delivery. The access and spending tests use simulated model replies.
 - 2027-01-01 · Completed 4.7.2 for standalone reports. Checked true, false and missing results, independent comparisons, changed access and rejection of a stale attempt to remove a condition.
+- 2027-01-01 · For 4.4.1, added on-demand PDF and PNG to current scheduled dashboard notices. The interactive ticket uses the recipient’s active session. Unattended rendering remains open under 4.2.3.

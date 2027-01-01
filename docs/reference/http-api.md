@@ -237,6 +237,7 @@ Use `/api/dashboards/:id/delivery` with your own standalone session and view acc
 - `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
 - `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
 - `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
+- `POST /api/dashboards/:id/download` with `{"format":"pdf","noticeId":6}` renders the saved view of a current `dashboard_ready` item. Use the dashboard ID in the path and the notification ID in the body. The alternative format is `png`. This interactive request requires `content.download`, CSRF protection and the renderer. Never add `tile` or `search` to a notice request. The server resolves the controls from the schedule, checks the recipient before and after rendering, and records a successful `dashboard.download`. The browser marks the notice as read separately.
 
 ```json
 {

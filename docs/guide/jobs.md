@@ -20,6 +20,7 @@ On a standalone installation with the [delivery worker](/runbooks/standalone#tes
 2. Choose **Schedule** beside the presets. Choose a repeat interval, time and time zone, then choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
 3. Choose **Run now** for an extra delivery using the saved view. The dialog shows the manual outcome separately from the latest scheduled run. Choose **Refresh** if the worker takes longer to finish.
 4. Open **Dashboard ready** in your [Inbox](/guide/inbox#dashboard-links). The dashboard uses live data, your current permissions and the saved controls. A relative date range moves with the date.
+5. With download access and the renderer enabled, you can also [export the scheduled view](/guide/downloads#download-a-scheduled-view) from your Inbox.
 
 Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
 

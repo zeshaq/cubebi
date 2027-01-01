@@ -25,6 +25,8 @@ import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, type Body } from '../validate.js';
 import { DASHBOARD_SQL } from './dashboards.js';
 import { REPORT_SQL } from './reports.js';
+import { presetView } from './presets.js';
+import { dashboardNotices } from '../jobs/dashboardDelivery.js';
 
 type Kind = 'dashboard' | 'report';
 interface Scope {
@@ -65,7 +67,7 @@ export function allowedRead(object: string, path: string, method: string) {
 
 // A separate Unix listener, with a fixed local destination. Request headers,
 // session secrets and token-bearing responses never cross into the child.
-export function startRenderBridge(port: number, publicUrl: string) {
+export function renderBridgeApp(port: number, publicUrl: string) {
   localOrigin = 'http://127.0.0.1:' + port;
   const bridge = express();
   bridge.use(express.json({ limit: '2mb' }));
@@ -116,6 +118,11 @@ export function startRenderBridge(port: number, publicUrl: string) {
   bridge.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.sendStatus(400);
   });
+  return bridge;
+}
+
+export function startRenderBridge(port: number, publicUrl: string) {
+  const bridge = renderBridgeApp(port, publicUrl);
   const socket = '/run/cubebi-tickets/read.sock';
   rmSync(socket, { force: true });
   return bridge.listen(socket);
@@ -152,7 +159,31 @@ async function checkAccess(pool: pg.Pool, who: ContentIdentity, kind: Kind, id: 
   });
 }
 
-export function registerDownloads(app: Express, pool: pg.Pool, onRefused: RefusalHook) {
+// For a scheduled link only the server chooses the saved controls. A notice
+// carries no right to download and cannot be reused for another dashboard.
+async function savedView(
+  pool: pg.Pool,
+  session: NonNullable<ReturnType<typeof sessionOf>>,
+  issuer: string | undefined,
+  id: number,
+  noticeId: number,
+) {
+  if (!issuer || session.viewAs) throw new HttpError(404, 'Not found');
+  const links = await inSnapshot(pool, (db) =>
+    dashboardNotices(db, session, issuer, [{ id: noticeId, kind: 'dashboard_ready' }]),
+  );
+  const link = links.get(noticeId);
+  if (!link || link.object.id !== id) throw new HttpError(404, 'Not found');
+  return presetView(link.detail);
+}
+
+export function registerDownloads(
+  app: Express,
+  pool: pg.Pool,
+  onRefused: RefusalHook,
+  issuer?: string,
+  rendererSocket = '/run/cubebi-renderer/renderer.sock',
+) {
   for (const [kind, path] of [
     ['dashboard', PATHS.dashboardDownload],
     ['report', PATHS.reportDownload],
@@ -163,7 +194,13 @@ export function registerDownloads(app: Express, pool: pg.Pool, onRefused: Refusa
         res.set('Cache-Control', 'no-store');
         const id = parseDbId(req.params.id);
         const input = (req.body ?? {}) as Body;
-        onlyKeys(input, kind === 'report' ? ['format'] : ['format', 'tile', 'search']);
+        const fromInbox = kind === 'dashboard' && Object.hasOwn(input, 'noticeId');
+        onlyKeys(
+          input,
+          kind === 'report' ? ['format'] : fromInbox ? ['format', 'noticeId'] : ['format', 'tile', 'search'],
+        );
+        if (fromInbox && typeof input.noticeId !== 'number') throw new HttpError(400, 'Invalid notice');
+        const noticeId = fromInbox ? parseDbId(String(input.noticeId)) : undefined;
         const { format, search } = input;
         if (
           (format !== 'png' && format !== 'pdf') ||
@@ -176,6 +213,7 @@ export function registerDownloads(app: Express, pool: pg.Pool, onRefused: Refusa
         const session = sessionOf(res);
         if (process.env.CUBEBI_RENDERER !== '1' || !session || !req.headers.cookie)
           throw new HttpError(503, 'Renderer unavailable');
+        const effectiveSearch = noticeId === undefined ? search : await savedView(pool, session, issuer, id, noticeId);
         if (busy) throw new HttpError(503, 'Renderer busy');
         const scope: Scope = {
           object: '/api/' + kind + 's/' + id,
@@ -187,13 +225,13 @@ export function registerDownloads(app: Express, pool: pg.Pool, onRefused: Refusa
         busy = true;
         res.once('close', () => tickets.revoke(ticket));
         try {
-          const file = await requestRender('/run/cubebi-renderer/renderer.sock', {
+          const file = await requestRender(rendererSocket, {
             kind,
             id,
             format,
             tile,
             ticket,
-            search,
+            search: effectiveSearch,
           });
           if (res.destroyed) return;
           // A second read checks that the session, projected object (including
@@ -205,6 +243,10 @@ export function registerDownloads(app: Express, pool: pg.Pool, onRefused: Refusa
           });
           if (!fresh.ok || snapshot(await fresh.json()) !== scope.snapshot)
             throw new HttpError(403, 'Download no longer available');
+          // Access to the dashboard alone is insufficient if the owner
+          // removed or replaced this schedule while rendering.
+          if (noticeId !== undefined && (await savedView(pool, session, issuer, id, noticeId)) !== effectiveSearch)
+            throw new HttpError(404, 'Not found');
           if (res.destroyed) return;
           await writeRecord(pool, { actor: actorOf(res), action: kind + '.download', objectId: id });
           res.attachment(kind + '-' + id + (tile ? '-tile-' + tile : '') + '.' + format).send(file);

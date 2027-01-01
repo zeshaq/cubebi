@@ -7,6 +7,8 @@ import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import { registerInbox } from './dist/routes/inbox.js';
+import * as downloads from './dist/routes/downloads.js';
+import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
@@ -42,6 +44,7 @@ app.use(requirePermission(ROUTE_TABLE,()=>{}));
 registerDeliveries(app,pool,config,()=>{});
 registerInbox(app,pool,config.provider.issuer,!!config.aiAgentSecret);
 registerModelDrafts(app,pool,config);
+const files = downloadFixture({app,pool,issuer:config.provider.issuer,downloads,fetchLocal:globalThis.fetch});
 app.use(finalErrorHandler);
 const server=app.listen(0,'127.0.0.1');
 const localFetch=globalThis.fetch;
@@ -511,6 +514,7 @@ try{
   await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
     [owner,{...notice,view:dashboardForm.view}]),{code:'23514'});
   await assert.rejects(pool.query("UPDATE report_deliveries SET email=true WHERE dashboard_id=$1",boardId),{code:'23514'});
+  await files.verify({server,dashboard,noticeId:notices[0].id,view:dashboardForm.view,revoke,grant});
   // A fresh scheduled run gets a second link. An access loss removes both
   // views and the next run stops, even after a previous successful manual run.
   await due();
@@ -570,6 +574,7 @@ try{
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();
+  files.close();
   await boss.stop();
   await pool.end();
 }

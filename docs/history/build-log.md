@@ -11680,3 +11680,9 @@ Local tests replayed both published reports and rejected mismatched revisions, m
 After validating a standalone view, an administrator can [preview a measure and optional grouping](/guide/semantic-model#try-a-query-before-saving). Cube runs the existing public names under the current session. The table shows draft names and up to ten rows.
 
 The isolated database test checked aliases across both views. Desktop and narrow browser tests checked the live member names on the request and the draft name on the result. They also covered a refused query, an empty result after retry and clearing old data on edit. Draft compilation and publication remain separate.
+
+## 2027-01-01 · Download a scheduled dashboard from the Inbox
+
+[PDF and PNG](/guide/downloads#download-a-scheduled-view) use the saved controls and the recipient’s current permissions. Only a file request invokes the renderer. The worker stores no attachment.
+
+The isolated database test withheld the file after access or controls changed during rendering. The browser tests checked the notice ID, a failed request and marking the first successful transfer as read. A separate run used network-isolated Chromium and synthetic results to render both formats. All seven queries ran for each export and the saved 90-day filter reached the data request.

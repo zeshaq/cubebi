@@ -24,6 +24,14 @@ refresh before trying again.
 
 A file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
 
+## Download a scheduled view
+
+In **Inbox**, find **Dashboard ready** and choose **PDF** or **PNG** beside **Saved view with current data**. These buttons require an enabled renderer and the download permission. Opening the link first lets you check the dashboard before exporting it.
+
+CubeBI uses the controls saved with the schedule. It queries data when you request the file. A relative date range such as the last 90 days moves with the date. Edits in another browser tab have no effect. The worker sends a private link, so there is no stored file or email attachment.
+
+If a download fails, refresh the Inbox. A later publication, replaced schedule, change of role or lost access can invalidate the notice. A file that you already downloaded stays on your device.
+
 ## Enable on one Linux Docker host
 
 Start with an initialized development checkout, its private environment file and the usual backup.
@@ -63,4 +71,4 @@ interface beyond loopback. The platform and renderer communicate through Unix so
 A temporary in-memory ticket lets the renderer request the signed-in identity, one content
 object and the Cube reads used by the page. The platform keeps the session cookie, checks
 the effective identity on each request and revokes the ticket on completion or disconnect.
-These tickets are for interactive downloads only. Scheduled delivery needs a separate identity flow.
+The same interactive checks apply to downloads from the Inbox. The platform verifies the notice, successful run, schedule, published version, saved controls and recipient again before returning a file. Unattended rendering would need a separate identity flow.

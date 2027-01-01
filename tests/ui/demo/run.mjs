@@ -504,6 +504,56 @@ async function journey() {
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
     assert.deepEqual(read.at(-1), { through: 8 });
+    // Delivery links use current data and the saved view from this notice.
+    // A shared dashboard or an expired entry cannot offer a delivery download.
+    const group = 'main [role=group][aria-label="Download dashboard Sales overview"]';
+    assert.equal(await page.count(group),0);
+    const ready = api.get('/api/inbox').items.find(item => item.id === 6);
+    const priorRead = ready.readAt;
+    const writes = read.length;
+    me.permissions.push('content.download');
+    me.downloads = true;
+    ready.readAt = null;
+    api.get('/api/inbox/unread').count = 1;
+    try {
+      await page.goto('#/inbox');
+      await page.waitFor(() => document.body.innerText.includes('Saved view with current data'), 'Inbox download controls');
+      assert.equal(await page.count('main [role=group][aria-label^="Download"]'),1);
+      await checkContrast(page,'Inbox download controls');
+      await page.noOverflow();
+      await page.eval(() => {
+        const original = window.fetch;
+        window.files = [];
+        window.transfers = [];
+        HTMLAnchorElement.prototype.click = function () { window.files.push(this.download); };
+        window.fetch = async (url, init) => {
+          if (!String(url).endsWith('/download')) return original(url,init);
+          window.transfers.push([new URL(url,location.href).pathname, JSON.parse(init.body)]);
+          if (window.transfers.length === 1)
+            return new Response('{"error":"Not found"}',{status:404,headers:{'Content-Type':'application/json'}});
+          return new Response('fixture');
+        };
+      });
+      await page.click(group + ' button','PDF');
+      await page.waitFor(() => document.body.innerText.includes('Please refresh the Inbox.'),'unavailable download');
+      assert.equal(read.length,writes);
+      assert.deepEqual(await page.eval(() => window.files),[]);
+      await page.click(group + ' button','PNG');
+      await page.waitFor(() => window.files.length === 1 && !document.querySelector('.inbox-dashboard-row .list-main')
+        .innerText.includes('Unread'), 'download marked read');
+      assert.deepEqual(read.at(-1),{ids:[6]});
+      await page.click(group + ' button','PDF');
+      await page.waitFor(() => window.files.length === 2, 'second download');
+      assert.deepEqual(await page.eval(() => window.files),['dashboard-1.png','dashboard-1.pdf']);
+      assert.deepEqual(await page.eval(() => window.transfers), ['pdf','png','pdf']
+        .map(format => ['/api/dashboards/1/download',{format,noticeId:6}]));
+      assert.equal(read.length,writes+1);
+    } finally {
+      me.permissions.pop();
+      delete me.downloads;
+      ready.readAt = priorRead;
+      api.get('/api/inbox/unread').count = 0;
+    }
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');
