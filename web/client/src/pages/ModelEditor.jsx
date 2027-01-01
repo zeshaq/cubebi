@@ -38,16 +38,18 @@ function AffectedItem({ kind, id, details }) {
 
   return (
     <li>
-      {(!href || alert) && label}
-      {alert && href && ' · '}
-      {href && <a href={href} target="_blank" rel="noopener noreferrer"
-        aria-label={`${alert ? 'report' : kind} #${targetId} (opens in a new tab)`}>
-        {alert ? <code>report #{targetId}</code> : label}
-      </a>}
-      {sql ? <strong> · Review SQL</strong> : Array.isArray(members) && members.length > 0 &&
-        <span> · Matched <code>{members.join(', ')}</code></span>}
+      <span>
+        {(!href || alert) && label}
+        {alert && href && ' · '}
+        {href && <a href={href} target="_blank" rel="noopener noreferrer"
+          aria-label={`${alert ? 'report' : kind} #${targetId} (opens in a new tab)`}>
+          {alert ? <code>report #{targetId}</code> : label}
+        </a>}
+      </span>
+      {sql ? <strong>Review SQL</strong> : Array.isArray(members) && members.length > 0 &&
+        <span><span className="muted small">Matched </span><code>{members.join(', ')}</code></span>}
       {Number.isSafeInteger(activeDeliveries) && activeDeliveries > 0 &&
-        <strong className="small"> · {activeDeliveries} active {activeDeliveries === 1 ? 'delivery' : 'deliveries'}</strong>}
+        <strong className="small">{activeDeliveries} active {activeDeliveries === 1 ? 'delivery' : 'deliveries'}</strong>}
     </li>
   );
 }
@@ -91,14 +93,14 @@ function Impact({ result, starts, busy, onPage }) {
               : <span className="muted">None</span>}
           </div>
         ))}
-        <section aria-labelledby="affected-heading">
+        <section className="model-editor-matches" aria-labelledby="affected-heading">
           <h3 id="affected-heading">Affected content ({affected.length}{affectedTruncated ? '+' : ''})</h3>
           {(page > 1 || affectedNext) && <nav className="model-editor-pages" aria-label="Affected content">
             <Button disabled={busy || page === 1} onClick={() => onPage(starts.slice(0, -1))}>Previous</Button>
             <span role="status">Page {page}</span>
             {affectedNext && <Button disabled={busy} onClick={() => onPage([...starts, affectedNext])}>Next</Button>}
           </nav>}
-          {affected.length ? <ul key={page} className="model-editor-affected" tabIndex={0} aria-labelledby="affected-heading">
+          {affected.length ? <ul role="list" key={page} className="model-editor-affected" tabIndex={0} aria-labelledby="affected-heading">
             {affected.map(({ kind, id }) => (
               <AffectedItem key={`${kind}-${id}`} kind={kind} id={id} details={affectedDetails?.[`${kind}:${id}`]} />
             ))}

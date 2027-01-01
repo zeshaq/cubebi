@@ -129,7 +129,9 @@ try{
     await request('PUT',withExample,403,route,'viewer');
     const qualified=view+'.'+member;
     const measure = view==='sales' ? 'sales.revenue' : 'orders_overview.count';
-    const used=await content('Member reference','json',{measures:[measure],filters:[{member:qualified,operator:'set'}]});
+    const related=view+'.'+certifiedMember;
+    const used=await content('Member reference','json',{measures:[measure],filters:[
+      {member:qualified,operator:'set'},{member:related,operator:'set'}]});
     const [{id:alert}]=(await pool.query(`INSERT INTO report_alerts(report_id,owner_sub,measure,rule)
       VALUES ($1,'impact',$2,'{"kind":"level","is":"above","line":10}') RETURNING id`,[used.id,measure])).rows;
     const board = async (name,doc,published) => (await pool.query(
@@ -140,6 +142,27 @@ try{
     await pool.query('INSERT INTO dashboard_items(dashboard_id,report_id) VALUES ($1,$2)',[published,used.id]);
     const control=await board('Draft control',{widgets:[{type:'filter',member:qualified}]},false);
     const live=await board('Published control',{widgets:[{type:'field-switcher',members:[qualified]}]},true);
+    // Several reports and controls can explain one dashboard. Each field and
+    // each delivery must count once. Nothing from a private schedule is shown.
+    await pool.query("UPDATE dashboards SET draft=$1 WHERE id=$2",[
+      {widgets:[{type:'filter',member:qualified},{type:'chart',report:used.uid}]},published]);
+    const issuer = config.provider.issuer;
+    const tracking = async (id, subscriber, state='active', site=issuer) => {
+      await pool.query("INSERT INTO schedules(kind,target_id,owner_sub,issuer,form,state,next_run_at) VALUES('delivery',$1,$2,$3,'{}',$4,now()+interval '1 day')",
+        [id,subscriber,site,state]);
+    };
+    for (const [subscriber,state,site] of [
+      ['private-active-1','active',issuer],['private-active-2','active',issuer],['private-paused','paused',issuer],
+      ['private-old-site','active','old-site'],['private-no-job',null,issuer],['private-mismatch','active',issuer],
+    ]) {
+      const {rows:[{id}]}=await pool.query("INSERT INTO report_deliveries(report_id,owner_sub,issuer,email,prompt) VALUES ($1,$2,$3,false,'private prompt') RETURNING id",
+        [used.id,subscriber,site]);
+      if (state) await tracking(id,subscriber==='private-mismatch'?'different':subscriber,state,site);
+    }
+    const {rows:[dashboardDelivery]}=await pool.query(
+      "INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,email,prompt,dashboard_version,dashboard_view,dashboard_context) VALUES ($1,'private-subscriber',$2,false,'',1,'country=private_view','{}') RETURNING id",
+      [published,issuer]);
+    await tracking(dashboardDelivery.id,'private-subscriber');
     const preview=async()=>request('POST',edit,200,route,'admin');
     const result=await preview();
     assert.deepEqual(result.removed,[qualified]);
@@ -155,6 +178,22 @@ try{
       {kind:'report',id:used.id},{kind:'sql-review',id:sql.id},
     ]);
     assert.equal(result.affectedNext,null);
+    const details = fields => ({
+      ['alert:'+alert]:{reportId:used.id,members:fields},
+      ['dashboard:'+hidden]:{members:fields,activeDeliveries:0},
+      ['dashboard:'+published]:{members:fields,activeDeliveries:1},
+      ['dashboard:'+control]:{members:[qualified],activeDeliveries:0},
+      ['dashboard:'+live]:{members:[qualified],activeDeliveries:0},
+      ['report:'+used.id]:{members:fields,activeDeliveries:2},
+      ['sql-review:'+sql.id]:{members:[],activeDeliveries:0},
+    });
+    assert.deepEqual(result.affectedDetails,details([qualified]));
+    assert.doesNotMatch(JSON.stringify(result),/private[-_ ]|old-site/);
+    await request('POST',edit,403,route,'admin',{simulate:'yes'});
+    const checkPage = page => {
+      assert.deepEqual(Object.keys(page.affectedDetails).sort(),page.affected.map(r=>r.kind+':'+r.id).sort());
+      assert.doesNotMatch(JSON.stringify(page.affectedDetails),/private[-_ ]|old-site/);
+    };
     for (const after of [null,[],{},'123',{kind:'unknown',id:1},{kind:'dashboard',id:1,extra:1},
       ...[0,-1,1.5,'1',2147483648].map(id=>({kind:'report',id}))]) {
       await request('POST',{...edit,after},400,route,'admin');
@@ -164,8 +203,10 @@ try{
     await request('POST',{...edit,after:first},403,route,'developer');
     const second = await request('POST',{...edit,after:first},200,route,'admin');
     assert.deepEqual(second.affected,result.affected.slice(1));
+    checkPage(second);
     const end = await request('POST',{...edit,after:result.affected.at(-1)},200,route,'admin');
     assert.deepEqual(end.affected,[]);
+    assert.deepEqual(end.affectedDetails,{});
     assert.equal(end.affectedNext,null);
     for (const count of [100,101,102,202,203]) {
       const extra = await pool.query(`INSERT INTO reports(name,query_kind,query,owner_sub)
@@ -173,6 +214,7 @@ try{
         [{dimensions:[qualified]},count-result.affected.length]);
       const boundary=await request('POST',withExample,200,route,'admin');
       assert.deepEqual(boundary.certified,certified);
+      checkPage(boundary);
       assert.equal(boundary.affected.length,Math.min(count,101));
       assert.equal(boundary.affectedTruncated,count>101);
       assert.equal(boundary.sqlReviewRequired,true);
@@ -185,6 +227,7 @@ try{
         page=await request('POST',{...withExample,after:page.affectedNext},200,route,'admin');
         assert.equal(page.revision,source.revision);
         assert.deepEqual(page.certified,certified);
+        checkPage(page);
         assert.ok(page.affected.length>0);
         all.push(...page.affected);
       }
@@ -194,12 +237,15 @@ try{
     }
     const saved = await request('PUT',withExample,200,route,'admin');
     assert.deepEqual(saved.certified,certified);
+    assert.deepEqual(saved.affectedDetails,details([qualified,related].sort()));
     assert.ok(saved.previewMembers.some(m => m.draft === view+'.'+alias && m.live === qualified));
     assert.ok(saved.previewMembers.some(m => m.draft === view+'.renamed_'+certifiedMember && m.live === view+'.'+certifiedMember));
     assert.equal(saved.revision,source.revision+1);
     await request('POST',{...withExample,after:first},409,route,'admin');
     const restored = await request('POST',{yaml:source.original,revision:saved.revision},200,route,'admin');
     assert.deepEqual(restored.certified.affected,[]);
+    assert.deepEqual(restored.affectedDetails,{});
+    await pool.query("DELETE FROM schedules WHERE owner_sub='different' AND kind='delivery'");
     await pool.query("DELETE FROM dashboards WHERE owner_sub='impact'");
     await pool.query('DELETE FROM reports WHERE id=$1',[used.id]);
   }

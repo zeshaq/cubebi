@@ -14,6 +14,13 @@ afterEach(() => {
 
 describe('standalone model drafts', () => {
   const path = '/api/admin/model-drafts/';
+  const issuer = 'http://127.0.0.1:18550/auth/realms/cubebi';
+  const match = (ref: { kind: string; id: number }) => ({
+    ...ref,
+    reportId: null,
+    members: ref.kind === 'sql-review' ? [] : ['sales.revenue'],
+    activeDeliveries: ref.kind === 'report' ? 2 : 0,
+  });
   const source = (name: string) => readFile(new URL(`../../cube/model/views/${name}.yml`, import.meta.url), 'utf8');
 
   it.each(['sales', 'orders_overview'])('opens and validates the shipped %s view without saving', async (name) => {
@@ -25,7 +32,7 @@ describe('standalone model drafts', () => {
     const preview = await app.send(admin, 'POST', path + name, { yaml, revision: 0 });
     expect(preview).toMatchObject({
       status: 200,
-      body: { removed: [], added: [], revision: 0, affected: [], sqlReviewRequired: false },
+      body: { removed: [], added: [], revision: 0, affected: [], affectedDetails: {}, sqlReviewRequired: false },
     });
     expect(app.texts().some((sql) => sql.includes('INSERT INTO model_drafts'))).toBe(false);
   });
@@ -70,7 +77,7 @@ describe('standalone model drafts', () => {
     let draft: { source: string; revision: number } | undefined;
     app.answer = (sql, values) => {
       if (sql.includes('FROM model_drafts')) return { rows: draft ? [draft] : [] };
-      if (sql.includes('WITH affected_reports')) return { rows: affected };
+      if (sql.includes('affected_reports AS (')) return { rows: affected.map(match) };
       if (sql.includes('INSERT INTO model_drafts')) {
         draft = { source: String(values?.[2]), revision: Number(values?.[1]) };
         return { rowCount: 1 };
@@ -82,13 +89,25 @@ describe('standalone model drafts', () => {
     const preview = await app.send(admin, 'POST', route, first);
     expect(preview).toMatchObject({
       status: 200,
-      body: { removed: ['sales.revenue'], added: [], affected, revision: 0, sqlReviewRequired: true },
+      body: {
+        removed: ['sales.revenue'],
+        added: [],
+        affected,
+        revision: 0,
+        sqlReviewRequired: true,
+        affectedDetails: {
+          'dashboard:5': { members: ['sales.revenue'], activeDeliveries: 0 },
+          ['report:' + ID]: { members: ['sales.revenue'], activeDeliveries: 2 },
+          'sql-review:9': { members: [], activeDeliveries: 0 },
+        },
+      },
     });
-    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([
+    expect(app.seen.find((q) => q.text.includes('affected_reports AS ('))?.values).toEqual([
       ['sales.revenue'],
       102,
       null,
       null,
+      issuer,
     ]);
     const saved = await app.send(admin, 'PUT', route, first);
     expect(saved).toMatchObject({ status: 200, body: { revision: 1, affected } });
@@ -107,7 +126,7 @@ describe('standalone model drafts', () => {
     const admin = await app.session('admin');
     const yaml = (await source('sales')).replace('ordered_at, revenue, units', 'ordered_at, units');
     const rows = Array.from({ length: count }, (_, i) => ({ kind: 'report', id: i + 1 }));
-    app.answer = (sql) => (sql.includes('WITH affected_reports') ? { rows } : {});
+    app.answer = (sql) => (sql.includes('affected_reports AS (') ? { rows: rows.map(match) } : {});
     for (const method of ['POST', 'PUT']) {
       const result = await app.send(admin, method, path + 'sales', { yaml, revision: 0 });
       expect(result.status).toBe(200);
@@ -129,15 +148,16 @@ describe('standalone model drafts', () => {
     for (const cursor of [null, { ...after, id: 0 }, { ...after, kind: 'other' }, { ...after, limit: 100 }]) {
       expect((await app.send(admin, 'POST', route, { ...page, after: cursor })).status).toBe(400);
     }
-    expect(app.texts().some((q) => q.includes('WITH affected_reports') || q.includes('INSERT INTO model_drafts'))).toBe(
+    expect(app.texts().some((q) => q.includes('affected_reports AS (') || q.includes('INSERT INTO model_drafts'))).toBe(
       false,
     );
     expect((await app.send(admin, 'POST', route, page)).status).toBe(200);
-    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([
+    expect(app.seen.find((q) => q.text.includes('affected_reports AS ('))?.values).toEqual([
       ['sales.revenue'],
       102,
       'report',
       101,
+      issuer,
     ]);
   });
 

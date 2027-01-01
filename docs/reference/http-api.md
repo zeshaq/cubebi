@@ -291,6 +291,8 @@ Validation and save also return `previewMembers`, one pair of qualified names pe
 
 On both validation and save, `affected` contains up to 101 distinct references per page ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
 
+For the current page, `affectedDetails` maps each `kind:id` to details. For example, `"dashboard:42": {"members":["sales.city"],"activeDeliveries":2}` identifies the matched field and the number of active deliveries for this dashboard in the current issuer. Referenced report fields and controls are deduplicated. Alerts include a `reportId` in place of a delivery count. A `sql-review` entry has an empty member list and requires manual review. A response with no matches has an empty details object. Only the two original reference fields belong in the cursor.
+
 The separate `certified` object includes `checked` (number of eligible public examples in the shipped index), `affected` (an array of `{name, members}` with only the lost references) and `reviewRequired` (other shipped examples need offline review). This list is independent of the content limit. It covers both shipped views and excludes local configuration changes and conditional examples.
 
 When more matches follow, `affectedNext` is the last visible reference, for example `{"kind":"report","id":175}`. Otherwise it is null. To continue, repeat the validation `POST` with the same `yaml` and `revision` and set `after` to the returned reference. Omit `after` to start over. Each request reads current content. Revalidate from the start if the content changes during review. Invalid references and `PUT` with `after` return 400.
