@@ -11722,3 +11722,9 @@ Disposable PostgreSQL tests cover time-based and manual runs, stale changes, exp
 A reader can [preview dashboard details](/guide/jobs#add-a-private-dashboard-summary) and opt in to an AI summary when saving a schedule. Migration 0040 leaves existing deliveries unchanged. The worker checks the saved publication and every chart before generating an answer or sending a generic reminder. The Inbox checks them again when the reader opens the summary.
 
 An isolated PostgreSQL run confirmed that a report change during generation prevents both publication and the reminder. It also checked that a revoked grant stops the next tool exchange and a failed notice insert rolls back the answer. Browser checks exercised the provider change, opt-out and private read on desktop and narrow layouts with simulated data. [ADR 0084](/decisions/0084-dashboard-summaries) records the data shared with the provider.
+
+## 2027-01-02 · Compile a downloaded standalone view
+
+The [draft checker](/guide/semantic-model#compile-a-downloaded-view) runs the platform validator before it stages YAML for an isolated Cube instance. A renamed city field correctly failed the revenue-by-city example. A renamed date field initially selected a rollup that the new database had yet to build. Including city in the sales probes kept the queries on raw sample rows. Both views then passed with renamed fields, independent PostgreSQL totals and cost masking across seven sample identities.
+
+The browser shows the command after a saved download and clears it after an edit or failed revalidation. CI compiles a sample export and checks the reported aliases. The procedure leaves the installed model unchanged.

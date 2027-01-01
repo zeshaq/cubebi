@@ -701,6 +701,16 @@ To decode the current reference, run
 node -e "process.stdout.write(Buffer.from(require('./tests/ui/demo/sales-overview.json').png, 'base64'))" > sales-overview.png
 ```
 
+## Check a downloaded model view
+
+After building `platform`, run `scripts/check-model-draft.sh sales FILE.yml` or `scripts/check-model-draft.sh orders_overview FILE.yml` from the repository root with an [editor export](/guide/semantic-model#compile-a-downloaded-view). The file must be regular UTF-8 YAML, at most 64 KiB. The check rejects symbolic links and policy edits. It rebuilds the accepted model from the checkout and the permitted edits. It never mounts the download directory into a container.
+
+The script reads the image digests from the checkout. Its disposable PostgreSQL, Cube Store, Cube and test runner share a private loopback interface with no external network or published ports. The test uses the synthetic warehouse dated 2026-12-02, temporary credentials, the platform identity helper and no installed data volumes. It never reads the application `.env`. No agent or AI account is needed.
+
+The checker compares issued queries with independent totals from the warehouse. Country-scoped readers use Germany, all-country readers see the complete sample, and readers lacking both scopes must receive no rows. For each of seven ordinary identities, order counts by channel must match exactly and revenue by city must be within 0.05 of the reference total. Cost must be null for restricted readers and match within 0.05 for authorized finance readers. Each added alias gets a one-row query. The city dimension keeps the sales probes on the raw warehouse, so the check can run before a daily rollup exists.
+
+Run `node --test 'tests/model-draft/*.test.mjs'` to repeat the CI checks, including a real compiled export. The narrower `node --test tests/model-draft/draft.test.mjs` exercises the validator and result comparisons without Docker. Keep the full API access matrix for malformed identities, proxy and SQL coverage.
+
 ## Compare saved Chat evaluations
 
 Compare two complete DeepSeek runs already stored in `docs/history/evals/`. Choose **Actions → Compare saved standalone evaluations → Run workflow** on a reviewed branch. Enter each record name without `.json` and the full commit that produced the later results. The commit containing the documentation may be newer than the evaluated build.

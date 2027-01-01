@@ -58,7 +58,7 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Change the title or description (20 to 200 characters), remove or restore original includes in their original order, or change an allowed member alias. Keep at least one member in each join path. Avoid web addresses in descriptions and the reserved YAML values `true`, `false` and `null` as aliases. Keep join paths, prefixes, policy members, masking and access policies intact.
 - Choose **Validate** to see the added and removed names. Renaming a member removes its old name. The preview checks saved JSON queries, linked alerts, published dashboards, dashboard drafts and controls. Each Semantic SQL report is marked `sql-review` because its dependencies are unknown. The preview shows up to 101 matches per page. **101+** means more matches follow. Choose **Next** or **Previous** under **Affected content** to review the other pages. Browsing keeps unsaved edits intact. Run **Validate** again after content changes to start from the latest list. A text match can be incidental. Check other consumers, including SQL, controls and external exports, separately.
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
-- Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
+- Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Use the command shown after download to [compile the saved draft](#compile-a-downloaded-view). Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
 ### Review affected content
 
@@ -72,13 +72,29 @@ After **Validate** or **Save draft**, choose **Try a query**. Pick one measure a
 
 For example, rename the `product` alias in `sales` to `item` and validate. Choose `sales.revenue` and group by `sales.item`. The table uses the draft name `sales.item` for the current `sales.product` values. Changing a selection clears the table. Editing the YAML clears the preview until you validate again.
 
-The preview only translates public names. It cannot test a changed calculation, compile the draft, or establish that the new files will deploy. Check that the installed model matches the bundled original before interpreting a result. Use the [separate copy checks](#check-certified-queries) to test the exported YAML.
+The preview only translates public names. It cannot test a changed calculation, compile the draft, or establish that the new files will deploy. Check that the installed model matches the bundled original before interpreting a result. Use the [separate copy checks](#compile-a-downloaded-view) to test the exported YAML.
 
 ### Check certified queries
 
 **Validate** and **Save draft** show a separate **Certified queries** section, even when the content list has reached 101 matches. For example, renaming `sales.city` to `sales.town` leaves the shipped `revenue-by-city` example referring to `sales.city`. Restore the original member or update the example as part of the same reviewed change.
 
 The editor checks the public examples shipped with this build across both views. It lists only affected example names and the members they would lose. This works with AI off. Examples with audience restrictions or unsupported queries need offline review. Check any local changes to the agent configuration separately. The preview does not compile the changed model or run the queries.
+
+### Compile a downloaded view
+
+Check a saved view before you change any files in Git. Use a trusted checkout matching the original model, Docker and Node 22. From the repository root, build the platform once and run the command shown under **Verify the downloaded draft**. For example, to check the sales view in your Downloads folder, run
+
+```sh
+npm --prefix platform ci
+npm --prefix platform run build
+scripts/check-model-draft.sh sales "$HOME/Downloads/sales.yml"
+```
+
+For the other view use `orders_overview` and its downloaded file. Replace the quoted path if needed. Docker may need to fetch the pinned images on first use. The script starts its own temporary sample database, Cube and Cube Store. It leaves your running installation and the source files unchanged.
+
+The check compiles the approved YAML, tests new aliases and compares the two shipped certified queries with PostgreSQL totals for seven sample identities. It also checks restricted rows and masked cost values. For example, renaming `sales.product` to `sales.item` should print `Queried sales.item.` Renaming `sales.city` breaks the revenue-by-city example. The command reports the missing field and exits before starting the database.
+
+A successful run covers the exported view and the [specified sample checks](/reference/testing#check-a-downloaded-model-view). Review other reports, custom examples and calculations separately.
 
 ### Review a downloaded view
 
