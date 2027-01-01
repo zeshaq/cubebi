@@ -11782,3 +11782,9 @@ Both sample views passed Git checks in disposable repositories. The tests applie
 The [query preview](/guide/semantic-model#try-a-query-before-saving) can show the latest ten periods for a date field under its draft name. Choosing another interval clears the result. A new query runs only on request.
 
 Tests cover all five intervals, dates excluded by the current metadata, renamed measures and dimensions, rejected selections and the ten-row limit. Desktop and narrow browser runs exercise a monthly result, switching to quarters and returning to an aggregate. A separate run matched all 105 combinations of three measures, five intervals and seven sample identities against PostgreSQL, including masked cost and empty results.
+
+## 2027-01-02 · Preserve edits when two administrators change the same view
+
+The [conflict review](/guide/semantic-model#resolve-a-save-conflict) shows changes from the same starting revision. It suggests matching or independent line edits and leaves ambiguous changes for manual review. Continuing updates the local editor. The server still checks the revision on every validation and save.
+
+Desktop and narrow browser checks cover a failed read, a changed original, a second conflicting edit, manual resolution and a concurrent identical save. On disposable PostgreSQL, the stale write failed and the reviewed version retained both field changes. Only successful saves added audit entries.

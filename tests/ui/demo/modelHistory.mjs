@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { checkContrast } from './contrast.mjs';
+import { conflictJourney, conflictReply } from './modelConflict.mjs';
 import { modelIssueJourney } from './modelLocations.mjs';
 
 const current = 'views:\n  - name: sales\n    title: Sales by region\n    description: Orders, revenue and margin by region.\n';
@@ -9,6 +10,13 @@ export function modelHistoryFixture(req,res,url) {
   if (!active || url.pathname !== '/api/admin/model-drafts/sales') return false;
   const reply = data=>res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(data));
   const {revision, yaml, ahead}=active;
+  if (active.conflict) {
+    const send = (code, data) => res.writeHead(code, {'content-type':'application/json'}).end(JSON.stringify(data));
+    let text = '';
+    req.on('data', chunk => { text += chunk; });
+    req.on('end', () => conflictReply(active, req.method, text && JSON.parse(text), send, current));
+    return true;
+  }
   if (req.method==='GET') {
     if (!url.search) {
       reply({revision,yaml,original:current});
@@ -123,6 +131,7 @@ export async function modelHistoryJourney(page,api) {
     assert.deepEqual(active.writes,['POST','PUT']);
     await page.noOverflow();
     await modelIssueJourney(page, active);
+    await conflictJourney(page, active);
     console.log('Model history paging, comparison, mismatched response, unsaved edit protection and explicit save passed.');
   } finally {
     page.onDialog=null;

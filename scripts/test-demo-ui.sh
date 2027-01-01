@@ -16,7 +16,10 @@ test -s web/client/dist/index.html || { echo 'Build web/ first' >&2; exit 1; }
 image="cubebi-demo-ui:run-$$-$RANDOM"
 trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
 docker build -q --provenance=false -t "$image" - <tests/ui/Dockerfile
+# The two complete browser journeys take about 110 seconds together on
+# a development machine. Allow room for slower runners. Individual waits
+# in the browser driver still enforce their own deadlines.
 docker run --rm --init --network none --user "$(id -u):$(id -g)" --read-only \
   --cap-drop ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
   -v "$PWD/tests/ui:/ui:ro" -v "$PWD/web/client/dist:/client:ro" -v "$PWD/scripts/seed-demo.sh:/seed-demo.sh:ro" \
-  "${mount[@]}" "$image" timeout -s KILL 120 node /ui/demo/run.mjs "$@"
+  "${mount[@]}" "$image" timeout -s KILL 180 node /ui/demo/run.mjs "$@"

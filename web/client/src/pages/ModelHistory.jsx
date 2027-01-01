@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import Button from '../ui/Button.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import { draftDiff } from './draftDiff.js';
+import DraftChanges from './DraftChanges.jsx';
 import './ModelHistory.css';
 
 function validPage(data, before) {
@@ -21,30 +22,6 @@ function validPage(data, before) {
     nextBefore === limit);
 }
 
-// A large replacement can have tens of thousands of short lines. Bound the
-// highlighted elements and keep the complete source in one text node.
-function Changes({ diff }) {
-  const rows = [];
-  let before = 0;
-  let after = 0;
-  for (const { kind, text } of diff.lines) {
-    if (kind !== 'add') before++;
-    if (kind !== 'remove') after++;
-    if (kind === 'same') continue;
-    const number = kind === 'add' ? after : before;
-    rows.push(<span className={`model-history-${kind}`} key={rows.length}>
-      {kind === 'add' ? '+ ' : '− '}{number}{'  '}{text}
-    </span>);
-    if (rows.length === 200) break;
-  }
-  return <>
-    {diff.simplified && <p className="muted small">Simplified comparison for a large change.</p>}
-    {diff.added + diff.removed > rows.length &&
-      <p className="muted small">Showing the first {rows.length} line changes. The complete revision is below.</p>}
-    <pre tabIndex={0} aria-label="YAML line changes">{rows}</pre>
-  </>;
-}
-
 function Review({ selected, savedYaml, revision, disabled, onUse }) {
   const heading = useRef(null);
   const changed = selected.yaml !== savedYaml;
@@ -61,7 +38,7 @@ function Review({ selected, savedYaml, revision, disabled, onUse }) {
       <h3 ref={heading} tabIndex={-1}>Revision {selected.revision}</h3>
       {changed ? <>
         <p>YAML lines compared with {baseline} · +{diff.added} added · −{diff.removed} removed</p>
-        <Changes diff={diff} />
+        <DraftChanges diff={diff} />
       </> : <p>Identical to {baseline}.</p>}
       <details>
         <summary>Revision {selected.revision} YAML</summary>
@@ -125,7 +102,7 @@ function HistoryPanel({ path, savedYaml, revision, disabled, onUse }) {
 
   return (
     <div className="model-history-panel">
-      {ahead && <p role="alert">A newer draft is available. Copy any edits you want to keep, then use Reload latest before using a revision.</p>}
+      {ahead && <p role="alert">A newer draft is available. Validate to compare your unsaved edits, or reload the latest draft before using a revision.</p>}
       <div role="status">{pending && (disabled ? 'History paused.' :
         pending.number ? `Loading revision ${pending.number}…` : 'Loading revision history…')}</div>
       {failure && (failure.refused ? <NoAccess compact /> : <>

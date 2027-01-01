@@ -1,5 +1,6 @@
 // Exercise model history in the disposable standalone API and PostgreSQL.
 import assert from 'node:assert/strict';
+import { reconcileDraft } from '../../web/client/src/pages/modelReconcile.js';
 
 export async function modelHistory({pool,request,owner}) {
   const path='/admin/model-drafts/sales';
@@ -91,5 +92,28 @@ export async function modelHistory({pool,request,owner}) {
   }
   assert.deepEqual(pages,Array.from({length:41},(_,i)=>41-i));
   assert.equal((await read('?history=1&before=1')).revisions.length,0);
+  // Two tabs worked from one revision. The losing tab must compare with a
+  // fresh read and explicitly write against it, never retry the old PUT.
+  const base = await read();
+  const mine = { revision: base.revision, yaml: base.yaml.replace('title: Sales', 'title: Regional sales') };
+  const theirs = base.yaml.replace(/description: .*/, 'description: Sales and discounts by product and region.');
+  assert.notEqual(mine.yaml, base.yaml);
+  assert.notEqual(theirs, base.yaml);
+  await write('PUT', { revision: base.revision, yaml: theirs });
+  await write('PUT', mine, 409);
+  const latest = await read();
+  assert.equal(latest.revision, base.revision + 1);
+  assert.equal(latest.original, base.original);
+  const reviewed = reconcileDraft(base.yaml, mine.yaml, latest.yaml);
+  assert.equal(reviewed, theirs.replace('title: Sales', 'title: Regional sales'));
+  const nextEdit = { revision: latest.revision, yaml: reviewed };
+  assert.equal((await write('POST', nextEdit)).yaml, reviewed);
+  assert.equal((await read()).yaml, latest.yaml);
+  const combined = await write('PUT', nextEdit);
+  assert.equal(combined.revision, latest.revision + 1);
+  assert.equal(combined.yaml, reviewed);
+  await write('PUT', nextEdit, 409);
+  assert.equal((await records()).length, before.length + 3);
+  console.log('Concurrent draft comparison retained both edits and audited only successful saves.');
   console.log('Standalone draft authors, view isolation, revision paging, audit rollback and restoration as a new revision passed.');
 }
