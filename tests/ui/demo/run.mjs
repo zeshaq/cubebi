@@ -94,8 +94,14 @@ const server = createServer((req, res) => {
     });
   }
   if (path === '/api/reports/7/alerts/15/check' && req.method === 'POST') {
+    if (checked === 2) {
+      return res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Report changed' }));
+    }
+    const latest = { checkedAt: `2026-12-15T10:0${checked}:00.000Z`, answer: 'holds', fired: checked++ === 0 };
+    const checks = [latest, ...(alerts[0].checks || [])];
+    alerts[0].checks = checks;
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      checkedAt: '2026-12-15T10:00:00Z', timeZone: 'UTC', answer: 'holds', fired: checked++ === 0,
+      ...latest, timeZone: 'UTC', checks,
       numbers: { period: '2026-12-14T00:00:00.000', value: 135 },
     }));
   }
@@ -258,9 +264,29 @@ async function journey() {
       await page.waitFor(expected => document.querySelector('.alert-check strong')?.textContent === expected,
         'alert verdict', { args: [title] });
       assert.ok((await page.text('.alert-check')).includes('Value 135'));
+      assert.ok((await page.text('.alert-check')).includes('15 above the threshold'));
     }
     await checkContrast(page, 'Manual check');
+    await page.click('details summary', 'Alerts');
+    await page.waitFor(() => !document.querySelector('.alert-check'), 'private check result closed');
+    await page.click('details summary', 'Alerts');
+    const history = 'details details';
+    await page.click(history + ' summary', 'Check history (2) · Still matching for sales.revenue · Above 120');
+    await page.waitFor(() => document.querySelector('details details[open] ol'), 'check history opened');
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('details details li')].map(item =>
+      [item.querySelector('time').dateTime, item.textContent.split(' · ').at(-1)])), [
+      ['2026-12-15T10:01:00.000Z', 'Still matching'], ['2026-12-15T10:00:00.000Z', 'New match'],
+    ]);
+    assert.equal(await page.eval(() => !!document.querySelector('.alert-check')), false);
+    assert.ok(!(await page.text(history)).includes('Value 135'));
+    assert.equal(checked, 2);
+    await checkContrast(page, 'Alert history');
     await page.noOverflow();
+    page.allowStatus('/api/reports/7/alerts/15/check', 409);
+    await page.click('details button', 'Check now for sales.revenue, alert 15');
+    await page.waitFor(() => document.querySelector('details [role=alert]') && !document.querySelector('details details'),
+      'stale history hidden on conflict');
+    await page.click('details button', 'Try again');
     await page.click('details button','Remove alert 15 for sales.revenue');
     await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
     assert.deepEqual(alerts,[]);

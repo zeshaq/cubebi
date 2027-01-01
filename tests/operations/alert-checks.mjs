@@ -37,6 +37,12 @@ try {
   const post = (suffix, body, user='watcher', country='France') => fetch(url + suffix, {
     method: 'POST', headers: {user, country, 'content-type':'application/json'}, body: JSON.stringify(body),
   });
+  const list = async (user='watcher', country='France') => {
+    const response = await fetch(url, { headers: { user, country } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return (await response.json()).items;
+  };
   const create = async rule => {
     const response = await post('', {measure:'sales.revenue', rule});
     assert.equal(response.status, 201);
@@ -51,9 +57,24 @@ try {
   const level = await create({kind:'level', is:'above', line:10});
   await assert.rejects(pool.query("UPDATE report_alerts SET earlier='[[1]]' WHERE report_id=$1", [id]), { code: '23514' });
   assert.equal((await post(level, {}, 'other')).status, 404);
+  const outcomes = [];
+  assert.deepEqual((await list())[0].checks, []);
   for (const [n, fired] of [[9,false],[12,true],[13,false],[null,false],[11,false],[8,false],[15,true]]) {
-    assert.equal((await check(level, n)).fired, fired);
+    const result = await check(level, n);
+    assert.equal(result.fired, fired);
+    outcomes.unshift({ checkedAt: result.checkedAt, answer: n === null ? 'no-data' : n > 10 ? 'holds' : 'holds-not', fired });
+    assert.deepEqual(result.checks, outcomes);
   }
+  assert.deepEqual((await list())[0], {
+    id: Number(level.split('/')[1]), measure: 'sales.revenue', rule: { kind: 'level', is: 'above', line: 10 }, checks: outcomes,
+  });
+  assert.deepEqual(await list('other'), []);
+  assert.deepEqual(await list('report-owner'), []);
+  assert.deepEqual((await list('watcher', 'Spain'))[0].checks, []);
+  await pool.query(`UPDATE reports SET query=query || '{"limit":15}'::jsonb WHERE id=$1`, [id]);
+  assert.deepEqual((await list())[0].checks, []);
+  await pool.query(`UPDATE reports SET query=query - 'limit' WHERE id=$1`, [id]);
+  assert.deepEqual((await list())[0].checks, outcomes);
   const unusual = await create({kind:'unusual'});
   for (const n of [100, 102, null, 98, 101, 99, 103, 97, 100]) {
     assert.equal((await check(unusual, n)).reason, n === null ? 'no-rows' : 'too-few-values');
@@ -67,7 +88,14 @@ try {
   const saved = async () => (await pool.query(
     'SELECT earlier FROM report_alerts WHERE report_id=$1 AND id=$2',[id,unusual.split('/')[1]])).rows[0].earlier;
   assert.deepEqual(await saved(), Array.from({length:30}, (_,i) => i));
-  assert.equal((await check(unusual, 9, 'Spain')).numbers.earlier, 0);
+  const items = await list();
+  assert.deepEqual(items[0].checks, outcomes);
+  assert.equal(items[1].checks.length, 30);
+  const changed = await check(unusual, 9, 'Spain');
+  assert.equal(changed.numbers.earlier, 0);
+  assert.deepEqual(changed.checks, [{ checkedAt: changed.checkedAt, answer: 'no-data', fired: false }]);
+  assert.deepEqual((await list())[1].checks, []);
+  assert.deepEqual((await list('watcher', 'Spain'))[1].checks, changed.checks);
   assert.deepEqual(await saved(), [9]);
 
   // Both requests see the same crossing before either can store a result.
@@ -87,7 +115,12 @@ try {
     assert.equal(arrived, 2);
     assert.deepEqual(pair.map(r => r.status).sort(), [200,409]);
     const winner = pair.find(r => r.status === 200);
-    assert.equal((await winner.json()).fired, true);
+    const winning = await winner.json();
+    assert.equal(winning.fired, true);
+    const checks = (await list())[0].checks;
+    assert.deepEqual(checks, winning.checks);
+    assert.equal(checks.length, outcomes.length + 2);
+    assert.equal(checks.filter(c => c.fired).length, 3);
   } finally {
     clearTimeout(timer);
     block = undefined;
@@ -104,7 +137,8 @@ try {
   } finally {
     block = undefined;
   }
-  console.log('Alert series, cap, identity change, concurrent check and revocation passed.');
+  assert.equal((await fetch(url, { headers: { user: 'watcher', country: 'France' } })).status, 403);
+  console.log('Alert history, cap, identity change, concurrent check and revocation passed.');
 } finally {
   server.close();
   await pool.end();

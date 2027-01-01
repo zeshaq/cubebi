@@ -33,6 +33,33 @@ describe('manual saved alert checks', () => {
     expect(app.values(ALERT_SQL.save)?.slice(0, 4)).toEqual([ID, 'made-up-sub-viewer', 16, 0]);
     expect(app.records()).toEqual([['alert.check', 'ok', 'report', String(ID), JSON.stringify({ alert_id: 16 })]]);
   });
+  it('lists only the owner’s dated outcomes and hides them as soon as the report changes', async () => {
+    const s = await app.session('viewer');
+    const response = await app.send(s, 'POST', path, {});
+    const { checkedAt } = response.body as { checkedAt: string };
+    expect(new Date(checkedAt).toISOString()).toBe(checkedAt);
+    const save = app.values(ALERT_SQL.save)!;
+    const definition = { id: 16, measure: 'made.up', rule: { kind: 'level', is: 'above', line: 0 } };
+    const row = { ...definition, basis: save[4], check_state: save[5], earlier: [123456] };
+    app.answer = (sql, values) => (sql === ALERT_SQL.list ? { rows: [row] } : (app.world.answer(sql, values) ?? {}));
+    const list = () => app.raw(s, 'GET', `/api/reports/${ID}/alerts`);
+    const shown = await list();
+    expect(shown.headers['cache-control']).toBe('no-store');
+    expect(shown.body).toEqual({
+      items: [{ ...definition, checks: [{ checkedAt, answer: 'holds', fired: true }] }],
+      measures: ['made.up'],
+      reason: null,
+      viewAs: false,
+    });
+    expect(response.body).toMatchObject({ checks: [{ answer: 'holds', fired: true }] });
+    app.world.reports[0]!.query = { measures: ['made.up'], limit: 1 };
+    expect((await list()).body).toMatchObject({ items: [{ ...definition, checks: [] }] });
+    app.world.reports[0]!.query_kind = 'sql';
+    expect((await list()).body).toMatchObject({ items: [{ ...definition, checks: [] }] });
+    app.world.grants = [];
+    expect((await list()).status).toBe(403);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
   it('rejects a missing or unowned condition before Cube, even for admins', async () => {
     const s = await app.session('admin');
     app.answer = (sql, values) => (sql === ALERT_SQL.check ? { rows: [] } : (app.world.answer(sql, values) ?? {}));

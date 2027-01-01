@@ -11617,3 +11617,9 @@ The owner lifted the feature freeze and deferred [R19](/runbooks/standalone-v1-a
 ## 2027-01-01 · Separate answering and review costs for standalone evaluations
 
 The offline estimate used Flash rates for both roles and assumed twelve answering calls plus a review for every trial. Both previews now model [the standalone evaluation](/history/evals/2027-01-01-calendar) with up to four Flash calls per trial and V4 Pro only for the 66 eligible reviews. The fixture run uses the same model pair and budget calculation. Tests cover a one-nanodollar shortfall, definitive numerical failures and rejected paid requests. Actual offline spending is zero.
+
+## 2027-01-01 · Show the last 30 checks for each report alert
+
+[Report alerts](/guide/report-alerts#check-history) list dates and outcomes, including checks with no data. The immediate result explains the size of a match. Closing the panel clears those numbers. Previous installations keep their numerical baseline and start recording outcomes at the next successful check. A different query, role, country or group hides the previous history.
+
+The isolated database test covered a competing check, revocation and the 30-entry limit. The browser test now expects a deliberate conflict on the check endpoint and verifies that stale history disappears. Desktop and narrow layouts passed. Daily checks and linked notifications are separate work under 4.5.4.

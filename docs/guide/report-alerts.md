@@ -1,16 +1,16 @@
 # Report alerts
 
-Save a condition on one measure of a report, then check it by hand. **There is no schedule and no notification yet:** a check only shows its result to you.
+Save a condition on one measure of a report, then check it by hand. Only you can see your checks. They run on demand and send no notifications.
 
 1. Open **Reports**. Choose the report or, if its name opens Explore, choose **View report**.
 2. Expand **Alerts** below the chart or table. Choose a measure and a condition, then save.
-3. Choose **Check now** beside a saved condition to test it. Review or remove saved conditions in the same panel. To change one, remove it and save the replacement.
+3. Choose **Check now** beside a saved condition to test it. Expand **Check history** beside that condition to review earlier checks. You can also remove saved conditions in this panel. To change one, remove it and save the replacement.
 
 Viewers can save alerts too. Your conditions are private, even on a shared report. Each person can save 20 alerts across reports they can open. Losing access frees capacity. Restoring access makes the old rules visible again, and you may need to remove some before adding more. An Admin using **View as** sees an empty list and must leave that mode to make changes. The audit log records the action and the report and alert IDs without the rule or measure.
 
 ## Checking a saved condition
 
-Each check runs the saved query with your current access. Temporary chart filters have no effect. The check time uses your browser's clock.
+Each check runs the saved query with your current access. Temporary chart filters have no effect. The server records the time each check began. Your browser displays it in your local time zone.
 
 - For reports grouped by time, CubeBI uses the last complete period in the report’s time zone. The result shows when that period started. For example, checking monthly sales in June compares May with April.
 - For a single number, CubeBI uses the saved date range and compares the result with earlier readings. The first check establishes a baseline for changes.
@@ -18,6 +18,16 @@ Each check runs the saved query with your current access. Temporary chart filter
 **New match** means the condition just became true. Further matches show **Still matching** until a **Not matching** result resets the alert. **No data** leaves that state unchanged. Changes to the underlying query or data identity can start a new baseline.
 
 For unusual values, the result shows the number of earlier values, the median and the median absolute deviation (MAD). For example, a median of 100 and MAD of 5 give a usual range of 85 to 115. A value of 115 is inside the range.
+
+A match shows how far the value crossed the threshold or usual range. For example, a value of 135 on an **Above 120** rule is 15 above the threshold. If a 10% fall was required and the measure fell 12.5%, the change exceeded the target by 2.5 percentage points.
+
+## Check history
+
+Expand **Check history** to see up to 30 completed checks for one condition, newest first. You can see the latest outcome even when the history is collapsed. **No data** counts as a completed check. Failed requests add no entry.
+
+The history shows times and outcomes only. Closing **Alerts** clears the detailed numbers from the panel. Reopening it loads your current conditions and history without running another check. Earlier installations start recording history at the next check and keep the existing comparison baseline.
+
+You need current access to the report. If the saved query, your role, groups or country no longer match the previous check, its history stays hidden. The next successful check under changed settings starts a new history and baseline. Removing a condition deletes its history.
 
 ## Choosing a condition
 
