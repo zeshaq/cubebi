@@ -1,4 +1,5 @@
 import DownloadButtons from '../components/DownloadButtons.jsx';
+import TileCsv from '../components/result/TileCsv.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
 import ExportContent from '../components/dashboard/ExportContent.jsx';
@@ -230,7 +231,7 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlight, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ dashboardId, dashboardUpdatedAt, item, cycle, view, widget, onPick, onDrill, highlight, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
@@ -328,6 +329,11 @@ function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlig
       <div className="tile-row">
         {!paper && !editing && allowed && dashboardId && resultSet && !stopped && !loading &&
           <DownloadButtons kind="dashboard" id={dashboardId} tile={item.id} />}
+        {!paper && !editing && allowed && !!dashboardId && !busy && !stopped && !error &&
+          !bindings.error && !rewritten.error && query && (sql ? !!query.sql : queryReady(item.report.query) && queryReady(query)) &&
+          loaded && resultSet && JSON.stringify(loaded) === JSON.stringify(query) && resultSet.rawData().length > 0 &&
+          <TileCsv dashboardId={dashboardId} dashboardUpdatedAt={dashboardUpdatedAt} item={item}
+            resultSet={resultSet} loaded={loaded} cycle={cycle} />}
         {fresh && (
           <span className="tile-fresh muted small">
             <time dateTime={fresh.iso} title={new Date(fresh.iso).toLocaleString()}>{fresh.text}</time>
@@ -919,7 +925,8 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile dashboardId={address.temporary || d.published_version === 0 ? null : id} paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
+      ? <Tile dashboardId={address.temporary || d.published_version === 0 ? null : id} dashboardUpdatedAt={d.updated_at}
+          paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
           ? source => setDrill({ ...source, tile: widget?.id }) : undefined} cycle={cycle} view={view} widget={widget}
           onPick={!paper && !isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}

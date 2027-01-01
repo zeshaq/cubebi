@@ -4,7 +4,7 @@ import { freshness } from '../../format.js';
 import { lastRefreshTime } from '../useCubeQuery.js';
 import { csvName, toCsv } from './csv.js';
 
-function download(resultSet, name) {
+export function downloadCsv(resultSet, name) {
   const columns = resultSet.tableColumns().map(column => ({
     key: column.dataIndex ?? column.key,
     title: column.shortTitle || column.title || column.key,
@@ -26,7 +26,7 @@ export default function ResultTools({ resultSet, loadedAt, name }) {
     <div className="row muted small" data-result-tools>
       {fresh && <time dateTime={fresh.iso} title={new Date(fresh.iso).toLocaleString()}>{fresh.text}</time>}
       <Button variant="link" title="Download all loaded rows, including rows beyond the table preview"
-        onClick={() => download(resultSet, name)}>Download CSV</Button>
+        onClick={() => downloadCsv(resultSet, name)}>Download CSV</Button>
     </div>
   );
 }
