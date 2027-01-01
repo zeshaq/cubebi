@@ -1,5 +1,23 @@
 # Sourced only by scripts/verify.sh --ai-copy after slot and address checks.
 # This extra test writes synthetic threads and usage only on a disposable copy.
+# Docker can return from stop before --rm finishes releasing the image.
+# Wait only for the container we launched. Never force an image removal.
+remove_chat_fixture() {
+  local fixture_id=$1 image=$2
+  if [[ -n $fixture_id ]]; then
+    if ! docker container stop -t 3 "$fixture_id" >/dev/null 2>&1 &&
+      docker container inspect "$fixture_id" >/dev/null 2>&1; then
+      echo 'Could not stop the Chat fixture.' >&2
+      return 1
+    fi
+    for _ in {1..50}; do
+      docker container inspect "$fixture_id" >/dev/null 2>&1 || break
+      sleep 0.1
+    done
+  fi
+  if [[ -n $image ]]; then docker image rm "$image" >/dev/null; fi
+}
+
 verify_chat_copy() (
   set -euo pipefail
   [[ $P == "$(slot_copy_project "$SLOT")" && $P != cubebi ]] || {
@@ -30,10 +48,7 @@ verify_chat_copy() (
   tag="$P-test-chat-$(python3 -c 'import secrets; print(secrets.token_hex(8))'):local"
   finish_chat_copy() {
     local rc=$?
-    if [[ -n $fixture_id ]]; then
-      docker container stop -t 3 "$fixture_id" >/dev/null || rc=1
-    fi
-    if [[ -n $image ]]; then docker image rm "$image" >/dev/null || rc=1; fi
+    remove_chat_fixture "$fixture_id" "$image" || rc=1
     exit "$rc"
   }
   trap finish_chat_copy EXIT

@@ -11630,6 +11630,12 @@ The isolated database test covered a competing check, revocation and the 30-entr
 
 A clean rebuild found the Inbox catalogue check still expected three partial unique indexes. It now verifies the fourth index on the alert run ID and the updated notice constraints. The disposable PostgreSQL worker test exercised real queue dispatch with synthetic directory and Cube responses. It covered a disabled owner, changing access during a check, notification rollback, recovery, retention and deletion. Networkless Chromium checked the editor and linked notice at desktop and narrow widths. External notifications and production activation remain outside this change.
 
+## 2027-01-01 · Check Chat against a real sample Cube without a provider
+
+[The optional verification command](/guide/ai-check#check-chat-on-a-rehearsal-copy) first checks disabled Chat and administrator routes for refusals, writes and agent calls. A second process on the disposable platform runs the normal Chat routes with synthetic sessions. The agent uses a scripted model and executes its query against the sample Cube.
+
+Five identities exercised country filtering, finance access, a masked measure, an empty result, a Viewer without query tools and another user's thread. The first successful answer check exposed a cleanup race while Docker released the test image. The check now waits for its own container. A repeat passed and left no test container or image. The normal platform remained AI-off.
+
 ## 2027-01-01 · Preview affected certified queries in standalone view drafts
 
 Changing a member alias could leave a certified example referring to the old name. The [draft editor](/guide/semantic-model#check-certified-queries) now lists the example and its lost members on validation and save. A generated index keeps prompts, filters and restricted examples out of the platform build. The offline model check also verifies that the index matches the shipped examples.
