@@ -20,6 +20,7 @@ const aiChecks = [];
 let checked = 0;
 const loads = [];
 const read = [];
+let answerReads = 0;
 const copies = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
@@ -46,6 +47,10 @@ api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 let schedule = null;
+let dashboardDelivery=null;
+let dashboardDeliveryEnabled=true;
+const deliveryView='range=last%2090%20days';
+const dashboardStamp='2026-12-31T11:00:00.000Z';
 const modelYaml = 'views:\n  - name: sales\n';
 const editedModelYaml = modelYaml + '    title: Regional sales\n';
 const modelCursor = { kind: 'report', id: 307 };
@@ -84,11 +89,49 @@ const server = createServer((req, res) => {
       }));
     });
   }
+  if (path === '/api/dashboards/1/delivery' || path === '/api/dashboards/1/delivery/now') {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    return req.on('end', () => {
+      assert.equal(req.headers['x-cubebi-ai-provider'],undefined);
+      const answer = data => res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify(data));
+      if (req.method === 'PUT') {
+        const body=JSON.parse(raw);
+        const calendar=dashboardDelivery ? {every:'month',day:31} : {every:'week',days:[1,5]};
+        assert.deepEqual(body,{form:{...calendar,time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
+        dashboardDelivery = {form:body.form, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
+        return answer({ok:true});
+      }
+      if (req.method === 'POST') {
+        assert.deepEqual(JSON.parse(raw),{});
+        assert.equal(path,'/api/dashboards/1/delivery/now');
+        dashboardDelivery.manual = {requestId:'manual-dashboard',status:'ok'};
+        dashboardDelivery.lastStatus = 'ok';
+        return answer({ok:true,requestId:'manual-dashboard'});
+      }
+      if (req.method === 'DELETE') {
+        dashboardDelivery=null;
+        return answer({ok:true,cancelled:false});
+      }
+      return answer({enabled:dashboardDeliveryEnabled,delivery:dashboardDelivery});
+    });
+  }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
     return req.on('end', () => {
-      if (req.method === 'PUT') schedule = { ...JSON.parse(raw), aiProvider: req.headers['x-cubebi-ai-provider'], state: 'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      if (req.method === 'PUT') {
+        const body = JSON.parse(raw);
+        if (body.condition) {
+          assert.equal(body.reportVersion,4);
+          assert.equal(body.email,false);
+          assert.deepEqual(body.condition,{measure:'sales.revenue',rule:{kind:'level',is:'above',line:-1.5}});
+        } else assert.ok(!Object.hasOwn(body,'reportVersion'));
+        if (schedule?.conditionId && !body.condition) assert.equal(body.removeConditionId,schedule.conditionId);
+        else assert.ok(!Object.hasOwn(body,'removeConditionId'));
+        schedule = { ...body, conditionId:body.condition ? 29 : null, conditionCurrent:body.condition ? true : null,
+          aiProvider: req.headers['x-cubebi-ai-provider'], state:'active', nextRunAt:'2026-12-31T09:00:00Z' };
+      }
       if (req.method === 'POST') {
         if (schedule.prompt) assert.equal(req.headers['x-cubebi-ai-provider'], 'deepseek');
         schedule.lastStatus = 'queued';
@@ -100,7 +143,7 @@ const server = createServer((req, res) => {
         schedule = null;
         return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({ok:true,cancelled:true}));
       }
-      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, delivery:schedule}));
+      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, reportVersion:4, conditionMeasures:['sales.revenue'], delivery:schedule}));
     });
   }
   if (path.startsWith('/api/threads')) return chatFixture(req, res, path, api.get('/api/chat/status').aiProvider);
@@ -167,12 +210,13 @@ const server = createServer((req, res) => {
     req.on('data', chunk => { data += chunk; });
     return req.on('end', () => {
       read.push(JSON.parse(data));
-      api.get('/api/inbox/unread').count = 0;
+      api.get('/api/inbox/unread').count = read.at(-1).ids ? Math.max(0,api.get('/api/inbox/unread').count - 1) : 0;
       res.writeHead(204).end();
     });
   }
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (api.has(path) || path === '/cubejs-api/v1/load') {
+    if (path === '/api/inbox/8/answer') answerReads++;
     let body = api.get(path);
     if (path === '/api/reports' && url.searchParams.get('usage') === '1') body = body.map(r => ({ ...r, dashboards: [{ id: 1, name: dashboard.name }] }));
     if (path === '/api/query-log') queryId = url.searchParams.get('id');
@@ -336,26 +380,118 @@ async function journey() {
     await page.click('details button','Remove alert 15 for sales.revenue');
     await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
     assert.deepEqual(alerts,[]);
+    // A Viewer gets only the public timestamp, never editor revision fields.
+    api.set('/api/dashboards/1',{...dashboard,updated_at:dashboardStamp});
+    dashboardDeliveryEnabled=true;
+    dashboardDelivery=null;
+    const openSchedule=async () => {
+      await page.click('button[aria-label="Schedule Sales overview"]');
+      await page.waitFor(()=>document.querySelector('dialog[open] input[type="time"]')?.value==='09:00','dashboard delivery time');
+      assert.equal(await page.count('dialog[open] textarea'),0);
+      assert.ok(await page.eval(()=>!document.querySelector('dialog[open]').innerText.includes('Email report link')));
+    };
+    try {
+      await page.goto('#/dashboards/1?'+deliveryView);
+      await openSchedule();
+      const repeat='dialog[open] select[name=frequency]';
+      const weekday='.report-delivery-days input';
+      assert.equal(await page.eval(s=>document.querySelector(s).value,repeat),'day');
+      await page.choose(repeat,'Weekly');
+      await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===5,'default weekdays');
+      await page.eval(s=>{ for (const day of document.querySelectorAll(s+':checked')) day.click(); },weekday);
+      await page.waitFor(()=>document.body.innerText.includes('Select at least one day.') &&
+        [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Save schedule' && b.disabled),'no empty weekly schedule');
+      for (const i of [4,0]) await page.eval((s,n)=>document.querySelectorAll(s)[n].click(),weekday,i);
+      await page.waitFor(()=>document.body.innerText.includes('Every Monday and Friday at 09:00'),'weekday order');
+      await checkContrast(page,'Dashboard delivery');
+      await page.noOverflow();
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Run now'),'dashboard schedule saved');
+      assert.equal(dashboardDelivery.view,deliveryView);
+      assert.deepEqual(dashboardDelivery.form.days,[1,5]);
+      await page.click('dialog[open] button','Close');
+      await openSchedule();
+      await page.waitFor(()=>document.querySelectorAll('.report-delivery-days input:checked').length===2,'stored weekdays');
+      await page.choose(repeat,'Monthly');
+      await page.choose('dialog[open] select[name=month-day]','31');
+      await page.waitFor(()=>document.body.innerText.includes('31st of every month (last day of shorter months)') &&
+        [...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent.trim()==='Run now' && b.disabled),'review a short month before saving');
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule activated.') && document.body.innerText.includes('Run now'),'month saved');
+      assert.equal(dashboardDelivery.form.day,31);
+      await page.click('dialog[open] button','Close');
+      await page.goto('#/dashboards/1');
+      await openSchedule();
+      await page.waitFor(()=>document.body.innerText.includes('Run now uses the saved view'),'saved dashboard controls retained');
+      await page.click('dialog[open] button','Run now');
+      await page.waitFor(()=>document.body.innerText.includes('Manual run · The run finished successfully.'),'dashboard run');
+      assert.equal(dashboardDelivery.view,deliveryView);
+      dashboardDelivery.form={every:'week',days:[]};
+      dashboardDelivery.current=false;
+      dashboardDelivery.view=null;
+      dashboardDeliveryEnabled=false;
+      await page.click('dialog[open] button','Refresh');
+      await page.waitFor(()=>document.body.innerText.includes('The dashboard or your access changed.') &&
+        document.body.innerText.includes('Delivery is disabled.'),'disabled or stale dashboard schedule');
+      assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog button')].filter(b=>['Save schedule','Run now'].includes(b.textContent.trim())).every(b=>b.disabled)));
+      assert.ok(await page.eval(()=>document.body.innerText.includes('The saved schedule is invalid.')));
+      await page.click('dialog[open] button','Remove schedule');
+      await page.waitFor(()=>document.body.innerText.includes('cancel any queued run?'),'confirm dashboard removal');
+      await page.click('dialog[open] button','Remove schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule removed.'),'removed dashboard schedule');
+      assert.equal(dashboardDelivery,null);
+      await page.click('dialog[open] button','Close');
+    } finally {
+      api.set('/api/dashboards/1',dashboard);
+    }
     const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
+    me.role = 'explorer';
+    answerReads = 0;
+    const answerText = 'Private result\n<a href="https://example.test/">Plain text</a> ' + 'x'.repeat(350);
+    api.set('/api/inbox/8/answer', { answer: answerText, answeredAt: shared.updatedAt });
     api.get('/api/inbox').items = [
+      { ...shared, id: 8, kind:'report_answer',object:{kind:'report',id:7,name:'Sales report'} },
+      { ...shared, id: 7, readAt: shared.updatedAt, kind:'report_answer',object:null },
+      { ...shared, id: 6, readAt: shared.updatedAt, kind:'dashboard_ready',object:{kind:'dashboard',id:1,name:dashboard.name},detail:{view:deliveryView} },
+      { ...shared, id: 5, readAt: shared.updatedAt, kind:'dashboard_ready',object:null },
       { ...shared, id: 4, readAt: shared.updatedAt, kind: 'alert_fired', object: { kind:'report', id:7, name:'Sales report' },
         detail: { measure: 'sales.revenue', rule:{kind:'level', is:'above', line:120}, numbers:{ value:135 } } },
       { ...shared, id: 3, readAt: shared.updatedAt, kind: 'alert_fired', object: null },
       { ...shared, object: { kind: 'dashboard', name: dashboard.name, id: 1 } },
       { ...shared, id: 1, object: null },
     ];
-    api.get('/api/inbox/unread').count = 2;
+    api.get('/api/inbox/unread').count = 3;
     await page.goto('#/inbox');
-    await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 2 unread items']]);
+    await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 3 unread items']]);
     await checkContrast(page, 'Inbox');
     assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)),
-      ['#/reports/7', '#/dashboards/1']);
+      ['#/reports/7', '#/dashboards/1?'+deliveryView, '#/reports/7', '#/dashboards/1']);
+    assert.ok((await page.text('main .list')).includes('This dashboard is no longer available.'));
     assert.ok((await page.text('main .list')).includes('sales.revenue · 15 above the threshold'));
     assert.ok((await page.text('main .list')).includes('This alert is no longer available.'));
     await page.noOverflow();
+    assert.equal(answerReads,0);
+    assert.equal(await page.count('.inbox-answer-row'),1);
+    assert.ok((await page.text('main .list')).includes('This answer is no longer available.'));
+    await page.click('main button','Read answer');
+    await page.waitFor(()=>document.querySelector('.inbox-answer')?.textContent.includes('Private result') &&
+      !document.querySelector('.inbox-answer-row .list-main').innerText.includes('Unread'),'answer loaded and marked read');
+    assert.deepEqual(read.at(-1),{ids:[8]});
+    assert.equal(await page.count('.inbox-answer a'),0);
+    assert.equal(await page.eval(()=>document.querySelector('.inbox-answer').textContent),answerText);
+    await page.noOverflow();
+    await checkContrast(page,'Private report answer');
+    await page.click('main button','Hide answer');
+    await page.waitFor(()=>!document.querySelector('.inbox-answer'),'answer closed');
+    api.set('/api/inbox/8/answer',{});
+    await page.click('main button','Read answer');
+    await page.waitFor(()=>document.querySelector('.inbox-answer')?.textContent.includes('no longer available'),'access changed');
+    assert.ok(!(await page.text('main')).includes('Private result'));
+    assert.equal(answerReads,2);
+    await page.click('main button','Hide answer');
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
-    assert.deepEqual(read.at(-1), { through: 4 });
+    assert.deepEqual(read.at(-1), { through: 8 });
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');
@@ -569,6 +705,40 @@ async function journey() {
     await page.click('dialog[open] button', 'Save schedule');
     await page.waitFor(() => !document.querySelector('.report-delivery [role="alert"]') && document.body.innerText.includes('Run now'), 'new provider saved');
     assert.equal(schedule.aiProvider, 'deepseek');
+    // A matching prompt is private. Email, incomplete thresholds and stale
+    // conditions cannot turn it into an unconditional request by accident.
+    const toggle = '.prompt-condition input[type=checkbox]';
+    const threshold = '.prompt-condition input[type=number]';
+    const disabled = async label => page.eval(name =>
+      [...document.querySelectorAll('dialog[open] button')].find(b=>b.innerText===name)?.disabled, label);
+    await page.eval(s=>document.querySelector(s).click(),toggle);
+    await page.waitFor(()=>document.querySelector('.prompt-condition input[type=number]'),'prompt condition editor');
+    assert.ok(await disabled('Save schedule'));
+    await page.eval(()=>document.querySelector('dialog[open] input[type=checkbox]').click());
+    assert.ok(await disabled('Save schedule'));
+    await page.fill(threshold,'-1.5');
+    await page.waitFor(()=>document.body.innerText.includes('Only matching checks send'),'review conditional data disclosure');
+    assert.ok(await disabled('Run now'));
+    await checkContrast(page,'Conditional report prompt');
+    await page.noOverflow();
+    await page.click('dialog[open] button','Save schedule');
+    await page.waitFor(()=>document.querySelector('.prompt-condition input[type=number]')?.value==='-1.5' &&
+      [...document.querySelectorAll('dialog[open] button')].some(b=>b.innerText==='Run now' && !b.disabled),'saved conditional prompt');
+    assert.equal(schedule.conditionCurrent,true);
+    schedule.conditionResult={answer:'holds-not',checkedAt:'2027-01-01T12:00:00Z'};
+    await page.click('dialog[open] button','Refresh');
+    await page.waitFor(()=>document.body.innerText.includes('Condition did not hold. Analysis skipped.'),'explain skipped prompt');
+    Object.assign(schedule,{conditionCurrent:false,condition:null,conditionResult:null});
+    await page.click('dialog[open] button','Refresh');
+    await page.waitFor(()=>document.body.innerText.includes('The saved condition is out of date.'),'stale prompt');
+    assert.ok(await disabled('Save schedule'));
+    assert.ok(await disabled('Run now'));
+    assert.ok(await page.eval(s=>document.querySelector(s).checked,toggle));
+    await page.eval(s=>document.querySelector(s).click(),toggle);
+    await page.click('dialog[open] button','Save schedule');
+    await page.waitFor(()=>!document.body.innerText.includes('The saved condition is out of date.') &&
+      [...document.querySelectorAll('dialog[open] button')].some(b=>b.innerText==='Run now' && !b.disabled),'explicit condition removal');
+    assert.equal(schedule.conditionCurrent,null);
     await page.click('dialog[open] button', 'Run now');
     await page.waitFor(() => document.body.innerText.includes('Manual run · The run is queued'), 'queued summary');
     await page.click('dialog[open] button', 'Remove schedule');

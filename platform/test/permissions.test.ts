@@ -711,7 +711,7 @@ describe('the gate, for each role', () => {
     path: string;
     body?: unknown;
     permission: Permission;
-    reaches: 'disabled' | 'directory' | 'db' | 'cube' | 'none';
+    reaches: 'unavailable' | 'disabled' | 'directory' | 'db' | 'cube' | 'none';
     fresh?: boolean;
   }> = [
     { method: 'POST', path: '/api/auth/logout', permission: 'signed-in', reaches: 'none', fresh: true },
@@ -736,6 +736,8 @@ describe('the gate, for each role', () => {
     { method: 'HEAD', path: '/api/inbox', permission: 'signed-in', reaches: 'db' },
     { method: 'GET', path: '/api/inbox/unread', permission: 'signed-in', reaches: 'db' },
     { method: 'HEAD', path: '/api/inbox/unread', permission: 'signed-in', reaches: 'db' },
+    { method: 'GET', path: '/api/inbox/1/answer', permission: 'signed-in', reaches: 'unavailable' },
+    { method: 'HEAD', path: '/api/inbox/1/answer', permission: 'signed-in', reaches: 'unavailable' },
     { method: 'POST', path: '/api/inbox/read', body: { ids: [1] }, permission: 'signed-in', reaches: 'db' },
     { method: 'GET', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'HEAD', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
@@ -904,6 +906,11 @@ describe('the gate, for each role', () => {
     { method: 'PUT', path: '/api/reports/1/delivery', body: {}, permission: 'content.read', reaches: 'db' },
     { method: 'DELETE', path: '/api/reports/1/delivery', permission: 'content.read', reaches: 'db' },
     { method: 'POST', path: '/api/reports/1/delivery/now', body: {}, permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/dashboards/1/delivery', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/delivery', permission: 'content.read', reaches: 'db' },
+    { method: 'PUT', path: '/api/dashboards/1/delivery', body: {}, permission: 'content.read', reaches: 'db' },
+    { method: 'DELETE', path: '/api/dashboards/1/delivery', permission: 'content.read', reaches: 'db' },
+    { method: 'POST', path: '/api/dashboards/1/delivery/now', body: {}, permission: 'content.read', reaches: 'db' },
     { method: 'GET', path: '/api/admin/model-drafts/sales', permission: 'admin', reaches: 'db' },
     { method: 'HEAD', path: '/api/admin/model-drafts/sales', permission: 'admin', reaches: 'db' },
     { method: 'POST', path: '/api/admin/model-drafts/sales', body: {}, permission: 'admin', reaches: 'db' },
@@ -1147,6 +1154,7 @@ describe('the gate, for each role', () => {
         expect(a.body, label).not.toBe(JSON.stringify(ROLE_REFUSAL));
         if (c.reaches === 'directory') expect(a.status, label).toBe(503); // our directory token stub refuses every request
         if (c.reaches === 'disabled') expect(a.status, label).toBe(503);
+        if (c.reaches === 'unavailable') expect(a.status, label).toBe(404);
         if (c.reaches === 'db') expect(queries, `${label} reached the database`).toBeGreaterThan(0);
         if (c.reaches === 'cube') expect(cube.seen.length, `${label} reached Cube`).toBe(1);
         if (c.reaches === 'none') expect(a.status, label).toBe(200);

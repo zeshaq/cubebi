@@ -5,7 +5,7 @@ import type pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import { inTransaction } from '../db.js';
 import { catchUp, readSchedule, StoredScheduleError } from '../schedule.js';
-import { JobTimeout, retryDelay, runWithTimeout } from './policy.js';
+import { JobTimeout, retryDelay, runWithTimeout, StopDelivery } from './policy.js';
 
 const queue = 'cubebi';
 const sixHours = 6 * 60 * 60 * 1000;
@@ -153,7 +153,7 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       SELECT id FROM public.job_runs WHERE ended_at < now()-interval '90 days' ORDER BY id LIMIT 500)`);
     if (handlers.has('delivery')) {
       await db.query(
-        "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL WHERE answered_at<=now()-interval '1 day'",
+        "UPDATE report_deliveries SET answer=NULL,answer_context=NULL,answer_version=NULL,answered_at=NULL,answer_run_id=NULL WHERE answered_at<=now()-interval '1 day'",
       );
       for (const run of await prepareDeliveries(db)) {
         if (run.status === 'queued') await enqueue(db, boss, run.id);
@@ -296,12 +296,19 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
     });
   } catch (e) {
     await inTransaction(pool, async (db) => {
-      if (row.kind === 'alert' && e instanceof StopAlert) {
+      if ((row.kind === 'alert' && e instanceof StopAlert) || (row.kind === 'delivery' && e instanceof StopDelivery)) {
         await finishFailure(db, id, 'error');
         await db.query(
           `UPDATE schedules SET state='stopped',reason=$2,alert_state=NULL,updated_at=now()
-          WHERE id=$1 AND kind='alert' AND target_id=$3 AND owner_sub=$4 AND issuer=$5`,
-          [row.schedule_id, e.reason, row.target_id, row.person_sub, row.issuer],
+          WHERE id=$1 AND kind=$6 AND target_id=$3 AND owner_sub=$4 AND issuer=$5`,
+          [
+            row.schedule_id,
+            e instanceof StopAlert ? e.reason : 'no_access',
+            row.target_id,
+            row.person_sub,
+            row.issuer,
+            row.kind,
+          ],
         );
         return;
       }

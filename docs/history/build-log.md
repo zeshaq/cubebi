@@ -11642,4 +11642,23 @@ Changing a member alias could leave a certified example referring to the old nam
 
 Admins can also browse every affected content reference in pages of 101. The PostgreSQL test changed aliases on each shipped view, checked up to 203 matches across reports, alerts and dashboards, restored the original members and verified refusal for non-admins and stale revisions. SQL, runtime configuration changes and compilation still require separate review.
 
+## 2027-01-01 · Deliver a saved dashboard view to the reader’s Inbox
+
+[Personal dashboard schedules](/guide/jobs#schedule-a-dashboard) reuse the delivery queue. The browser checks the dashboard update time because readers do not receive editor revisions. The worker checks the published version and current access. Only two numeric references enter each Inbox record.
+
+The database test exercised both daily and immediate runs, changed permissions, a disabled account, failed notice insertion and removal. Each simulated occurrence now has a distinct time so two checks within a minute exercise two scheduled runs. The browser test saved a reader's controls, followed a manual run and removed a disabled schedule at both screen sizes. See [ADR 0079](/decisions/0079-dashboard-deliveries).
+
+Report and dashboard owners can now choose weekly or monthly delivery alongside daily delivery. The schedule dialog shows the selected weekdays and explains how shorter months work. The API rejects hourly delivery and invalid dates. Daily report alerts keep their existing calendar.
 The core API suite also runs the shipped orders by channel and revenue by city queries. On the disposable sample stack all 388 access checks passed, including comparisons with PostgreSQL under each test identity and its matching administrator preview. The sample content hash was unchanged.
+
+## 2027-01-01 · Read scheduled report answers in the Inbox
+
+[Private report answers](/guide/inbox#private-report-answers) now open on demand. A notice points to a specific successful run. The list contains no answer text and the server checks the owner’s current access again on opening.
+
+The isolated PostgreSQL worker tests covered expiry, access changes, replacement, a zero daily budget and failed notice insertion. The browser tests checked that long answers wrap, link-shaped text stays plain and reopening an unavailable answer clears the previous result. All model replies were simulated.
+
+## 2027-01-01 · Skip report analysis until a condition holds
+
+[Conditional prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) check a saved measure before requesting analysis. Skipped checks retire the earlier answer. Changing the report or access requires another review.
+
+The isolated worker counted model requests, reservations, mail submissions and answer notices. False and missing conditions made no model request or reservation. Repeated matches ran independently. Tests also covered access revoked during the check and an older tab trying to remove a newer condition. All model responses were simulated.

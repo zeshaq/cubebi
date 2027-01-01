@@ -10,6 +10,9 @@ export class JobTimeout extends Error {
   }
 }
 
+/** A personal delivery lost its saved access or its published dashboard changed. */
+export class StopDelivery extends Error {}
+
 /** Delay in milliseconds before the next attempt, after the given number of attempts have failed; null when no retry remains. */
 export function retryDelay(attempts: number): number | null {
   if (attempts === 1) return 60_000;

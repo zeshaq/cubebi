@@ -66,6 +66,17 @@ Cube connects as `cube_reader` to `db:5432/warehouse` inside Compose. First star
 
 For a different dataset, load tables into a separate warehouse schema on a development copy. Give `cube_reader` schema usage and read access only to the required tables. Define internal cubes, joins and a public view with explicit row and member policies in [the semantic model](/guide/semantic-model). Test the permitted and refused cases with different accounts before release. The [in-app editor](/guide/semantic-model#edit-a-view-draft) covers the two shipped views. Adding a source or changing a policy requires a repository change.
 
+## Test dashboard links locally
+
+Use a disposable standalone copy with synthetic data and local Keycloak. Leave mail and AI disabled. The [dashboard link worker](/decisions/0079-dashboard-deliveries) needs only the existing worker and delivery overlays.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml up -d --build --wait
+```
+
+Sign in as a reader, open a published dashboard, set a date range and [schedule the view](/guide/jobs#schedule-a-dashboard). Choose **Run now**. Check the manual result and open the Inbox link. Confirm the range and the reader's tile access. A second account must have no such link. Remove the schedule and check that the previous Inbox item is unavailable. Recreate the copy without the two overlays when finished.
+
 ## Enable daily report alerts
 
 Use a fresh standalone development copy with synthetic data, local Keycloak and a [report that qualifies](/guide/report-alerts#which-reports-qualify). Confirm the report includes all expected periods before testing. Keep mail and AI off. Apply the worker and delivery overlays before the alert overlay. This last overlay gives the worker the Cube signing secret for queries as the alert owner. Protect the worker like the platform.
@@ -162,7 +173,9 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
 
-In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for daily calls. Read the latest answer in the [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
+Before upgrading, stop the worker and back up the database. Apply migrations 0036 and 0037 with the matching platform and worker. They link future answers to their runs and add optional prompt conditions. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
+
+In **Reports → Schedule**, enter a short instruction such as “Summarize the two largest categories and flag missing data.” Save only when ready for recurring calls. Read the latest answer in the [Inbox](/guide/inbox#private-report-answers) or [schedule dialog](/guide/jobs#schedule-a-report) and verify it against the original report. For interactive workflows see [Chat](/guide/chat-history) and [slash workflows](/guide/agent-config#slash-workflows).
 
 ## Check a missing delivery
 

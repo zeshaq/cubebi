@@ -35,10 +35,38 @@ function alertFired({ object, detail, expired }) {
   };
 }
 
+function dashboardReady({ object, detail, expired }) {
+  const view = detail?.view;
+  if (expired || object?.kind !== 'dashboard' || !Number.isSafeInteger(object.id) || object.id < 1 ||
+      typeof object.name !== 'string' || !object.name.trim() || object.expired || detail?.expired ||
+      typeof view !== 'string' || view.length > 8000 || !/^[A-Za-z0-9._~!*'()%=&-]*$/.test(view)) {
+    return { title: 'This dashboard is no longer available.' };
+  }
+  return {
+    title: `Dashboard ready · ${object.name}`,
+    href: `#/dashboards/${object.id}${view ? '?' + view : ''}`,
+  };
+}
+
+function reportAnswer({ id, object, expired, detail }) {
+  if (expired || detail != null || !Number.isSafeInteger(id) || id < 1 ||
+      object?.kind !== 'report' || object.expired || !Number.isSafeInteger(object.id) || object.id < 1 ||
+      typeof object.name !== 'string' || !object.name.trim()) {
+    return { title: 'This answer is no longer available.' };
+  }
+  return {
+    title: `Report answer · ${object.name}`,
+    href: `#/reports/${object.id}`,
+    answerId: id,
+  };
+}
+
 export function notice(item) {
   if (!item || typeof item !== 'object') return { title: 'Notification' };
+  if (item.kind === 'report_answer') return reportAnswer(item);
   if (item.kind === 'job_failed') return jobFailed(item);
   if (item.kind === 'alert_fired') return alertFired(item);
+  if (item.kind === 'dashboard_ready') return dashboardReady(item);
   if (item.kind !== 'shared') return { title: 'Notification' };
   const object = item.object;
   if (!object || !Number.isInteger(object.id) || object.id < 1 || !Object.hasOwn(types, object.kind)) return { title: 'This shared item is no longer available.' };

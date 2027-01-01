@@ -37,6 +37,7 @@ import {
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import SharePanel from '../components/sharing/SharePanel.jsx';
 import PresetsMenu from '../components/dashboard/PresetsMenu.jsx';
+import ReportDelivery from '../components/ReportDelivery.jsx';
 import { canHighlight, completeAnswer } from '../components/interaction/highlightRules.js';
 import ValueMenu from '../components/interaction/ValueMenu.jsx';
 import DrillPanel from '../components/interaction/DrillPanel.jsx';
@@ -1222,6 +1223,9 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
             <Button onClick={address.resetPreview}>Reset chat view</Button>
           </> : <PresetsMenu key={id} id={id} view={address.encoded} apply={address.applyPreset} canWrite={roleWrites}
             canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />}
+          {!address.temporary && d.published_version !== 0 && typeof d.updated_at === 'string' &&
+            !currentMe()?.viewAs && !currentMe()?.governed &&
+            <ReportDelivery dashboard={d} view={address.encoded} />}
           {layout?.crossFilter && <label><input type="checkbox" checked={highlight}
             onChange={e => setHighlight(e.target.checked)} /> Highlight matches</label>}
         </div>

@@ -47,12 +47,20 @@ export default async function dashboard(t) {
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
     const highlight = await savedCrossFilter(t, page) ? ['Highlight matches'] : [];
     await tabOrder(t, page, 'demo-viewer', [
-      'Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', ...highlight,
+      'Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', `Schedule ${DEMO}`, ...highlight,
       ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]'),
     ]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
+    const trigger = `button[aria-label="Schedule ${DEMO}"]`;
+    await page.focus(trigger);
+    await page.press('Enter');
+    await page.waitFor(() => document.querySelector('dialog[open] .report-delivery-time'), 'dashboard delivery settings');
+    t.equal(await page.count('dialog[open] textarea'), 0, 'a dashboard link has no model prompt');
+    await page.press('Escape');
+    await page.waitFor(s => !document.querySelector('dialog[open]') && document.activeElement === document.querySelector(s),
+      'focus returns to the schedule button', { args: [trigger] });
   });
 
   await t.check('the donut\'s legend has the theme\'s text colour, and no two labels of a value axis overlap', async () => {

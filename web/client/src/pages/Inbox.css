@@ -1,0 +1,16 @@
+.list-row.inbox-answer-row {
+  flex-wrap: wrap;
+}
+
+.inbox-answer-row .list-main {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-answer {
+  flex: 0 0 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

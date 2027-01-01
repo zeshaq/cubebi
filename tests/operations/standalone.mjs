@@ -6,11 +6,13 @@ import { defaultProviderSettings } from './dist/config.js';
 import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
+import { registerInbox } from './dist/routes/inbox.js';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
 import { makeQueue, recover, tick, dispatch } from './dist/jobs/runner.js';
 import { requirePermission, ROUTE_TABLE } from './dist/permissions.js';
+import { configureSpend, spendLimits } from './dist/spend.js';
 import { finalErrorHandler } from './dist/errors.js';
 
 const pool = new pg.Pool({ connectionString: process.env.APP_DB_URL });
@@ -31,11 +33,14 @@ const app = express();
 app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
-  res.locals.session={username:'fixture',userSub:owner,viewAs:null,claims:{roles:[req.headers.role||'developer'],groups:[],country:null}};
+  res.locals.session={username:'fixture',userSub:req.headers.person||owner,
+    viewAs:req.headers.simulate?{role:'viewer',groups:[],country:null}:null,
+    claims:{roles:[req.headers.role||'developer'],groups:req.headers.group?[req.headers.group]:[],country:req.headers.country||null}};
   next();
 });
 app.use(requirePermission(ROUTE_TABLE,()=>{}));
 registerDeliveries(app,pool,config,()=>{});
+registerInbox(app,pool,config.provider.issuer,!!config.aiAgentSecret);
 registerModelDrafts(app,pool,config);
 app.use(finalErrorHandler);
 const server=app.listen(0,'127.0.0.1');
@@ -43,6 +48,9 @@ const localFetch=globalThis.fetch;
 const mail=[];
 nodemailer.createTransport=()=>({sendMail:async message=>mail.push(message),close(){}});
 let enabled=true,changed=false,turns=0;
+let observed = 12, afterCheck;
+const facts = [];
+const observe = (value,hook) => { observed=value; afterCheck=hook; };
 let directoryUnavailable=false,disableDuringSummary=false;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
@@ -52,10 +60,17 @@ globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
   if(url.endsWith('/load')){
     loads.push(init.headers['x-request-id']);
-    return Response.json({data:[{'sales.revenue':12}]});
+    if (afterCheck) {
+      const hook=afterCheck;
+      afterCheck=undefined;
+      await hook();
+    }
+    return Response.json({data:[{'sales.revenue':observed}]});
   }
   assert.equal(url,'http://agent:8080/turn');
   assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
+  const initial = JSON.parse(init.body).messages[0].content[0].text;
+  facts.push(JSON.parse(initial.slice(initial.indexOf('{'))).condition);
   if(++turns===2)changed=true;
   if(disableDuringSummary)enabled=false;
   return new Response([
@@ -75,11 +90,12 @@ try{
   const id=(await pool.query(`INSERT INTO reports(name,query,owner_sub) VALUES ('fixture','{"measures":["sales.revenue"]}','creator') RETURNING id`)).rows[0].id;
   await pool.query("INSERT INTO content_grants(report_id,principal_type,principal,level) VALUES ($1,'everyone','','view')",[id]);
   const path='/reports/'+id+'/delivery';
-  async function request(method,body,status=200,route=path,role='developer'){
+  async function request(method,body,status=200,route=path,role='developer',extra={}){
     const response=await localFetch('http://127.0.0.1:'+server.address().port+'/api'+route,{
-      method,headers:{'content-type':'application/json','x-cubebi-ai-provider':'deepseek',role},body:JSON.stringify(body)
+      method,headers:{'content-type':'application/json','x-cubebi-ai-provider':'deepseek',role,...extra},body:JSON.stringify(body)
     });
     if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
+    if(route.endsWith('/answer')) assert.equal(response.headers.get('cache-control'),'no-store');
     const result=await response.json();
     assert.equal(response.status,status,JSON.stringify(result));
     return result;
@@ -211,13 +227,64 @@ try{
   assert.equal(mail[0].to,'subscriber@example.test');
   assert.ok(mail[0].text.includes(origin+'/#/reports/'+id));
   assert.ok(!JSON.stringify(mail).includes('Private result'));
+  // The list may name the report, but only this owner can fetch the answer
+  // through a separate, current access check for the exact run.
+  const answersFor = async (role,extra) =>
+    (await request('GET',undefined,200,'/inbox',role,extra)).items.filter(item=>item.kind==='report_answer');
+  const firstAnswers = await answersFor();
+  assert.equal(firstAnswers.length,1);
+  const [answerNotice] = firstAnswers;
+  assert.deepEqual(answerNotice.object,{kind:'report',id,name:'fixture'});
+  assert.ok(!JSON.stringify(answerNotice).includes('Private result'));
+  assert.ok(!Object.hasOwn(answerNotice,'detail'));
+  const answerPath = '/inbox/'+answerNotice.id+'/answer';
+  const readAnswer = (status=200,role,extra)=>request('GET',undefined,status,answerPath,role,extra);
+  const unavailableAnswer = async (role,extra) => {
+    assert.deepEqual(await readAnswer(404,role,extra),{error:'Not found'});
+    for(const item of await answersFor(role,extra)) {
+      assert.equal(item.object,null);
+      assert.ok(!Object.hasOwn(item,'detail'));
+    }
+  };
+  const answerResult = await readAnswer();
+  assert.deepEqual(Object.keys(answerResult).sort(),['answer','answeredAt']);
+  assert.equal(answerResult.answer,'Private result');
+  assert.ok(Number.isFinite(Date.parse(answerResult.answeredAt)));
+  const storedAnswer = (await pool.query(
+    "SELECT n.detail,d.answer_run_id,d.id,d.answered_at FROM notices n CROSS JOIN report_deliveries d WHERE n.id=$1 AND d.owner_sub=$2",
+    [answerNotice.id,owner])).rows[0];
+  assert.deepEqual(storedAnswer.detail,{runId:storedAnswer.answer_run_id,deliveryId:storedAnswer.id});
+  assert.equal(typeof storedAnswer.answer_run_id,'number');
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES ($1,'report_answer',$2)",
+    [owner,storedAnswer.detail]),{code:'23505'});
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES ($1,'report_answer',$2)",
+    [owner,{...storedAnswer.detail,runId:1234567,answer:'Private result'}]),{code:'23514'});
+  for(const [role,extra] of [['viewer'],['admin'],['developer',{group:'new'}],['developer',{country:'FR'}],
+    ['developer',{person:'another'}],['admin',{simulate:'yes'}]]) await unavailableAnswer(role,extra);
+  for (const flag of ['CUBEBI_SCHEDULED_AI','CUBEBI_DELIVERIES']) {
+    process.env[flag]='false';
+    try { await unavailableAnswer(); } finally { process.env[flag]='true'; }
+  }
+  await pool.query("UPDATE report_deliveries SET answered_at=now()-interval '1 day' WHERE id=$1",[storedAnswer.id]);
+  await unavailableAnswer();
+  await pool.query("UPDATE report_deliveries SET answered_at=now() WHERE id=$1",[storedAnswer.id]);
+  await pool.query("UPDATE schedules SET state='paused' WHERE target_id=$1 AND kind='delivery'",[storedAnswer.id]);
+  await unavailableAnswer();
+  await pool.query("UPDATE schedules SET state='active' WHERE target_id=$1 AND kind='delivery'",[storedAnswer.id]);
+  await pool.query("DELETE FROM content_grants WHERE report_id=$1",[id]);
+  await unavailableAnswer();
+  await pool.query("INSERT INTO content_grants(report_id,principal_type,principal,level) VALUES ($1,'everyone','','view')",[id]);
+  assert.equal((await readAnswer()).answer,'Private result');
   await pool.query('UPDATE reports SET version=version+1 WHERE id=$1',[id]);
+  await unavailableAnswer();
   assert.equal((await request('GET')).delivery.answer,null);
   await request('PUT',body);
+  await unavailableAnswer();
   // Replacing a schedule cannot reset the per-report immediate run limit.
   await request('POST',{},409,path+'/now');
+  // Consecutive fixtures can run in one minute. Give each scheduled occurrence a distinct instant.
   const due=async()=>{
-    await pool.query("UPDATE schedules SET next_run_at=date_trunc('minute',now()) WHERE owner_sub=$1",[owner]);
+    await pool.query("UPDATE schedules SET next_run_at=date_trunc('milliseconds',now()) WHERE owner_sub=$1",[owner]);
     await tick(pool,boss,handlers);
     await dispatch(pool,boss,handlers);
   };
@@ -285,6 +352,41 @@ try{
   assert.equal(mail.length,2);
   assert.equal(mail[1].to,'subscriber@example.test');
 
+  // Finish two successful prompt-only runs of the same schedule. The older
+  // notice must never follow a newer answer, even on the very same report.
+  assert.equal((await answersFor()).length,1);
+  await request('PUT',{...body,email:false});
+  await due();
+  const [earlier]=await answersFor();
+  assert.ok(earlier.object);
+  assert.equal(earlier.object.id,id);
+  assert.equal((await request('GET',undefined,200,'/inbox/'+earlier.id+'/answer')).answer,'Private result');
+  await due();
+  const latestAnswers = await answersFor();
+  assert.equal(latestAnswers.length,3);
+  assert.equal(latestAnswers[0].object.id,id);
+  assert.equal(latestAnswers[1].object,null);
+  await request('GET',undefined,404,'/inbox/'+earlier.id+'/answer');
+  await pool.query("ALTER TABLE notices ADD CONSTRAINT fixture_summary CHECK (kind<>'report_answer') NOT VALID");
+  try { await due(); } finally { await pool.query('ALTER TABLE notices DROP CONSTRAINT fixture_summary'); }
+  assert.equal((await request('GET')).delivery.lastStatus,'failed');
+  assert.equal((await answersFor()).length,3);
+  const beforeLimit = turns;
+  const limits = spendLimits(pool);
+  configureSpend(pool,{...limits,userDailyUsd:0});
+  try { await due(); } finally { configureSpend(pool,limits); }
+  assert.equal(turns,beforeLimit);
+  assert.equal((await request('GET')).delivery.lastStatus,'failed');
+  assert.equal((await answersFor()).length,3);
+  assert.deepEqual((await pool.query('SELECT reason FROM model_limits WHERE user_sub=$1',[owner])).rows,[{reason:'day'}]);
+  await request('DELETE');
+  assert.ok((await answersFor()).every(n=>n.object===null));
+  console.log('Private answers, one-day expiry, changed access, disabled AI, budget refusal, replacement and failed notices passed.');
+
+  const { promptConditions } = await import('../tests/operations/prompt-conditions.mjs');
+  await promptConditions({pool,owner,request,due,observe,calls:()=>turns,facts,loads,mail,
+    manual:async()=>{ await tick(pool,boss,handlers); await dispatch(pool,boss,handlers); }});
+
   await request('PUT',emailOnly);
   await pool.query('DELETE FROM content_grants WHERE report_id=$1',[id]);
   await due();
@@ -331,6 +433,136 @@ try{
     }
     await pool.query('DELETE FROM reports WHERE id=$1',[report]);
   }
+  // Dashboard deliveries use the same queue and owner quota. No data query,
+  // provider, renderer or mail submission belongs to an Inbox link.
+  const beforeDashboard = [turns, loads.length, mail.length];
+  const dashboard = (await pool.query(
+    "INSERT INTO dashboards(name,owner_sub) VALUES('Regional sales','creator') RETURNING id,updated_at")).rows[0];
+  const dashboardPath = '/dashboards/'+dashboard.id+'/delivery';
+  const dashboardNow = dashboardPath+'/now';
+  const boardId = [dashboard.id];
+  const grant = () => pool.query(
+    "INSERT INTO content_grants(dashboard_id,principal_type,principal,level) VALUES ($1,'everyone','','view')",boardId);
+  const revoke = () => pool.query('DELETE FROM content_grants WHERE dashboard_id=$1',boardId);
+  const boardRequest = (method, payload, status=200, role, extra) =>
+    request(method,payload,status,dashboardPath,role,extra);
+  const saved = async (role, extra) => (await boardRequest('GET',undefined,200,role,extra)).delivery;
+  const inbox = async (role, extra) =>
+    (await request('GET',undefined,200,'/inbox',role,extra)).items.filter(item=>item.kind==='dashboard_ready');
+  const unavailable = async (role,extra) => {
+    const items = await inbox(role,extra);
+    assert.ok(items.length);
+    for (const item of items) {
+      assert.equal(item.object,null);
+      assert.ok(!Object.hasOwn(item,'detail'));
+    }
+  };
+  const dashboardForm = { form:body.form, view:'range=last%2090%20days', updatedAt:dashboard.updated_at.toISOString() };
+  await boardRequest('PUT',dashboardForm,403);
+  await grant();
+  assert.equal(await saved(),null);
+  for (const change of [{email:true},{prompt:'Explain'},{recipients:['other']},{view:'#next'},{view:null},{view:'x'.repeat(8001)}])
+    await boardRequest('PUT',{...dashboardForm,...change},400);
+  await boardRequest('PUT',{...dashboardForm,updatedAt:'old'},409);
+  await boardRequest('PUT',dashboardForm,409,'admin',{simulate:'yes'});
+  for (const form of [
+    {every:'hour',minute:0,timeZone:body.form.timeZone},
+    {...body.form,every:'week',days:[]},
+    {...body.form,every:'week',days:[1,1]},
+    {...body.form,every:'week',days:[5,1]},
+    {...body.form,every:'month',day:32},
+  ]) await boardRequest('PUT',{...dashboardForm,form},400);
+  assert.equal(await saved(),null);
+  for (const form of [{...body.form,every:'week',days:[1,5]},{...body.form,every:'month',day:31}]) {
+    await boardRequest('PUT',{...dashboardForm,form});
+    assert.deepEqual((await saved()).form,form);
+  }
+  await boardRequest('PUT',dashboardForm);
+  assert.equal((await saved()).view,dashboardForm.view);
+  assert.equal((await saved()).current,true);
+  assert.equal(await saved('admin',{person:'other'}),null);
+  assert.equal((await saved('viewer')).view,null);
+  assert.equal((await saved('viewer')).current,false);
+  await request('POST',{},409,dashboardNow,'viewer');
+  await request('POST',{email:true},400,dashboardNow);
+  const manual = await request('POST',{},200,dashboardNow);
+  await boardRequest('PUT',dashboardForm,409);
+  await recover(pool,boss,handlers);
+  await tick(pool,boss,handlers);
+  await dispatch(pool,boss,handlers);
+  assert.deepEqual((await saved()).manual,{requestId:manual.requestId,status:'ok'});
+  const notices = await inbox();
+  assert.equal(notices.length,1);
+  assert.deepEqual(notices[0].object,{kind:'dashboard',id:dashboard.id,name:'Regional sales'});
+  assert.deepEqual(notices[0].detail,{view:dashboardForm.view});
+  const notice = (await pool.query("SELECT detail FROM notices WHERE id=$1",[notices[0].id])).rows[0].detail;
+  assert.deepEqual(Object.keys(notice).sort(),['deliveryId','runId']);
+  assert.deepEqual(await inbox('admin',{person:'other'}),[]);
+  assert.deepEqual(await inbox('admin',{simulate:'yes'}),[]);
+  await unavailable('viewer');
+  await unavailable('developer',{country:'France'});
+  await unavailable('developer',{group:'finance'});
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
+    [owner,notice]),{code:'23505'});
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
+    [owner,{...notice,view:dashboardForm.view}]),{code:'23514'});
+  await assert.rejects(pool.query("UPDATE report_deliveries SET email=true WHERE dashboard_id=$1",boardId),{code:'23514'});
+  // A fresh scheduled run gets a second link. An access loss removes both
+  // views and the next run stops, even after a previous successful manual run.
+  await due();
+  assert.equal((await inbox()).length,2);
+  await revoke();
+  await unavailable();
+  await due();
+  await assertStopped();
+  await grant();
+  await unavailable();
+  await boardRequest('PUT',{...dashboardForm,view:''});
+  assert.equal((await saved()).view,'');
+  await unavailable();
+  await request('POST',{},409,dashboardNow);
+  changed=true;
+  await due();
+  changed=false;
+  await assertStopped();
+  await boardRequest('PUT',dashboardForm);
+  enabled=false;
+  await due();
+  enabled=true;
+  await assertStopped();
+  await boardRequest('PUT',dashboardForm);
+  // A failed Inbox insertion cannot leave a successful run or leak controls.
+  await pool.query("ALTER TABLE notices ADD CONSTRAINT fixture_mailbox CHECK (kind<>'dashboard_ready') NOT VALID");
+  try { await due(); } finally { await pool.query('ALTER TABLE notices DROP CONSTRAINT fixture_mailbox'); }
+  assert.equal((await saved()).lastStatus,'failed');
+  await unavailable();
+  await boardRequest('PUT',dashboardForm,200,'viewer');
+  changed=true;
+  await due();
+  assert.equal((await saved('viewer')).lastStatus,'ok');
+  assert.equal((await inbox('viewer'))[0].detail.view,dashboardForm.view);
+  await pool.query("UPDATE dashboards SET name='Updated region', updated_at=now() WHERE id=$1",boardId);
+  assert.equal((await saved('viewer')).current,false);
+  await unavailable('viewer');
+  await due();
+  await assertStopped();
+  changed=false;
+  await boardRequest('PUT',dashboardForm,409);
+  process.env.CUBEBI_DELIVERIES='false';
+  assert.equal((await boardRequest('GET')).enabled,false);
+  await boardRequest('PUT',dashboardForm,409);
+  await boardRequest('DELETE');
+  process.env.CUBEBI_DELIVERIES='true';
+  assert.equal(await saved(),null);
+  assert.deepEqual((await pool.query(`SELECT DISTINCT object_type,detail FROM audit_log
+    WHERE actor_sub=$1 AND action LIKE 'dashboard.delivery.%'`,[owner])).rows,[{object_type:'dashboard',detail:{}}]);
+  const fresh = (await pool.query("SELECT updated_at FROM dashboards WHERE id=$1",boardId)).rows[0];
+  await boardRequest('PUT',{...dashboardForm,updatedAt:fresh.updated_at.toISOString()});
+  await pool.query('DELETE FROM dashboards WHERE id=$1',boardId);
+  assert.equal((await pool.query('SELECT id FROM schedules WHERE owner_sub=$1',[owner])).rowCount,0);
+  await unavailable();
+  assert.deepEqual([turns,loads.length,mail.length],beforeDashboard);
+  console.log('Private dashboard links, current controls, manual and daily runs, access loss, failures and cleanup passed.');
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();

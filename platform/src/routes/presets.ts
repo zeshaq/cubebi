@@ -53,7 +53,7 @@ const shownPreset = (row: Pick<PresetRow, 'id' | 'name' | 'shared' | 'view'>) =>
   view: row.view,
 });
 
-function presetView(body: Body): string {
+export function presetView(body: Body): string {
   const view = body.view;
   if (typeof view !== 'string' || view.length > 8000 || !VIEW_PATTERN.test(view))
     throw new HttpError(400, 'view must contain at most 8000 valid URL query characters');

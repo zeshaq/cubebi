@@ -410,6 +410,11 @@ describe('the class of every entry of the permission table', () => {
       'PUT /api/reports/:id/delivery view report',
       'DELETE /api/reports/:id/delivery view report',
       'POST /api/reports/:id/delivery/now view report',
+      'GET /api/dashboards/:id/delivery view dashboard',
+      'HEAD /api/dashboards/:id/delivery view dashboard',
+      'PUT /api/dashboards/:id/delivery view dashboard',
+      'DELETE /api/dashboards/:id/delivery view dashboard',
+      'POST /api/dashboards/:id/delivery/now view dashboard',
       'GET /api/reports/:id/alerts view report',
       'HEAD /api/reports/:id/alerts view report',
       'POST /api/reports/:id/alerts view report',
@@ -587,6 +592,8 @@ describe('through the app', () => {
       const levels: (Level | null)[] = [null, 'view', 'edit', 'full'];
       for (const have of levels) {
         app.reset();
+        if (e.name.startsWith(method + ' /api/dashboards/:id/delivery'))
+          Object.assign(app.world.dashboards[0]!, { published_version: 1 });
         if (/\/(draft|restore|publish|versions|export)$/.test(e.name))
           Object.assign(app.world.dashboards[0]!, {
             revision: 1,
@@ -630,6 +637,7 @@ describe('through the app', () => {
   it('a refusal is recorded once per entry with its own name, HEAD included, and is never cached', async () => {
     app.world.grants = [];
     const s = await app.session('explorer');
+    Object.assign(app.world.dashboards[0]!, { published_version: 1 });
     for (const e of [...NEEDED, ...NEEDED]) await app.send(s, ...request(e.name));
     expect(app.audit.records.map((r) => `${r.action} ${String(r.objectId)} ${JSON.stringify(r.detail)}`)).toEqual(
       NEEDED.map((e) => `refused ${e.name} {"role":"explorer"}`),

@@ -203,6 +203,7 @@ async function main() {
       ['GET', '/api/chat/status'], ['GET', '/api/chat/menu'], ['DELETE', '/api/threads', {}], ['POST', '/api/threads/0/run', {}],
       ['GET', '/api/admin/model-drafts/sales'], ['PUT', '/api/admin/model-drafts/sales', {}], ['POST', '/api/admin/model-drafts/sales', {}],
       ['GET', '/api/reports/0/delivery'], ['PUT', '/api/reports/0/delivery', {}], ['DELETE', '/api/reports/0/delivery'], ['POST', '/api/reports/0/delivery/now', {}],
+      ['GET', '/api/dashboards/0/delivery'], ['PUT', '/api/dashboards/0/delivery', {}], ['DELETE', '/api/dashboards/0/delivery'], ['POST', '/api/dashboards/0/delivery/now', {}],
       ['GET', '/api/admin/usage'],
       ['GET', '/api/admin/ai/usage'],
       ['GET', '/api/threads'],

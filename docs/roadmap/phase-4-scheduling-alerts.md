@@ -11,9 +11,13 @@ anything on screen can be downloaded as an image or PDF.
 
 ## Standalone PostgreSQL
 
-The [local release](/runbooks/standalone) supports daily saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
+The [local release](/runbooks/standalone) supports daily, weekly and monthly saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
 
-The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed daily run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
+The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed scheduled run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
+
+[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. Other recipients and scheduled attachments remain open.
+
+For 4.7.1, standalone report prompts now [deliver the latest answer](/guide/inbox#private-report-answers) to the owner’s Inbox under the existing model spending limits. This covers saved reports. General scheduled Chat tasks and private thread history remain open.
 
 ## Epics and tasks
 
@@ -78,7 +82,7 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.7.1 | A scheduled prompt whose answer is delivered to a channel or the inbox, run as its owner, within spend limits | M | 3.3.2, 4.1.4 | ☐ |
-| 4.7.2 | Conditional tasks: run the prompt only when an alert-style condition holds | S | 4.7.1, 4.5.2 | ☐ |
+| 4.7.2 | [Conditional standalone prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) run only when an alert-style condition holds on the saved report. | S | 4.7.1, 4.5.2 | ✅ |
 | 4.7.3 | Optional AI summary at the top of a dashboard delivery | S | 4.4.1, 3.9.3 | ☐ |
 
 ### 4.8 Documentation and close-out
@@ -115,3 +119,6 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 
 - 2027-01-01 · For 4.5.4, added owner-only check history and crossing amounts on standalone reports. History follows the same access and query changes as the numerical baseline. No schedules or notifications were added.
 - 2027-01-01 · Completed standalone 4.5.4 with opt-in daily checks and private Inbox links. Tested independent manual checks, delayed runs, lost access, recovery and a failed notice write on an isolated database.
+- 2027-01-01 · For 4.4.1 and 4.4.2, added [private dashboard deliveries](/decisions/0079-dashboard-deliveries) with saved controls, immediate runs, access checks and cancellation. Tested a disabled account, revoked access, changed filters and failed Inbox writes on a copy.
+- 2027-01-01 · For 4.7.1, the Inbox can open a private report answer after a successful scheduled or manual delivery. The access and spending tests use simulated model replies.
+- 2027-01-01 · Completed 4.7.2 for standalone reports. Checked true, false and missing results, independent comparisons, changed access and rejection of a stale attempt to remove a condition.

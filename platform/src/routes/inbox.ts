@@ -12,6 +12,8 @@ import {
   type DashboardRow,
   type FolderPlaceRow,
 } from '../contentAccess.js';
+import { dashboardNotices } from '../jobs/dashboardDelivery.js';
+import { reportAnswers } from '../jobs/reportAnswer.js';
 import { alertNotices } from '../alerts/notice.js';
 import { inSnapshot } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
@@ -42,7 +44,24 @@ function validId(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_DB_ID;
 }
 
-export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string): void {
+export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string, scheduledAi = false): void {
+  const answerIssuer = () =>
+    scheduledAi && process.env.CUBEBI_DELIVERIES === 'true' && process.env.CUBEBI_SCHEDULED_AI === 'true'
+      ? alertIssuer
+      : undefined;
+  app.get(
+    PATHS.inboxAnswer,
+    wrap(async (req, res) => {
+      identity(res);
+      const id = parseDbId(req.params.id);
+      const issuer = answerIssuer();
+      if (!issuer) throw new HttpError(404, 'Not found');
+      const answers = await inSnapshot(pool, (db) => reportAnswers(db, sessionOf(res)!, issuer, [id], true));
+      const row = answers.get(id);
+      if (!row?.answer || !row.answered_at) throw new HttpError(404, 'Not found');
+      res.json({ answer: row.answer, answeredAt: row.answered_at });
+    }),
+  );
   app.get(
     PATHS.inboxUnread,
     wrap(async (_req, res) => {
@@ -101,6 +120,17 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string)
           return null;
         }
         const matches = await alertNotices(db, sessionOf(res)!, alertIssuer, rows);
+        const links = await dashboardNotices(db, sessionOf(res)!, alertIssuer, rows);
+        const answers = await reportAnswers(
+          db,
+          sessionOf(res)!,
+          answerIssuer(),
+          rows.filter((r) => r.kind === 'report_answer').map((r) => r.id),
+        );
+        function answerLink(id: number) {
+          const report = answers.get(id);
+          return { object: report ? { kind: 'report', id: report.id, name: report.name } : null };
+        }
         return rows.map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -111,7 +141,11 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string)
             ? { object: null, detail: r.detail }
             : r.kind === 'alert_fired'
               ? (matches.get(r.id) ?? { object: null })
-              : { object: resolve(r) }),
+              : r.kind === 'dashboard_ready'
+                ? (links.get(r.id) ?? { object: null })
+                : r.kind === 'report_answer'
+                  ? answerLink(r.id)
+                  : { object: resolve(r) }),
         }));
       });
       res.json({ items, viewAs: false });

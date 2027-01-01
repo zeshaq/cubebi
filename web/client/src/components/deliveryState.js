@@ -2,6 +2,18 @@ import { jobReason } from './jobReasons.js';
 
 const unfinished = new Set(['queued', 'running', 'waiting', 'held']);
 
+// A damaged schedule must remain removable, without silently running a replacement.
+export function deliveryCalendar(form) {
+  if (!form || !['day', 'week', 'month'].includes(form.every) ||
+    typeof form.time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(form.time) ||
+    typeof form.timeZone !== 'string' || !form.timeZone.trim()) return null;
+  if (form.every === 'month' && !(Number.isInteger(form.day) && form.day >= 1 && form.day <= 31)) return null;
+  if (form.every === 'week' && (!Array.isArray(form.days) || !form.days.length ||
+    !form.days.every((day, i) => Number.isInteger(day) && day >= 1 && day <= 7 && (!i || day > form.days[i - 1])))) return null;
+  const { every, time, timeZone } = form;
+  return { every, time, timeZone, ...(every === 'week' ? { days: form.days } : every === 'month' ? { day: form.day } : {}) };
+}
+
 export function deliveryState(saved) {
   const active = saved?.state === 'active';
   const busy = saved?.busy || unfinished.has(saved?.manual?.status);

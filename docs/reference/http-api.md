@@ -229,14 +229,42 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 }
 ```
 
+## Personal dashboard delivery
+
+Use `/api/dashboards/:id/delivery` with your own standalone session and view access to a published dashboard. Use normal CSRF protection for changes. The server derives the recipient, issuer and account context. View As and external identity providers cannot schedule deliveries.
+
+- `GET` returns `enabled` and a nullable `delivery`. An existing delivery has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
+- `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
+- `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
+- `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
+
+```json
+{
+  "form": { "every": "day", "time": "09:00", "timeZone": "Asia/Dhaka" },
+  "view": "range=last%2090%20days",
+  "updatedAt": "2027-01-01T08:00:00.000Z"
+}
+```
+
+A malformed request returns 400. A changed dashboard, unavailable worker configuration, concurrent run or full quota returns 409. Successful changes return `ok: true`. The limit of 20 personal deliveries covers reports and dashboards together.
+
 ## Personal report delivery
+
+Report and dashboard deliveries use the same calendar. Send a local time and named time zone with each form. Use `"every": "day"` for daily delivery. For weekly delivery set `"every": "week"` and include `"days": [1, 5]` for Monday and Friday, for example. Days must be unique and increasing from 1 (Monday) to 7 (Sunday). For monthly delivery set `"every": "month"` and include a `day` from 1 to 31. Shorter months use the last day. Hourly delivery and fields from other forms return 400.
 
 The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/reports/:id/delivery`. All methods require the caller's own session and view access to the report. The server derives the person and issuer from the session. The caller cannot set a recipient. The write methods require the usual CSRF protection.
 
 - `GET` returns `emailEnabled`, `aiEnabled` and `delivery`. When scheduled AI is enabled, `aiProvider` and `rowLimit` describe the current settings. The `delivery` field is null if there is no personal schedule. Otherwise it contains `form`, `email`, `prompt`, `state`, `nextRunAt`, `lastStatus` and `answer`. The fields `busy`, `recent` and `reason` describe availability. Display `nextRunAt` only when `state` is `active`. The latest manual request appears as `manual` with `requestId` and `status`, or null before the first request. For an AI schedule, `delivery.aiProvider` identifies the provider approved when saving. The answer is null unless a recent result still matches the report version and access context.
-- `PUT` creates or replaces a daily schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
-- `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. The response includes `requestId`. Poll the delivery resource for a matching `manual.requestId` and read its `status`. The overall `lastStatus` can refer to a separate daily occurrence. A busy, paused, recently run or unavailable schedule returns 409.
+- `PUT` creates or replaces a personal schedule for a saved JSON report. Send all three fields below. Choose at least one enabled channel. Use an empty prompt to disable AI or a prompt of up to 1,000 characters to enable it.
+- `POST /api/reports/:id/delivery/now` with `{}` requests one extra run of the saved schedule. The response includes `requestId`. Poll the delivery resource for a matching `manual.requestId` and read its `status`. The overall `lastStatus` can refer to a separate scheduled occurrence. A busy, paused, recently run or unavailable schedule returns 409.
 - `DELETE` removes the personal schedule and its answer. The response includes `cancelled`, true when removal also cancelled pending or queued work. A missing schedule returns 404.
+
+For a [conditional prompt](/guide/jobs#run-a-prompt-only-when-a-condition-holds), use `email: false` and a nonempty prompt. Add the current `reportVersion` and a `condition` to the three fields below. The report delivery GET includes the version and eligible `conditionMeasures` when scheduled AI is available. The condition uses the report alert format, for example `{"measure":"sales.revenue","rule":{"kind":"level","is":"above","line":20}}`.
+
+On a conditional schedule, `conditionCurrent` tells you whether the rule still applies. When true, `condition` holds the rule and `conditionResult` gives the last successful check as `{answer, checkedAt}` or null before the first check. Only `holds` runs the prompt. Both `holds-not` and `no-data` skip it. When false, the rule and result are hidden and an immediate request is refused.
+
+To switch to an unconditional schedule, omit `condition` and `reportVersion`, then send the current `delivery.conditionId` as `removeConditionId`. An outdated or missing acknowledgement returns 409. Removing the whole schedule still uses DELETE.
+
 
 ```json
 {
@@ -811,6 +839,10 @@ Two of Cube's answers are easy to misread:
 
 ## Inbox
 
+For a current `report_answer` notice, `object` names the report. The list omits the prompt, answer, run ID and delivery ID. Use the **notice ID** to request the text. The owner must still have the same report version, data access, active schedule and scheduled AI enabled. An unavailable notice has `object: null` and its answer endpoint returns 404.
+
+For a current `dashboard_ready` notice, `object` identifies the dashboard and `detail.view` contains the saved preset query. Append a question mark and the nonempty query to the dashboard address. When the delivery is unavailable, `object` is null and `detail` is absent.
+
 For a current `alert_fired` notice, `object` names the live report and `detail` includes `measure`, `rule` and the crossing `numbers`. If the current account, report, schedule and recent check no longer match, `object` is null and `detail` is absent. A `job_failed` notice carries only `kind`, `runId` and `reason` in `detail`.
 
 Every signed-in person can use these routes. Responses are private and use `Cache-Control: no-store`. Each GET also supports HEAD.
@@ -818,6 +850,7 @@ Every signed-in person can use these routes. Responses are private and use `Cach
 | Method and path | Result |
 | --- | --- |
 | `GET /api/inbox` | `{items, viewAs}`, up to 50 notices in descending ID order. Use `?before=ID` with the last item to continue. |
+| `GET /api/inbox/:id/answer` | `{answer, answeredAt}` for the owner’s latest answer, up to 24 hours old. Render the answer as plain text. Opening it does not change read state. |
 | `GET /api/inbox/unread` | `{count, viewAs}`, with a count capped at 100. |
 | `POST /api/inbox/read` | 204. Send `{"ids":[3,4]}` for 1–100 IDs or `{"through":4}` to include every item up to that ID. Requires the usual CSRF token and origin. |
 

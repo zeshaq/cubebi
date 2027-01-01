@@ -195,6 +195,7 @@ const readCells = (fx) => [
   ['GET', '/api/admin/jobs', 'admin'], ['HEAD', '/api/admin/jobs', 'admin'],
   ['GET', '/api/admin/model-drafts/sales', 'admin'], ['HEAD', '/api/admin/model-drafts/sales', 'admin'],
   ['GET', `/api/reports/${fx.report.id}/delivery`, 'content.read'], ['HEAD', `/api/reports/${fx.report.id}/delivery`, 'content.read'],
+  ['GET', `/api/dashboards/${fx.dashboard.id}/delivery`, 'content.read'], ['HEAD', `/api/dashboards/${fx.dashboard.id}/delivery`, 'content.read'],
   ['GET', '/api/admin/usage', 'admin'], ['HEAD', '/api/admin/usage', 'admin'],
   ['GET', '/api/admin/ai/usage', 'admin'], ['HEAD', '/api/admin/ai/usage', 'admin'],
   ['GET', '/api/admin/ai', 'admin'], ['HEAD', '/api/admin/ai', 'admin'],
