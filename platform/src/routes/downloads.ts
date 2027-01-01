@@ -20,6 +20,7 @@ import { inSnapshot } from '../db.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
 import { requestRender } from '../renderClient.js';
+import { withRenderLock } from '../renderLock.js';
 import { RenderTickets } from '../renderTicket.js';
 import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, referenceField, type Body } from '../validate.js';
@@ -38,7 +39,6 @@ interface Scope {
 }
 const tickets = new RenderTickets<Scope>();
 let localOrigin = '';
-let busy = false;
 const snapshot = (content: unknown) => createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
 function fingerprint(s: NonNullable<ReturnType<typeof sessionOf>>) {
@@ -247,46 +247,51 @@ export function registerDownloads(
         if (process.env.CUBEBI_RENDERER !== '1' || !session || !req.headers.cookie)
           throw new HttpError(503, 'Renderer unavailable');
         const effectiveSearch = noticeId === undefined ? search : await savedView(pool, session, issuer, id, noticeId);
-        if (busy) throw new HttpError(503, 'Renderer busy');
         const scope: Scope = {
           object: '/api/' + kind + 's/' + id,
           identity: fingerprint(session),
           cookie: req.headers.cookie,
           csrf: session.csrfToken,
         };
-        const ticket = tickets.issue(scope);
-        busy = true;
-        res.once('close', () => tickets.revoke(ticket));
-        try {
-          const file = await requestRender(rendererSocket, {
-            kind,
-            id,
-            format,
-            tile,
-            ticket,
-            search: effectiveSearch,
-          });
+        const file = await withRenderLock(pool, async (lockLost) => {
           if (res.destroyed) return;
-          // A second read checks that the session, projected object (including
-          // every visible report), and access are still the same at delivery.
-          const fresh = await fetch(localOrigin + scope.object, {
-            headers: { cookie: scope.cookie, 'X-Cubebi-Render': ticket },
-            redirect: 'error',
-            signal: AbortSignal.timeout(5000),
-          });
-          if (!fresh.ok || snapshot(await fresh.json()) !== scope.snapshot)
-            throw new HttpError(403, 'Download no longer available');
-          // Access to the dashboard alone is insufficient if the owner
-          // removed or replaced this schedule while rendering.
-          if (noticeId !== undefined && (await savedView(pool, session, issuer, id, noticeId)) !== effectiveSearch)
-            throw new HttpError(404, 'Not found');
-          if (res.destroyed) return;
-          await writeRecord(pool, { actor: actorOf(res), action: kind + '.download', objectId: id });
-          res.attachment(kind + '-' + id + (tile ? '-tile-' + tile : '') + '.' + format).send(file);
-        } finally {
-          tickets.revoke(ticket);
-          busy = false;
-        }
+          const ticket = tickets.issue(scope);
+          const revoke = () => tickets.revoke(ticket);
+          res.once('close', revoke);
+          lockLost.addEventListener('abort', revoke, { once: true });
+          try {
+            const rendered = await requestRender(rendererSocket, {
+              kind,
+              id,
+              format,
+              tile,
+              ticket,
+              search: effectiveSearch,
+            });
+            if (res.destroyed) return;
+            // A second read checks that the session, projected object (including
+            // every visible report), and access are still the same at delivery.
+            const fresh = await fetch(localOrigin + scope.object, {
+              headers: { cookie: scope.cookie, 'X-Cubebi-Render': ticket },
+              redirect: 'error',
+              signal: AbortSignal.any([lockLost, AbortSignal.timeout(5000)]),
+            });
+            if (!fresh.ok || snapshot(await fresh.json()) !== scope.snapshot)
+              throw new HttpError(403, 'Download no longer available');
+            // Access to the dashboard alone is insufficient if the owner
+            // removed or replaced this schedule while rendering.
+            if (noticeId !== undefined && (await savedView(pool, session, issuer, id, noticeId)) !== effectiveSearch)
+              throw new HttpError(404, 'Not found');
+            return rendered;
+          } finally {
+            lockLost.removeEventListener('abort', revoke);
+            res.off('close', revoke);
+            revoke();
+          }
+        });
+        if (!file || res.destroyed) return;
+        await writeRecord(pool, { actor: actorOf(res), action: kind + '.download', objectId: id });
+        if (!res.destroyed) res.attachment(kind + '-' + id + (tile ? '-tile-' + tile : '') + '.' + format).send(file);
       }),
     );
   }

@@ -4,7 +4,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 ## Where to check for a notification
 
-- **SMTP email** goes only to the schedule owner's verified address. For a report it links to the live report. For a dashboard it links to your Inbox.
+- **SMTP email** goes only to the schedule owner's verified address. For a report it links to the live report. For a dashboard, choose an Inbox reminder or, if enabled, a [PDF or PNG](#receive-a-dashboard-file-by-email).
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
 - [Report alerts](/guide/report-alerts#daily-checks) support private daily checks with the optional alerts overlay. A new match sends one linked Inbox notice. **Check now** runs separately and stays silent.
 
@@ -17,16 +17,29 @@ For reports, dashboards and recurring questions, pick **Daily**, **Weekly** or *
 On a standalone installation with the [delivery worker](/runbooks/standalone#test-dashboard-links-locally), any reader of a published dashboard can schedule a private Inbox link.
 
 1. Open the dashboard in its normal view. Set the controls, date range and tabs you want. Leave editing, presentation and View As first. Reset any temporary chat view.
-2. Choose **Schedule** beside the presets. Choose a repeat interval, time and time zone. To get a reminder at your verified address, select **Email an Inbox reminder** if available. Choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
+2. Choose **Schedule** beside the presets. Choose a repeat interval, time and time zone. To get a reminder at your verified address, select **Email an Inbox reminder** if available. On installations that offer attachments, select **Email me** and leave **Reminder only** selected. Choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
 3. Choose **Run now** for an extra delivery using the saved view. The dialog shows the manual outcome separately from the latest scheduled run. Choose **Refresh** if the worker takes longer to finish.
 4. Open **Dashboard ready** in your [Inbox](/guide/inbox#dashboard-links). The dashboard uses live data, your current permissions and the saved controls. A relative date range moves with the date.
 5. With download access and the renderer enabled, you can also [export the scheduled view](/guide/downloads#download-a-scheduled-view) from your Inbox.
 
-Reminders are off by default. Email carries only a sign-in link to your Inbox. It omits dashboard names, filters, rows and files. If email becomes unavailable, clear the reminder and save again to continue with Inbox delivery alone. A failed mail submission fails the run. A message may already have reached the relay if the worker failed during the final Inbox update. Check your mail and the run status before choosing **Run now** again.
+Email is off by default. A reminder carries only a sign-in link to your Inbox. It omits dashboard names, filters, rows and files. If email becomes unavailable, clear the reminder and save again to continue with Inbox delivery alone. A failed mail submission fails the run. A message may already have reached the relay if the worker failed during the final Inbox update. Check your mail and the run status before choosing **Run now** again.
 
 Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
 
-Dashboard, report and question schedules share a limit of 20 per person. A dashboard delivery goes only to your Inbox. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+Dashboard, report and question schedules share a limit of 20 per person. Each dashboard schedule belongs to one person. You cannot add other recipients. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+
+## Receive a dashboard file by email
+
+An administrator can [enable scheduled files](/runbooks/standalone#test-scheduled-files-locally) for standalone PostgreSQL. Use an Explorer, Developer or Admin account with permission to download. You need access to every published chart. The dashboard must have 1 to 40 charts backed by JSON reports. A page with a hidden or SQL report is ineligible.
+
+1. Check the dashboard, its controls and your account address. Choose **Schedule → Email me**.
+2. Under **Dashboard email**, choose **PDF** or **PNG**. Review the address, then choose **Save schedule**. **Run now** sends a copy using the saved settings. Changing a setting in the dialog takes effect only after you save.
+3. The file shows the saved view with the data you could see when the job ran. Open the Inbox link to see current data instead. A PDF includes up to 500 rows per table and a PNG up to 100. Files larger than 10 MiB fail the run.
+4. To stop sending files, choose **Reminder only** or clear the email checkbox and save. You can remove the schedule even if the feature was switched off.
+
+**Anyone who gets a copy can read it.** Revoking access cannot recall a file. For sensitive dashboards, use Inbox links so access is checked when opened. The email contains no AI summary.
+
+If your account address, access, dashboard or reports change, open the current dashboard and review the schedule again. A stale tab cannot approve a different attachment. If a run fails, check your mailbox before requesting another copy. An unavailable renderer or failed relay can fail the run. A message may also arrive before a later Inbox update fails.
 
 ## Add a private dashboard summary
 

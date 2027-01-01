@@ -14,8 +14,9 @@ const me = {
   permissions: ['content.read', 'content.write', 'content.download', 'cube.meta', 'cube.query'],
 };
 const loads = [];
+const ticket = 'a'.repeat(64);
 const bridge = createServer(async (req, res) => {
-  assert.equal(req.headers['x-cubebi-render'], 'fixture');
+  assert.equal(req.headers['x-cubebi-render'], ticket);
   assert.equal(req.url, '/read');
   let payload = '';
   for await (const chunk of req) payload += chunk;
@@ -40,7 +41,7 @@ try {
       const child = spawn(process.execPath, ['browser.mjs'], { stdio: ['pipe', 'pipe', 'inherit'], timeout: 45000 });
       const file = [];
       child.stdout.on('data', chunk => file.push(chunk));
-      child.stdin.end(JSON.stringify({ kind: 'dashboard', id: 3, ticket: 'fixture', format, tile, search: 't.breakdown=category' }));
+      child.stdin.end(JSON.stringify({ kind: 'dashboard', id: 3, ticket, format, tile, search: 't.breakdown=category' }));
       const [code] = await once(child, 'close');
       assert.equal(code, 0);
       assert.deepEqual(loads, [['sales.category']], 'only the selected tab was queried');

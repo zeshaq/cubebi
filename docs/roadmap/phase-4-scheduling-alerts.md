@@ -11,11 +11,11 @@ anything on screen can be downloaded as an image or PDF.
 
 ## Standalone PostgreSQL
 
-The [local release](/runbooks/standalone) supports daily, weekly and monthly saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. Dashboard attachments, recipient lists and DataMesh channels remain separate.
+The [local release](/runbooks/standalone) supports daily, weekly and monthly saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. The dashboard options are described below. Recipient lists and DataMesh channels remain open.
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed scheduled run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
 
-[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. Other recipients and scheduled attachments remain open.
+[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. With explicit approval, the worker sends a [PDF or PNG](/guide/jobs#receive-a-dashboard-file-by-email) to the subscriber’s own verified address. Other recipients and scheduled per-tile CSV files remain open.
 
 Standalone report prompts and [recurring questions](/guide/jobs#schedule-a-question) run as their owner within the existing model spending limits. A recurring question starts fresh and delivers its latest answer to the private Inbox. Conversation history stays separate.
 
@@ -36,7 +36,7 @@ Standalone report prompts and [recurring questions](/guide/jobs#schedule-a-quest
 |---|---|---|---|---|
 | 4.2.1 | `cubebi-renderer`: headless Chromium (Playwright) with fonts baked in; no outbound network | M | | ✅ |
 | 4.2.2 | Print routes in the web app that render a dashboard or report with the same components, sized for paper | M | 2.2.1 | ✅ |
-| 4.2.3 | Short-lived, single-purpose render tickets bound to the person who receives the file and to one report or dashboard | S | 4.1.4 | ☐ |
+| 4.2.3 | Short-lived [render tickets](/decisions/0085-dashboard-attachments) bound to the person who receives the file and to one report or dashboard | S | 4.1.4 | ✅ |
 | 4.2.4 | Download buttons: PNG and PDF for a tile and a whole dashboard; a permission that controls who may download | S | 4.2.2, 1.5.1 | ✅ |
 | 4.2.5 | Visual checks in CI: rendered demo dashboard compared with a stored reference | S | 4.2.2 | ✅ |
 
@@ -90,7 +90,7 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update. [Standalone delivery and worker](/guide/jobs), [alert checks](/guide/report-alerts), [SMTP setup](/runbooks/standalone#test-scheduled-mail-locally) and [architecture](/design/platform#standalone-scheduling) for the supported profile. | M | all | ✅ |
-| 4.8.2 | `scripts/verify.sh`: a delivery to the mail catcher arrives with a PDF; a synthetic alert fires exactly once. The standalone worker suite verifies one firing for concurrent checks of the same crossing. Standalone mail carries a link. The PDF case remains open. | S | all | ☐ |
+| 4.8.2 | [`scripts/verify.sh --scheduled-copy`](/runbooks/standalone#test-scheduled-files-locally) verifies one alert per crossing and delivers a PDF and PNG to isolated Mailpit | S | all | ✅ |
 | 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria
@@ -127,3 +127,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-01 · For 4.4.1 and 4.4.2, added optional [Inbox reminders](/decisions/0082-dashboard-reminders) to the subscriber’s verified address. Mail carries no dashboard details. Attachments and additional recipients remain open.
 - 2027-01-02 · Completed standalone 4.7.1. [Recurring personal questions](/decisions/0083-recurring-questions) deliver the latest answer to the owner’s Inbox. The isolated worker tests use simulated model responses. Dashboard summaries and DataMesh channels remain separate.
 - 2027-01-02 · Completed standalone 4.7.3. [Optional dashboard summaries](/decisions/0084-dashboard-summaries) require explicit provider approval and current access to every report. They stay in the owner’s Inbox for up to 24 hours. Email reminders and downloads omit the analysis.
+- 2027-01-02 · Completed the standalone render ticket and mail catcher checks for 4.2.3 and 4.8.2. [Personal file delivery](/decisions/0085-dashboard-attachments) adds an optional PDF or PNG to 4.4.1. Tested the saved view, masking, report revisions, revoked access, a changed address and opting out after the operator disables files.

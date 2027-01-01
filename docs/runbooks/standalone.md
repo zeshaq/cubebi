@@ -107,6 +107,35 @@ To check [dashboard reminders](/decisions/0082-dashboard-reminders) on the same 
 
 **Keep external mail off during rehearsal.** The standalone HTTPS profile below connects sign-in and delivery to the same origin. Production certificate, browser and relay acceptance are still pending. See the [relay settings](/reference/configuration#standalone-delivery-settings).
 
+## Test scheduled files locally
+
+To exercise delivery without an installation, use Docker and the [development tools](/guide/workflow) from a source checkout. Build the platform, then run the isolated check.
+
+```sh
+npm --prefix platform ci
+npm --prefix platform run build
+./scripts/verify.sh --scheduled-copy
+```
+
+This runs the job, recovery and alert checks on disposable PostgreSQL, then delivers two messages to temporary Mailpit. It uses the shipped demo dashboard, a synthetic local directory account restricted to Qatar, the pinned Cube services and a networkless renderer. It checks all seven charts, compares the country return rate with PostgreSQL and checks masked margins and the audit trail. It opens no host ports and needs no installation credentials. To inspect the two samples, use `./scripts/test-dashboard-files.sh ./sample-output` with a new directory.
+
+To try the dialog on an isolated development installation, start with the [Mailpit setup](#test-scheduled-mail-locally). Apply migration 0041 with the matching platform and worker. Use the same overlays on every start. The two additional overlays give the worker its own ticket socket and keep the renderer offline.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.mailpit.yml \
+  -f docker-compose.renderer.yml -f docker-compose.delivery-files.yml \
+  config -q
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.mailpit.yml \
+  -f docker-compose.renderer.yml -f docker-compose.delivery-files.yml \
+  up -d --build --wait
+```
+
+Use a synthetic Explorer or higher with a verified mailbox. [Schedule a file](/guide/jobs#receive-a-dashboard-file-by-email) and choose **Run now**. Mailpit should contain one generic message with one attachment for this account. Check the saved filters and restricted values. A Viewer can receive a reminder only. A changed address requires fresh approval. If the renderer is busy, check the run and mailbox before requesting another copy.
+
+Before disabling the overlay, have subscribers save **Reminder only** or Inbox only, or remove file schedules. Remove the file overlay on the next coordinated restart. Existing file choices fail closed while the overlay is absent. Files already sent must be managed in the receiving mailbox.
+
 ## Rehearse HTTPS with local Keycloak
 
 Run `./scripts/test-standalone-https.sh` from a source checkout with Docker Compose, OpenSSL and Python 3. It creates its own internal network, temporary certificates, PostgreSQL database and owner. It publishes no ports, creates no schedules and sends no mail. It exercises the required password change, callback, directory lookup by the app and worker, and sign-out. It omits Cube and uses curl by default.
@@ -175,7 +204,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
 
-Before upgrading, stop the worker and back up the database. Apply migrations 0036 through 0040 with the matching platform and worker. They link future answers to their runs, add optional prompt conditions, leave dashboard email reminders off on existing schedules support one recurring question per account and leave dashboard summaries disabled on all existing schedules. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
+Before upgrading, stop the worker and back up the database. Apply migrations 0036 through 0041 with the matching platform and worker. They link future answers to their runs, add optional prompt conditions, support one recurring question per account and leave reminders, summaries and file attachments disabled on existing schedules. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
 
 With the same switches enabled, an Explorer, Developer or Admin can [schedule one question](/guide/jobs#schedule-a-question) from the full Chat page. Saving the schedule authorizes recurring calls to the named provider. Use the isolated worker tests for a rehearsal without provider calls.
 

@@ -36,7 +36,7 @@ You need `content.download` and current access to both the dashboard and its rep
 
 In **Inbox**, find **Dashboard ready** and choose **PDF** or **PNG** beside **Saved view with current data**. These buttons require an enabled renderer and the download permission. Opening the link first lets you check the dashboard before exporting it.
 
-CubeBI uses the controls saved with the schedule. It queries data when you request the file. A relative date range such as the last 90 days moves with the date. Edits in another browser tab have no effect. The worker sends a private link, so there is no stored file or email attachment.
+CubeBI uses the controls saved with the schedule. It queries data when you request the file. A relative date range such as the last 90 days moves with the date. Edits in another browser tab have no effect. The Inbox stores a private link. If you opted into a [scheduled attachment](/guide/jobs#receive-a-dashboard-file-by-email), the file in your mailbox reflects an earlier run. Downloading from the Inbox makes a new file.
 
 If a download fails, refresh the Inbox. A later publication, replaced schedule, change of role or lost access can invalidate the notice. A file that you already downloaded stays on your device.
 

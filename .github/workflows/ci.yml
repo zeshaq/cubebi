@@ -88,7 +88,7 @@ jobs:
   # The demo browser uses Docker. No step needs .env or repository secrets.
   static:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     defaults:
@@ -205,9 +205,9 @@ jobs:
         working-directory: .
         run: node --test 'tests/model-draft/*.test.mjs'
 
-      - name: Exercise job recovery and query metrics on a disposable PostgreSQL instance
+      - name: Exercise job recovery, alerts and dashboard downloads delivered to disposable Mailpit
         working-directory: .
-        run: ./scripts/test-worker.sh
+        run: ./scripts/verify.sh --scheduled-copy
 
       - name: Dashboard interaction, accessibility and visual regression (isolated Chromium)
         working-directory: .

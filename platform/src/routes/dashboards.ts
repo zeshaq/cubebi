@@ -144,6 +144,26 @@ async function repackTiles(db: pg.PoolClient, dashboard: DashboardRow) {
   await db.query(LAYOUT_SQL.save, [dashboard.id, repack(dashboard.document, rows)]);
 }
 
+// Project the same published dashboard for an interactive read and a
+// scheduled file. Only the signed-in route can open an unpublished draft.
+export async function publishedDashboard(db: pg.PoolClient, row: DashboardRow, who: ContentIdentity, needs: Level) {
+  const { rows: items } = await db.query<{ id: number; report: ReportRow & { version: number } }>(DASHBOARD_SQL.items, [
+    row.id,
+  ]);
+  const state = await loadContent(db, [dashboardObject(row), ...items.map((i) => reportObject(i.report))]);
+  state.require(who, dashboardObject(row), needs);
+  const shown = items.map((item) => ({
+    ...item,
+    report: state.mayView(who, reportObject(item.report)) ? shownReport(state, who, item.report) : null,
+  }));
+  return {
+    ...shownDashboard(state, who, row),
+    ...(mayEditDashboard(state, who, row) ? revisionFields(row) : {}),
+    layout: row.document ? shownLayout(row.document) : undefined,
+    items: shown,
+  };
+}
+
 export function registerDashboards(
   app: Express,
   pool: pg.Pool,
@@ -188,19 +208,7 @@ export function registerDashboards(
           if (!visibleDashboard(state, who, row)) return undefined;
           return draftDetail(db, row, who);
         }
-        const { rows: items } = await db.query<{ id: number; report: ReportRow }>(DASHBOARD_SQL.items, [did]);
-        const state = await loadContent(db, [dashboardObject(row), ...items.map((i) => reportObject(i.report))]);
-        state.require(who, dashboardObject(row), needs);
-        const shown = items.map((item) => ({
-          ...item,
-          report: state.mayView(who, reportObject(item.report)) ? shownReport(state, who, item.report) : null,
-        }));
-        return {
-          ...shownDashboard(state, who, row),
-          ...(mayEditDashboard(state, who, row) ? revisionFields(row) : {}),
-          layout: row.document ? shownLayout(row.document) : undefined,
-          items: shown,
-        };
+        return publishedDashboard(db, row, who, needs);
       });
       if (dashboard) sendDashboard(res, dashboard);
       else res.status(404).json({ error: 'Not found' });

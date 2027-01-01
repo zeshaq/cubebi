@@ -32,8 +32,17 @@ export function parseSummaryInput(value: unknown): SummaryInput {
   if (!Array.isArray(body.sources) || body.sources.length !== dashboard.tiles.length) bad();
 
   // Preserve the display order of the metadata. Only the access check uses item order.
+  const sources = parseSources(body.sources);
+  const input = { dashboard, sources };
+  if (Buffer.byteLength(JSON.stringify(input)) > 64 * 1024) bad();
+  return input;
+}
+
+// Both summaries and file attachments require explicit, complete report revisions.
+export function parseSources(input: unknown) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 40) bad();
   const seen = new Set<number>();
-  const sources = Array.from(body.sources, (value: unknown) => {
+  const sources = Array.from(input, (value: unknown) => {
     const source = object(value, ['itemId', 'reportId', 'version']);
     const itemId = referenceField(source, 'itemId') ?? bad();
     const reportId = referenceField(source, 'reportId') ?? bad();
@@ -43,9 +52,7 @@ export function parseSummaryInput(value: unknown): SummaryInput {
     return { itemId, reportId, version };
   });
   sources.sort((a, b) => a.itemId - b.itemId);
-  const input = { dashboard, sources };
-  if (Buffer.byteLength(JSON.stringify(input)) > 64 * 1024) bad();
-  return input;
+  return sources;
 }
 
 type Tile = Omit<ReportRow, 'query' | 'query_kind'> & {
@@ -57,10 +64,10 @@ type Tile = Omit<ReportRow, 'query' | 'query_kind'> & {
 
 // Run in the caller's snapshot. Keep even missing or non-JSON reports in the
 // comparison so an extra, inaccessible tile can never disappear from the check.
-export async function currentSummarySources(
+export async function currentReportSources(
   db: pg.PoolClient,
   owner: Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>,
-  checks: Map<number, SummaryInput>,
+  checks: ReadonlyMap<number, Pick<SummaryInput, 'sources'>>,
 ): Promise<Set<number>> {
   if (!checks.size) return new Set();
   const who = contentIdentity(owner);
@@ -80,7 +87,7 @@ export async function currentSummarySources(
 
 /** Compare the complete, item-ordered result set without filtering out hidden tiles. */
 export function matchingSummarySources(
-  checks: ReadonlyMap<number, SummaryInput>,
+  checks: ReadonlyMap<number, Pick<SummaryInput, 'sources'>>,
   rows: readonly Tile[],
   mayView: (row: Tile) => boolean,
 ): Set<number> {

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mailConfigured, sendInboxReminder, sendReportMail } from '../src/jobs/mail.js';
+import { mailConfigured, sendDashboardFile, sendInboxReminder, sendReportMail } from '../src/jobs/mail.js';
 
 const smtp = vi.hoisted(() => {
   const sendMail = vi.fn<() => Promise<void>>();
@@ -58,6 +58,100 @@ describe('Inbox reminders', () => {
   ])('refuses an invalid public origin %s before creating a transport', async (origin) => {
     await expect(sendInboxReminder(owner, origin, new AbortController().signal)).rejects.toThrow();
     expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+});
+
+describe('dashboard files', () => {
+  const pdf = Buffer.from('%PDF-1.7\n');
+  const png = Buffer.from('89504e470d0a1a0a0000000d', 'hex');
+
+  it.each([
+    ['pdf', pdf, 'dashboard.pdf', 'application/pdf'],
+    ['png', png, 'dashboard.png', 'image/png'],
+  ] as const)('sends a fixed message with one %s attachment', async (format, bytes, filename, contentType) => {
+    const file = Buffer.from(bytes);
+    const pending = sendDashboardFile(owner, format, file, new AbortController().signal);
+    file.fill(0);
+    await pending;
+    expect(smtp.sendMail).toHaveBeenCalledExactlyOnceWith({
+      from: sender,
+      to: owner,
+      subject: 'Your CubeBI dashboard is ready',
+      text: 'Your CubeBI dashboard is attached.',
+      attachments: [{ filename, contentType, content: bytes }],
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    expect(smtp.close).toHaveBeenCalledOnce();
+  });
+
+  it('accepts exactly 10 MiB and refuses one byte more before connecting', async () => {
+    const file = Buffer.alloc(10 * 1024 * 1024 + 1);
+    pdf.copy(file);
+    const { signal } = new AbortController();
+    await expect(sendDashboardFile(owner, 'pdf', file, signal)).rejects.toThrow(/^Report mail delivery failed$/);
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+    await sendDashboardFile(owner, 'pdf', file.subarray(0, -1), signal);
+    expect(smtp.sendMail).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { format: 'pdf', file: Buffer.alloc(0) },
+    { format: 'pdf', file: png },
+    { format: 'png', file: pdf },
+    { format: 'pdf', file: Buffer.from('%PDFx1.7') },
+    { format: 'pdf', file: Buffer.from(' %PDF-1.7') },
+    { format: 'pdf', file: Buffer.from('a55044462d', 'hex') },
+    { format: 'png', file: png.subarray(0, 7) },
+    { format: 'png', file: Buffer.from('89504e470d0a1a00', 'hex') },
+    { format: 'PDF', file: pdf },
+    { format: 'png ', file: png },
+    { format: 'jpg', file: png },
+    { format: ['pdf'], file: pdf },
+    { format: 'pdf', file: null },
+    { format: 'pdf', file: new Uint8Array(pdf) },
+    { format: 'pdf', file: '/tmp/dashboard.pdf' },
+    { format: 'pdf', file: report },
+    { format: 'pdf', file: { path: '/tmp/dashboard.pdf' } },
+    { format: 'pdf', file: { href: report } },
+    { format: 'pdf', file: { content: pdf, headers: { Bcc: sender } } },
+    { format: 'pdf', file: [pdf, pdf] },
+  ])('refuses invalid format or content case %# before connecting', async ({ format, file }) => {
+    await expect(
+      sendDashboardFile(owner, format as 'pdf' | 'png', file as Buffer, new AbortController().signal),
+    ).rejects.toThrow(/^Report mail delivery failed$/);
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { to: owner + ',' + sender },
+    { to: owner + '\r\nBcc: ' + sender },
+    { to: 'Owner <' + owner + '>' },
+    { to: [owner] },
+  ])('refuses invalid dashboard recipient case %#', async ({ to }) => {
+    await expect(sendDashboardFile(to as string, 'pdf', pdf, new AbortController().signal)).rejects.toThrow(
+      'Invalid report recipient',
+    );
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+
+  it('checks cancellation and SMTP configuration before connecting', async () => {
+    await expect(sendDashboardFile(owner, 'png', png, AbortSignal.abort(owner))).rejects.toThrow(
+      /^Report mail cancelled$/,
+    );
+    vi.stubEnv('CUBEBI_SMTP_HOST', undefined);
+    await expect(sendDashboardFile(owner, 'png', png, new AbortController().signal)).rejects.toThrow(
+      'Report mail is not configured',
+    );
+    expect(smtp.createTransport).not.toHaveBeenCalled();
+  });
+
+  it('redacts SMTP errors and closes the transport', async () => {
+    smtp.sendMail.mockRejectedValueOnce(new Error('Private delivery details for ' + owner));
+    await expect(sendDashboardFile(owner, 'pdf', pdf, new AbortController().signal)).rejects.toThrow(
+      /^Report mail delivery failed$/,
+    );
+    expect(smtp.close).toHaveBeenCalledOnce();
   });
 });
 
