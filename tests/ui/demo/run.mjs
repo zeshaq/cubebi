@@ -46,6 +46,10 @@ api.set('/api/admin/usage', {});
 api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 let schedule = null;
+let dashboardDelivery=null;
+let dashboardDeliveryEnabled=true;
+const deliveryView='range=last%2090%20days';
+const dashboardStamp='2026-12-31T11:00:00.000Z';
 const modelYaml = 'views:\n  - name: sales\n';
 const editedModelYaml = modelYaml + '    title: Regional sales\n';
 const modelCursor = { kind: 'report', id: 307 };
@@ -82,6 +86,32 @@ const server = createServer((req, res) => {
         affectedTruncated: req.method === 'POST' && !last,
         ...(paged && { affectedNext: last ? null : modelCursor })
       }));
+    });
+  }
+  if (path === '/api/dashboards/1/delivery' || path === '/api/dashboards/1/delivery/now') {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    return req.on('end', () => {
+      assert.equal(req.headers['x-cubebi-ai-provider'],undefined);
+      const answer = data => res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify(data));
+      if (req.method === 'PUT') {
+        const body=JSON.parse(raw);
+        assert.deepEqual(body,{form:{every:'day',time:'09:00',timeZone:'UTC'},view:deliveryView,updatedAt:dashboardStamp});
+        dashboardDelivery = {form:body.form, view:body.view, current:true, state:'active', nextRunAt:'2027-01-02T09:00:00Z'};
+        return answer({ok:true});
+      }
+      if (req.method === 'POST') {
+        assert.deepEqual(JSON.parse(raw),{});
+        assert.equal(path,'/api/dashboards/1/delivery/now');
+        dashboardDelivery.manual = {requestId:'manual-dashboard',status:'ok'};
+        dashboardDelivery.lastStatus = 'ok';
+        return answer({ok:true,requestId:'manual-dashboard'});
+      }
+      if (req.method === 'DELETE') {
+        dashboardDelivery=null;
+        return answer({ok:true,cancelled:false});
+      }
+      return answer({enabled:dashboardDeliveryEnabled,delivery:dashboardDelivery});
     });
   }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
@@ -336,8 +366,50 @@ async function journey() {
     await page.click('details button','Remove alert 15 for sales.revenue');
     await page.waitFor(()=>document.body.innerText.includes('0 saved on this report'),'condition deleted');
     assert.deepEqual(alerts,[]);
+    // A Viewer gets only the public timestamp, never editor revision fields.
+    api.set('/api/dashboards/1',{...dashboard,updated_at:dashboardStamp});
+    dashboardDeliveryEnabled=true;
+    dashboardDelivery=null;
+    const openSchedule=async () => {
+      await page.click('button[aria-label="Schedule Sales overview"]');
+      await page.waitFor(()=>document.querySelector('dialog[open] input[type="time"]')?.value==='09:00','daily dashboard schedule');
+      assert.equal(await page.count('dialog[open] textarea, dialog[open] input[type=checkbox]'),0);
+    };
+    try {
+      await page.goto('#/dashboards/1?'+deliveryView);
+      await openSchedule();
+      await checkContrast(page,'Dashboard delivery');
+      await page.noOverflow();
+      await page.click('dialog[open] button','Save schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Run now'),'dashboard schedule saved');
+      assert.equal(dashboardDelivery.view,deliveryView);
+      await page.click('dialog[open] button','Close');
+      await page.goto('#/dashboards/1');
+      await openSchedule();
+      await page.waitFor(()=>document.body.innerText.includes('Run now uses the saved view'),'saved dashboard controls retained');
+      await page.click('dialog[open] button','Run now');
+      await page.waitFor(()=>document.body.innerText.includes('Manual run · The run finished successfully.'),'dashboard run');
+      assert.equal(dashboardDelivery.view,deliveryView);
+      dashboardDelivery.current=false;
+      dashboardDelivery.view=null;
+      dashboardDeliveryEnabled=false;
+      await page.click('dialog[open] button','Refresh');
+      await page.waitFor(()=>document.body.innerText.includes('The dashboard or your access changed.') &&
+        document.body.innerText.includes('Delivery is disabled.'),'disabled or stale dashboard schedule');
+      assert.ok(await page.eval(()=>[...document.querySelectorAll('dialog button')].filter(b=>['Save schedule','Run now'].includes(b.textContent.trim())).every(b=>b.disabled)));
+      await page.click('dialog[open] button','Remove schedule');
+      await page.waitFor(()=>document.body.innerText.includes('cancel any queued run?'),'confirm dashboard removal');
+      await page.click('dialog[open] button','Remove schedule');
+      await page.waitFor(()=>document.body.innerText.includes('Schedule removed.'),'removed dashboard schedule');
+      assert.equal(dashboardDelivery,null);
+      await page.click('dialog[open] button','Close');
+    } finally {
+      api.set('/api/dashboards/1',dashboard);
+    }
     const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
     api.get('/api/inbox').items = [
+      { ...shared, id: 6, readAt: shared.updatedAt, kind:'dashboard_ready',object:{kind:'dashboard',id:1,name:dashboard.name},detail:{view:deliveryView} },
+      { ...shared, id: 5, readAt: shared.updatedAt, kind:'dashboard_ready',object:null },
       { ...shared, id: 4, readAt: shared.updatedAt, kind: 'alert_fired', object: { kind:'report', id:7, name:'Sales report' },
         detail: { measure: 'sales.revenue', rule:{kind:'level', is:'above', line:120}, numbers:{ value:135 } } },
       { ...shared, id: 3, readAt: shared.updatedAt, kind: 'alert_fired', object: null },
@@ -349,13 +421,14 @@ async function journey() {
     await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 2 unread items']]);
     await checkContrast(page, 'Inbox');
     assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)),
-      ['#/reports/7', '#/dashboards/1']);
+      ['#/dashboards/1?'+deliveryView, '#/reports/7', '#/dashboards/1']);
+    assert.ok((await page.text('main .list')).includes('This dashboard is no longer available.'));
     assert.ok((await page.text('main .list')).includes('sales.revenue · 15 above the threshold'));
     assert.ok((await page.text('main .list')).includes('This alert is no longer available.'));
     await page.noOverflow();
     await page.click('main button', 'Mark all as read');
     await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
-    assert.deepEqual(read.at(-1), { through: 4 });
+    assert.deepEqual(read.at(-1), { through: 6 });
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');

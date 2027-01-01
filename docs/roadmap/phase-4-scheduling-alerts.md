@@ -15,6 +15,8 @@ The [local release](/runbooks/standalone) supports daily saved-report schedules 
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed daily run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
 
+[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, run a daily delivery or request an extra run. Other recipients and scheduled attachments remain open.
+
 ## Epics and tasks
 
 ### 4.1 Worker
@@ -115,3 +117,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 
 - 2027-01-01 · For 4.5.4, added owner-only check history and crossing amounts on standalone reports. History follows the same access and query changes as the numerical baseline. No schedules or notifications were added.
 - 2027-01-01 · Completed standalone 4.5.4 with opt-in daily checks and private Inbox links. Tested independent manual checks, delayed runs, lost access, recovery and a failed notice write on an isolated database.
+- 2027-01-01 · For 4.4.1 and 4.4.2, added [private dashboard deliveries](/decisions/0079-dashboard-deliveries) with saved controls, immediate runs, access checks and cancellation. Tested a disabled account, revoked access, changed filters and failed Inbox writes on a copy.

@@ -8,6 +8,19 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
 - [Report alerts](/guide/report-alerts#daily-checks) support private daily checks with the optional alerts overlay. A new match sends one linked Inbox notice. **Check now** runs separately and stays silent.
 
+## Schedule a dashboard
+
+On a standalone installation with the [delivery worker](/runbooks/standalone#test-dashboard-links-locally), any reader of a published dashboard can schedule a private Inbox link.
+
+1. Open the dashboard in its normal view. Set the controls, date range and tabs you want. Leave editing, presentation and View As first. Reset any temporary chat view.
+2. Choose **Schedule** beside the presets. Set a daily time and time zone, then choose **Save schedule**. Saving again replaces the previous controls and invalidates earlier Inbox links.
+3. Choose **Run now** for an extra delivery using the saved view. The dialog shows the manual outcome separately from the latest daily run. Choose **Refresh** if the worker takes longer to finish.
+4. Open **Dashboard ready** in your [Inbox](/guide/inbox#dashboard-links). The dashboard uses live data, your current permissions and the saved controls. A relative date range moves with the date.
+
+Use **Remove schedule** to stop deliveries and cancel a queued request. Let a running request finish first. Removal remains available when the worker is off. If your account, access or the published dashboard changes, reload the dashboard, review the controls and save again. Clear some controls if the current view is too long to save.
+
+Dashboard and report deliveries share a limit of 20 per person. A dashboard delivery goes only to your Inbox. Anyone who obtains a copy of the address can read its filter values. Keep private links to yourself.
+
 ## Schedule a report
 
 1. Sign in as yourself, end **View as**, then choose **Reports → Schedule** beside a saved Cube query you can view. Semantic SQL reports are excluded.

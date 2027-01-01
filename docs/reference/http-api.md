@@ -229,6 +229,25 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 }
 ```
 
+## Personal dashboard delivery
+
+Use `/api/dashboards/:id/delivery` with your own standalone session and view access to a published dashboard. Use normal CSRF protection for changes. The server derives the recipient, issuer and account context. View As and external identity providers cannot schedule deliveries.
+
+- `GET` returns `enabled` and a nullable `delivery`. An existing delivery has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
+- `PUT` saves or replaces the [daily schedule](/guide/jobs#schedule-a-dashboard). Include exactly the three fields below. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
+- `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
+- `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
+
+```json
+{
+  "form": { "every": "day", "time": "09:00", "timeZone": "Asia/Dhaka" },
+  "view": "range=last%2090%20days",
+  "updatedAt": "2027-01-01T08:00:00.000Z"
+}
+```
+
+A malformed request returns 400. A changed dashboard, unavailable worker configuration, concurrent run or full quota returns 409. Successful changes return `ok: true`. The limit of 20 personal deliveries covers reports and dashboards together.
+
 ## Personal report delivery
 
 The [standalone schedules](/guide/jobs#schedule-a-report) resource is `/api/reports/:id/delivery`. All methods require the caller's own session and view access to the report. The server derives the person and issuer from the session. The caller cannot set a recipient. The write methods require the usual CSRF protection.
@@ -810,6 +829,8 @@ Two of Cube's answers are easy to misread:
 `POST /api/schedules/preview` requires `content.write` and the usual CSRF protection. Supply a [schedule form](/guide/jobs#preview-a-schedule) such as `{"every":"month","day":31,"time":"09:00","timeZone":"Asia/Dhaka"}`. The response is the next five runs in ascending order. Each has `at` in UTC, `local` including offset and `note` (null, `short-month`, `moved` or `first-of-two`). Invalid fields return 400. Previewing creates no scheduled job.
 
 ## Inbox
+
+For a current `dashboard_ready` notice, `object` identifies the dashboard and `detail.view` contains the saved preset query. Append a question mark and the nonempty query to the dashboard address. When the delivery is unavailable, `object` is null and `detail` is absent.
 
 For a current `alert_fired` notice, `object` names the live report and `detail` includes `measure`, `rule` and the crossing `numbers`. If the current account, report, schedule and recent check no longer match, `object` is null and `detail` is absent. A `job_failed` notice carries only `kind`, `runId` and `reason` in `detail`.
 

@@ -71,6 +71,8 @@ An interrupted delivery can have reached the mailbox even when its result is mis
 not retry that delivery. [Check both the run and the mailbox](/guide/jobs#check-delivery-after-a-restart-or-restore)
 before requesting another one.
 
+A [dashboard delivery](/decisions/0079-dashboard-deliveries) shares the report queue and its per-person quota. A successful run commits an Inbox pointer with the run. The Inbox resolves the saved controls only for the current owner with matching identity, content access and published version. The dashboard checks each tile again on opening.
+
 The [daily alerts worker](/decisions/0078-daily-alerts) queries Cube for the owner using current local directory claims. It checks the account, report and schedule again before writing the outcome, any Inbox pointer and the successful run in one transaction. The Inbox resolves a recent crossing only with matching access. Daily and manual baselines are independent.
 
 ## Identity and data security

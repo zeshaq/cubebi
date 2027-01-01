@@ -5,6 +5,7 @@ import { inSnapshot } from '../db.js';
 import { identityFor } from '../viewAs.js';
 import { sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
+import { dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { scheduledSummary } from './summary.js';
 import type { Handler } from './runner.js';
 
@@ -27,13 +28,24 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
           [job.schedule_id, job.person_sub, job.target_id, job.issuer],
         );
       };
-      const read = async () => {
-        const owner = await resolveOwner(directory, job.person_sub, signal, send).catch(async (error: unknown) => {
+      const resolve = () =>
+        resolveOwner(directory, job.person_sub, signal, send).catch(async (error: unknown) => {
           if (error instanceof DisabledOwnerError) await stopForNoAccess();
           throw error;
         });
-        const { role, groups, country } = identityFor(owner);
-        const context = JSON.stringify({ role, groups: [...groups].sort(), country });
+      const dashboard = await pool.query(
+        'SELECT 1 FROM report_deliveries WHERE id=$1 AND owner_sub=$2 AND issuer=$3 AND dashboard_id IS NOT NULL',
+        [job.target_id, job.person_sub, job.issuer],
+      );
+      if (dashboard.rowCount) {
+        const owner = await resolve();
+        signal.throwIfAborted();
+        return dashboardPublisher(job, owner);
+      }
+      const read = async () => {
+        const owner = await resolve();
+        const { role } = identityFor(owner);
+        const context = deliveryContext(owner);
         const target = await inSnapshot(pool, async (db) => {
           const row = (
             await db.query<Target>(

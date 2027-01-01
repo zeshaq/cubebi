@@ -66,6 +66,17 @@ Cube connects as `cube_reader` to `db:5432/warehouse` inside Compose. First star
 
 For a different dataset, load tables into a separate warehouse schema on a development copy. Give `cube_reader` schema usage and read access only to the required tables. Define internal cubes, joins and a public view with explicit row and member policies in [the semantic model](/guide/semantic-model). Test the permitted and refused cases with different accounts before release. The [in-app editor](/guide/semantic-model#edit-a-view-draft) covers the two shipped views. Adding a source or changing a policy requires a repository change.
 
+## Test dashboard links locally
+
+Use a disposable standalone copy with synthetic data and local Keycloak. Leave mail and AI disabled. The [dashboard link worker](/decisions/0079-dashboard-deliveries) needs only the existing worker and delivery overlays.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml up -d --build --wait
+```
+
+Sign in as a reader, open a published dashboard, set a date range and [schedule the view](/guide/jobs#schedule-a-dashboard). Choose **Run now**. Check the manual result and open the Inbox link. Confirm the range and the reader's tile access. A second account must have no such link. Remove the schedule and check that the previous Inbox item is unavailable. Recreate the copy without the two overlays when finished.
+
 ## Enable daily report alerts
 
 Use a fresh standalone development copy with synthetic data, local Keycloak and a [report that qualifies](/guide/report-alerts#which-reports-qualify). Confirm the report includes all expected periods before testing. Keep mail and AI off. Apply the worker and delivery overlays before the alert overlay. This last overlay gives the worker the Cube signing secret for queries as the alert owner. Protect the worker like the platform.

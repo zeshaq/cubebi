@@ -68,6 +68,9 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'delivery.save': { actor: ACTOR, action: 'delivery.save', objectId: 7 },
   'delivery.delete': { actor: ACTOR, action: 'delivery.delete', objectId: 7 },
   'delivery.now': { actor: ACTOR, action: 'delivery.now', objectId: 7 },
+  'dashboard.delivery.save': { actor: ACTOR, action: 'dashboard.delivery.save', objectId: 7 },
+  'dashboard.delivery.delete': { actor: ACTOR, action: 'dashboard.delivery.delete', objectId: 7 },
+  'dashboard.delivery.now': { actor: ACTOR, action: 'dashboard.delivery.now', objectId: 7 },
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'report.move': { actor: ACTOR, action: 'report.move', objectId: 7, detail: MOVED },
   'report.grant': { actor: ACTOR, action: 'report.grant', objectId: 7, detail: GRANTED },
@@ -138,16 +141,24 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0034 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0035 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0034_alert_schedules.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0035_dashboard_deliveries.sql', import.meta.url), 'utf8');
+    const previous = await readFile(new URL('../migrations/0034_alert_schedules.sql', import.meta.url), 'utf8');
+    const previousActions =
+      /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(previous)?.[1] ?? '';
+    expect([...previousActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
+      AUDIT_ACTIONS.filter((a) => !a.startsWith('dashboard.delivery.')),
+    );
     const prior = await readFile(new URL('../migrations/0030_standalone.sql', import.meta.url), 'utf8');
     const priorActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(prior)?.[1] ?? '';
     expect([...priorActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !['alert.schedule', 'alert.unschedule'].includes(a)),
+      AUDIT_ACTIONS.filter(
+        (a) => !a.startsWith('dashboard.delivery.') && !['alert.schedule', 'alert.unschedule'].includes(a),
+      ),
     );
     const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
@@ -164,6 +175,7 @@ describe('the lists', () => {
           a !== 'chat.delete-all' &&
           !a.startsWith('alert.') &&
           !a.startsWith('delivery.') &&
+          !a.startsWith('dashboard.delivery.') &&
           !a.startsWith('dashboard.preset.') &&
           !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
       ),
@@ -179,6 +191,7 @@ describe('the lists', () => {
         a !== 'chat.delete-all' &&
         !a.startsWith('alert.') &&
         !a.startsWith('delivery.') &&
+        !a.startsWith('dashboard.delivery.') &&
         !a.startsWith('dashboard.preset.') &&
         !['dashboard.publish', 'dashboard.restore', 'report.download', 'dashboard.download'].includes(a),
     );
@@ -251,6 +264,9 @@ describe('auditRecord: every action and its detail keys', () => {
       'delivery.save': 'ok report ',
       'delivery.delete': 'ok report ',
       'delivery.now': 'ok report ',
+      'dashboard.delivery.save': 'ok dashboard ',
+      'dashboard.delivery.delete': 'ok dashboard ',
+      'dashboard.delivery.now': 'ok dashboard ',
       'report.delete': 'ok report cascaded_items',
       'report.move': 'ok report from_folder_id,to_folder_id',
       'report.grant': 'ok report principal_type,principal,level,previous_level',

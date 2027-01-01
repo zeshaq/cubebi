@@ -1,6 +1,6 @@
 # Inbox
 
-The **Inbox** page, first in the Look group of the navigation, lists direct shares, new daily alert matches and failed jobs. The navigation shows
+The **Inbox** page, first in the Look group of the navigation, lists direct shares, dashboard links, new daily alert matches and failed jobs. The navigation shows
 the number of unread items, in the name of the entry and, when the navigation is narrow, in the bar.
 
 ## Shared with you
@@ -15,6 +15,12 @@ every item up to and including the newest one shown, even on older pages.
 The list is newest first. The unread count refreshes when you change pages or return to this tab. In standalone
 CubeBI, quick moves between dashboards share a count refresh within ten seconds. Opening the Inbox, marking items
 as read or returning to the tab still requests a count immediately.
+
+## Dashboard links
+
+A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
+
+A removed or replaced schedule invalidates older links. A paused or stopped schedule, lost access, a changed data role, group or country, or a new published version can also make a link unavailable. In that case the Inbox hides the dashboard name and controls.
 
 ## Daily report alerts
 

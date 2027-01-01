@@ -11635,3 +11635,9 @@ A clean rebuild found the Inbox catalogue check still expected three partial uni
 Changing a member alias could leave a certified example referring to the old name. The [draft editor](/guide/semantic-model#check-certified-queries) now lists the example and its lost members on validation and save. A generated index keeps prompts, filters and restricted examples out of the platform build. The offline model check also verifies that the index matches the shipped examples.
 
 Admins can also browse every affected content reference in pages of 101. The PostgreSQL test changed aliases on each shipped view, checked up to 203 matches across reports, alerts and dashboards, restored the original members and verified refusal for non-admins and stale revisions. SQL, runtime configuration changes and compilation still require separate review.
+
+## 2027-01-01 · Deliver a saved dashboard view to the reader’s Inbox
+
+[Personal dashboard schedules](/guide/jobs#schedule-a-dashboard) reuse the delivery queue. The browser checks the dashboard update time because readers do not receive editor revisions. The worker checks the published version and current access. Only two numeric references enter each Inbox record.
+
+The database test exercised both daily and immediate runs, changed permissions, a disabled account, failed notice insertion and removal. Each simulated occurrence now has a distinct time so two checks within a minute exercise two scheduled runs. The browser test saved a reader's controls, followed a manual run and removed a disabled schedule at both screen sizes. See [ADR 0079](/decisions/0079-dashboard-deliveries).

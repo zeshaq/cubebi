@@ -607,7 +607,7 @@ AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check':
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'refused'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'dashboard.delivery.save'::text, 'dashboard.delivery.delete'::text, 'dashboard.delivery.now'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
 AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
@@ -3850,7 +3850,7 @@ versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" p
 check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
-# Migrations 0017, 0019 and 0034. Check structure through the catalogue, without reading a person's notices.
+# Migrations 0017, 0019, 0034 and 0035. Check structure through the catalogue, without reading a person's notices.
 notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
@@ -3858,13 +3858,16 @@ notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psq
     (select count(*) from pg_constraint where conrelid=t.oid and conname in ('notices_kind_check','notices_reference_check','notices_detail_check') and convalidated),
     (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null),
     (select count(*) from pg_constraint where conrelid=t.oid and (
-      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%' and pg_get_constraintdef(oid) like '%alert_fired%') or
-      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%' and pg_get_constraintdef(oid) like '%alertId%'))),
+      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%' and pg_get_constraintdef(oid) like '%alert_fired%' and pg_get_constraintdef(oid) like '%dashboard_ready%') or
+      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%' and pg_get_constraintdef(oid) like '%alertId%' and pg_get_constraintdef(oid) like '%deliveryId%'))),
     (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_alert_run')
       and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%alert_fired%'
+      and pg_get_expr(indexprs,indrelid) like '%runId%'),
+    (select count(*) from pg_index where indrelid=t.oid and indexrelid=to_regclass('public.notices_dashboard_run')
+      and indisunique and indisvalid and pg_get_expr(indpred,indrelid) like '%dashboard_ready%'
       and pg_get_expr(indexprs,indrelid) like '%runId%')
   from pg_class t where t.oid=to_regclass('public.notices')" 2>/dev/null || true)"
-check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|4|2|1'
+check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|5|2|1|1'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -4003,6 +4006,7 @@ ACCESS_SPECS=(
   'GET /api/admin/jobs -'
   'GET /api/admin/model-drafts/sales -' 'POST /api/admin/model-drafts/sales {}' 'PUT /api/admin/model-drafts/sales {}'
   'GET /api/reports/0/delivery -' 'PUT /api/reports/0/delivery {}' 'DELETE /api/reports/0/delivery -' 'POST /api/reports/0/delivery/now {}'
+  'GET /api/dashboards/0/delivery -' 'PUT /api/dashboards/0/delivery {}' 'DELETE /api/dashboards/0/delivery -' 'POST /api/dashboards/0/delivery/now {}'
   'GET /api/admin/usage -'
   'GET /api/admin/ai/usage -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'

@@ -12,6 +12,7 @@ import {
   type DashboardRow,
   type FolderPlaceRow,
 } from '../contentAccess.js';
+import { dashboardNotices } from '../jobs/dashboardDelivery.js';
 import { alertNotices } from '../alerts/notice.js';
 import { inSnapshot } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
@@ -101,6 +102,7 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string)
           return null;
         }
         const matches = await alertNotices(db, sessionOf(res)!, alertIssuer, rows);
+        const links = await dashboardNotices(db, sessionOf(res)!, alertIssuer, rows);
         return rows.map((r) => ({
           id: r.id,
           kind: r.kind,
@@ -111,7 +113,9 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string)
             ? { object: null, detail: r.detail }
             : r.kind === 'alert_fired'
               ? (matches.get(r.id) ?? { object: null })
-              : { object: resolve(r) }),
+              : r.kind === 'dashboard_ready'
+                ? (links.get(r.id) ?? { object: null })
+                : { object: resolve(r) }),
         }));
       });
       res.json({ items, viewAs: false });

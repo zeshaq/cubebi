@@ -59,6 +59,7 @@ one's status is updated to say so.
 | [0076](0076-provider-client-authentication) | Client authentication for DataMesh | Accepted | 2026-12-25 |
 | [0077](0077-ai-provider) | One AI provider per installation | Accepted | 2026-12-26 |
 | [0078](0078-daily-alerts) | Private daily report alerts on standalone PostgreSQL | Accepted | 2027-01-01 |
+| [0079](0079-dashboard-deliveries) | Personal dashboard links on standalone PostgreSQL | Accepted | 2027-01-01 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

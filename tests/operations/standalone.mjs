@@ -6,6 +6,7 @@ import { defaultProviderSettings } from './dist/config.js';
 import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
+import { registerInbox } from './dist/routes/inbox.js';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
@@ -31,11 +32,14 @@ const app = express();
 app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
-  res.locals.session={username:'fixture',userSub:owner,viewAs:null,claims:{roles:[req.headers.role||'developer'],groups:[],country:null}};
+  res.locals.session={username:'fixture',userSub:req.headers.person||owner,
+    viewAs:req.headers.simulate?{role:'viewer',groups:[],country:null}:null,
+    claims:{roles:[req.headers.role||'developer'],groups:req.headers.group?[req.headers.group]:[],country:req.headers.country||null}};
   next();
 });
 app.use(requirePermission(ROUTE_TABLE,()=>{}));
 registerDeliveries(app,pool,config,()=>{});
+registerInbox(app,pool,config.provider.issuer);
 registerModelDrafts(app,pool,config);
 app.use(finalErrorHandler);
 const server=app.listen(0,'127.0.0.1');
@@ -75,9 +79,9 @@ try{
   const id=(await pool.query(`INSERT INTO reports(name,query,owner_sub) VALUES ('fixture','{"measures":["sales.revenue"]}','creator') RETURNING id`)).rows[0].id;
   await pool.query("INSERT INTO content_grants(report_id,principal_type,principal,level) VALUES ($1,'everyone','','view')",[id]);
   const path='/reports/'+id+'/delivery';
-  async function request(method,body,status=200,route=path,role='developer'){
+  async function request(method,body,status=200,route=path,role='developer',extra={}){
     const response=await localFetch('http://127.0.0.1:'+server.address().port+'/api'+route,{
-      method,headers:{'content-type':'application/json','x-cubebi-ai-provider':'deepseek',role},body:JSON.stringify(body)
+      method,headers:{'content-type':'application/json','x-cubebi-ai-provider':'deepseek',role,...extra},body:JSON.stringify(body)
     });
     if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
     const result=await response.json();
@@ -216,8 +220,9 @@ try{
   await request('PUT',body);
   // Replacing a schedule cannot reset the per-report immediate run limit.
   await request('POST',{},409,path+'/now');
+  // Consecutive fixtures can run in one minute. Give each scheduled occurrence a distinct instant.
   const due=async()=>{
-    await pool.query("UPDATE schedules SET next_run_at=date_trunc('minute',now()) WHERE owner_sub=$1",[owner]);
+    await pool.query("UPDATE schedules SET next_run_at=date_trunc('milliseconds',now()) WHERE owner_sub=$1",[owner]);
     await tick(pool,boss,handlers);
     await dispatch(pool,boss,handlers);
   };
@@ -331,6 +336,124 @@ try{
     }
     await pool.query('DELETE FROM reports WHERE id=$1',[report]);
   }
+  // Dashboard deliveries use the same queue and owner quota. No data query,
+  // provider, renderer or mail submission belongs to an Inbox link.
+  const beforeDashboard = [turns, loads.length, mail.length];
+  const dashboard = (await pool.query(
+    "INSERT INTO dashboards(name,owner_sub) VALUES('Regional sales','creator') RETURNING id,updated_at")).rows[0];
+  const dashboardPath = '/dashboards/'+dashboard.id+'/delivery';
+  const dashboardNow = dashboardPath+'/now';
+  const boardId = [dashboard.id];
+  const grant = () => pool.query(
+    "INSERT INTO content_grants(dashboard_id,principal_type,principal,level) VALUES ($1,'everyone','','view')",boardId);
+  const revoke = () => pool.query('DELETE FROM content_grants WHERE dashboard_id=$1',boardId);
+  const boardRequest = (method, payload, status=200, role, extra) =>
+    request(method,payload,status,dashboardPath,role,extra);
+  const saved = async (role, extra) => (await boardRequest('GET',undefined,200,role,extra)).delivery;
+  const inbox = async (role, extra) =>
+    (await request('GET',undefined,200,'/inbox',role,extra)).items.filter(item=>item.kind==='dashboard_ready');
+  const unavailable = async (role,extra) => {
+    const items = await inbox(role,extra);
+    assert.ok(items.length);
+    for (const item of items) {
+      assert.equal(item.object,null);
+      assert.ok(!Object.hasOwn(item,'detail'));
+    }
+  };
+  const dashboardForm = { form:body.form, view:'range=last%2090%20days', updatedAt:dashboard.updated_at.toISOString() };
+  await boardRequest('PUT',dashboardForm,403);
+  await grant();
+  assert.equal(await saved(),null);
+  for (const change of [{email:true},{prompt:'Explain'},{recipients:['other']},{view:'#next'},{view:null},{view:'x'.repeat(8001)}])
+    await boardRequest('PUT',{...dashboardForm,...change},400);
+  await boardRequest('PUT',{...dashboardForm,updatedAt:'old'},409);
+  await boardRequest('PUT',dashboardForm,409,'admin',{simulate:'yes'});
+  await boardRequest('PUT',dashboardForm);
+  assert.equal((await saved()).view,dashboardForm.view);
+  assert.equal((await saved()).current,true);
+  assert.equal(await saved('admin',{person:'other'}),null);
+  assert.equal((await saved('viewer')).view,null);
+  assert.equal((await saved('viewer')).current,false);
+  await request('POST',{},409,dashboardNow,'viewer');
+  await request('POST',{email:true},400,dashboardNow);
+  const manual = await request('POST',{},200,dashboardNow);
+  await boardRequest('PUT',dashboardForm,409);
+  await recover(pool,boss,handlers);
+  await tick(pool,boss,handlers);
+  await dispatch(pool,boss,handlers);
+  assert.deepEqual((await saved()).manual,{requestId:manual.requestId,status:'ok'});
+  const notices = await inbox();
+  assert.equal(notices.length,1);
+  assert.deepEqual(notices[0].object,{kind:'dashboard',id:dashboard.id,name:'Regional sales'});
+  assert.deepEqual(notices[0].detail,{view:dashboardForm.view});
+  const notice = (await pool.query("SELECT detail FROM notices WHERE id=$1",[notices[0].id])).rows[0].detail;
+  assert.deepEqual(Object.keys(notice).sort(),['deliveryId','runId']);
+  assert.deepEqual(await inbox('admin',{person:'other'}),[]);
+  assert.deepEqual(await inbox('admin',{simulate:'yes'}),[]);
+  await unavailable('viewer');
+  await unavailable('developer',{country:'France'});
+  await unavailable('developer',{group:'finance'});
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
+    [owner,notice]),{code:'23505'});
+  await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES($1,'dashboard_ready',$2)",
+    [owner,{...notice,view:dashboardForm.view}]),{code:'23514'});
+  await assert.rejects(pool.query("UPDATE report_deliveries SET email=true WHERE dashboard_id=$1",boardId),{code:'23514'});
+  // A fresh scheduled run gets a second link. An access loss removes both
+  // views and the next run stops, even after a previous successful manual run.
+  await due();
+  assert.equal((await inbox()).length,2);
+  await revoke();
+  await unavailable();
+  await due();
+  await assertStopped();
+  await grant();
+  await unavailable();
+  await boardRequest('PUT',{...dashboardForm,view:''});
+  assert.equal((await saved()).view,'');
+  await unavailable();
+  await request('POST',{},409,dashboardNow);
+  changed=true;
+  await due();
+  changed=false;
+  await assertStopped();
+  await boardRequest('PUT',dashboardForm);
+  enabled=false;
+  await due();
+  enabled=true;
+  await assertStopped();
+  await boardRequest('PUT',dashboardForm);
+  // A failed Inbox insertion cannot leave a successful run or leak controls.
+  await pool.query("ALTER TABLE notices ADD CONSTRAINT fixture_mailbox CHECK (kind<>'dashboard_ready') NOT VALID");
+  try { await due(); } finally { await pool.query('ALTER TABLE notices DROP CONSTRAINT fixture_mailbox'); }
+  assert.equal((await saved()).lastStatus,'failed');
+  await unavailable();
+  await boardRequest('PUT',dashboardForm,200,'viewer');
+  changed=true;
+  await due();
+  assert.equal((await saved('viewer')).lastStatus,'ok');
+  assert.equal((await inbox('viewer'))[0].detail.view,dashboardForm.view);
+  await pool.query("UPDATE dashboards SET name='Updated region', updated_at=now() WHERE id=$1",boardId);
+  assert.equal((await saved('viewer')).current,false);
+  await unavailable('viewer');
+  await due();
+  await assertStopped();
+  changed=false;
+  await boardRequest('PUT',dashboardForm,409);
+  process.env.CUBEBI_DELIVERIES='false';
+  assert.equal((await boardRequest('GET')).enabled,false);
+  await boardRequest('PUT',dashboardForm,409);
+  await boardRequest('DELETE');
+  process.env.CUBEBI_DELIVERIES='true';
+  assert.equal(await saved(),null);
+  assert.deepEqual((await pool.query(`SELECT DISTINCT object_type,detail FROM audit_log
+    WHERE actor_sub=$1 AND action LIKE 'dashboard.delivery.%'`,[owner])).rows,[{object_type:'dashboard',detail:{}}]);
+  const fresh = (await pool.query("SELECT updated_at FROM dashboards WHERE id=$1",boardId)).rows[0];
+  await boardRequest('PUT',{...dashboardForm,updatedAt:fresh.updated_at.toISOString()});
+  await pool.query('DELETE FROM dashboards WHERE id=$1',boardId);
+  assert.equal((await pool.query('SELECT id FROM schedules WHERE owner_sub=$1',[owner])).rowCount,0);
+  await unavailable();
+  assert.deepEqual([turns,loads.length,mail.length],beforeDashboard);
+  console.log('Private dashboard links, current controls, manual and daily runs, access loss, failures and cleanup passed.');
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();

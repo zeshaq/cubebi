@@ -15,6 +15,36 @@ test('inbox links use only known object kinds with positive numeric IDs', () => 
   assert.equal(notice({ kind: 'future', object: { kind: 'report', id: 2 } }).href, undefined);
 });
 
+const ready = {
+  kind: 'dashboard_ready',
+  object: { kind: 'dashboard', id: 12, name: 'Orders' },
+  detail: { view: 'range=last%207%20days&region=East' },
+};
+
+test('dashboard links preserve the encoded view and omit an empty query', () => {
+  for (const view of ['', ready.detail.view, "x=._~!*'()%-", 'a'.repeat(8000)]) {
+    assert.deepEqual(notice({ ...ready, detail: { view } }), {
+      title: 'Dashboard ready · Orders',
+      href: '#/dashboards/12' + (view ? '?' + view : ''),
+    });
+  }
+});
+
+test('unavailable or malformed dashboard deliveries hide the name and view', () => {
+  const hidden = { title: 'This dashboard is no longer available.' };
+  const { object, detail } = ready;
+  assert.deepEqual(notice({ ...ready, expired: true }), hidden);
+  for (const invalid of [null, undefined, { ...object, expired: true }, { ...object, kind: 'report' },
+    { ...object, id: '12' }, { ...object, id: 0 }, { ...object, id: 1.5 },
+    { ...object, id: Number.MAX_SAFE_INTEGER + 1 }, { ...object, name: ' ' }, { ...object, name: null }]) {
+    assert.deepEqual(notice({ ...ready, object: invalid }), hidden);
+  }
+  for (const invalid of [null, undefined, {}, { ...detail, expired: true }, { view: null }, { view: [] },
+    { view: 'a'.repeat(8001) }, { view: 'a#b' }, { view: '?a' }, { view: 'a/b' }, { view: 'a b' }]) {
+    assert.deepEqual(notice({ ...ready, detail: invalid }), hidden);
+  }
+});
+
 const fired = {
   kind: 'alert_fired',
   object: { kind: 'report', id: 8, name: 'Quarterly sales' },
