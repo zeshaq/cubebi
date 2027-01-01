@@ -11,11 +11,21 @@ The **CI** workflow's **static** job runs the offline rehearsal and the unpaid p
 To repeat them in GitHub Actions, select **CI → Run workflow** and choose the reviewed branch.
 This checks the grader and the local tool registry. A provider baseline and score comparison still require a separate authorized run.
 
-Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview prices all questions using assumed token counts and up to twelve answering calls plus one judge call per repetition. It is an estimate, not a spending ceiling. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
+Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview shows separate totals for answering and reviewing all questions. It uses assumed token counts. The default Anthropic scenario allows twelve Opus calls and one Sonnet review per repetition, including a possible review of a numerical mismatch. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
 
 Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 5` to try a simulated budget stop. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
 
-Use `scripts/run-evals.sh --provider deepseek` to price the same scenario for DeepSeek Flash. The default remains `anthropic`. The preflight accepts the same provider selection after `--preflight`. Duplicate and unknown providers stop the check. The DeepSeek estimate uses the [peak cache-miss rates](https://api-docs.deepseek.com/quick_start/pricing/) for both answers and grading. The default workload of 2,028 assumed calls gives USD 21.9024 at the rates recorded in the repository. Neither command contacts the provider. Check current prices and enforce the approved cumulative budget separately before a real evaluation.
+Use `scripts/run-evals.sh --provider deepseek` for the [standalone scenario](../../docs/history/evals/2027-01-01-calendar.md). Preflight accepts the same provider selection after `--preflight`. Duplicate and unknown providers stop the check. The default remains `anthropic`.
+
+With three repetitions the standalone preview allows four Flash calls per trial without retries. Numerical mismatches are final. Only the other 22 questions can need a V4 Pro review. The repository's recorded peak cache-miss rates and these token assumptions give the following planning estimate.
+
+| Model | Calls | Input tokens per call | Output tokens per call | USD |
+|---|---:|---:|---:|---:|
+| DeepSeek Flash | 624 | 20,000 | 4,000 | 6.7392 |
+| DeepSeek V4 Pro | 66 | 20,000 | 1,024 | 2.01003264 |
+| Total | 690 | | | 8.74923264 |
+
+The smaller fixture rehearsal reserves for the questions it exercises. Neither command contacts a provider. Actual token counts and cache reads vary. Check current prices and enforce the approved cumulative budget separately before a real evaluation.
 
 For an isolated integration, pass the selected provider explicitly to `createAsk`. It sends the same provider header as Chat on each run. A provider mismatch ends that attempt. Keep truth data, prompts, credentials and per-user logs out of public reports.
 

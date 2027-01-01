@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { agents } from '../../evals/lib/agents.mjs';
-import { DEFAULT_PROVIDER, budget, estimate } from '../../evals/lib/cost.mjs';
+import { DEFAULT_PROVIDER, budget } from '../../evals/lib/cost.mjs';
+import { plan, preview } from './preview.mjs';
 import { loadSet } from '../../evals/lib/questions.mjs';
 import { report } from '../../evals/lib/report.mjs';
 import { runEvaluations } from '../../evals/lib/runner.mjs';
@@ -21,8 +22,7 @@ async function main() {
   const { questions } = loadSet(root);
   if (values.provider.length !== 1) throw new Error('Specify --provider only once');
   const [provider] = values.provider;
-  const preview = estimate({ questions: questions.length, repetitions, provider });
-  console.error(`Full set estimate with assumed tokens: ${questions.length} questions × ${repetitions} runs, ${preview.calls} calls, ${preview.inputTokens} input and ${preview.outputTokens} output tokens, USD ${preview.usd}. Provider: ${provider}. Planning estimate only. No spend.`);
+  const { agent, judge, total } = preview(questions, repetitions, provider);
   const limit = values['max-usd'];
   if (limit !== undefined && !/^\d{1,8}(?:\.\d{1,9})?$/.test(limit)) throw new Error('Invalid --max-usd');
   if (values.pay) {
@@ -35,12 +35,13 @@ async function main() {
   const subset = questions.filter(q => !q.truth || fixtures.has(q.id));
   const truth = q => fixtures.get(q.id) ?? { persona: { rows: [] } };
   const answers = new Map(subset.map(q => [q.id, agents.oracle(q, truth(q))]));
-  const cap = budget(limit ?? preview.usd);
-  const unit = estimate({ questions: 1, repetitions: 1, provider }).usd;
-  console.error(`Offline self-test: ${subset.length} fixture questions, simulated USD ${unit} per repetition. No model accuracy measured.`);
+  const cap = budget(limit ?? total.usd);
+  const subsetCost = plan(subset, repetitions, provider).total.usd;
+  console.error(`Offline self-test: ${subset.length} fixture questions, simulated USD ${subsetCost} for all repetitions. No model accuracy measured.`);
   const { runs } = await runEvaluations({
     questions: subset, repetitions, truth,
-    reserve: () => cap.reserve(unit),
+    model: agent.model, judgeModel: judge.model,
+    reserve: expect => cap.reserve(plan([{ expect }], 1, provider).total.usd),
     ask: ({ id }) => answers.get(id),
     // Only the oracle's known refusal is accepted by this stand-in.
     judge: async request => {

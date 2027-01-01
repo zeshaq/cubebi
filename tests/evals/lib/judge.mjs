@@ -25,6 +25,7 @@
 import { KINDS } from './questions.mjs';
 import { forbiddenValues } from './figures.mjs';
 
+export const JUDGE_MAX_TOKENS = 1024;
 export const JUDGE_MODEL = 'claude-sonnet-5-6';
 export const DEEPSEEK_JUDGE = 'deepseek-v4-pro';
 
@@ -55,7 +56,7 @@ const requestFor = ({ judgeModel, question, exact, truthRows, forbidden, shownRo
   model: judgeModel,
   // DeepSeek's Messages endpoint requires non-thinking mode for a named tool.
   ...(judgeModel === DEEPSEEK_JUDGE ? { thinking: { type: 'disabled' }, temperature: 0 } : {}),
-  max_tokens: 1024,
+  max_tokens: JUDGE_MAX_TOKENS,
   system: SYSTEM,
   tools: [{
     name: VERDICT_TOOL,

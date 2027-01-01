@@ -1,7 +1,8 @@
 // Unpaid copy preflight. Prints the estimate, then refuses paid runs and the live app. No model call, no score.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_PROVIDER, estimate } from '../../evals/lib/cost.mjs';
+import { DEFAULT_PROVIDER } from '../../evals/lib/cost.mjs';
+import { preview } from './preview.mjs';
 import { loadSet } from '../../evals/lib/questions.mjs';
 
 export function assertCopyUrl(url) {
@@ -46,8 +47,7 @@ async function main() {
   const { questions } = loadSet(root);
   if (values.provider.length !== 1) throw new Error('Specify --provider only once');
   const [provider] = values.provider;
-  const preview = estimate({ questions: questions.length, repetitions, provider });
-  console.error(`Full set estimate with assumed tokens: ${questions.length} questions × ${repetitions} runs, ${preview.calls} calls, ${preview.inputTokens} input and ${preview.outputTokens} output tokens, USD ${preview.usd}. Provider: ${provider}. Planning estimate only. No spend.`);
+  preview(questions, repetitions, provider);
   assertUnpaid(values.pay);
   assertCopyUrl(process.env.CUBEBI_URL);
   // Use the built agent's own registry. Never substitute the expected tools
