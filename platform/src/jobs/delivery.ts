@@ -4,7 +4,9 @@ import { parseAiProvider, parseAiRows } from '../config.js';
 import { contentIdentity, loadContent, reportObject } from '../contentAccess.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { identityFor } from '../viewAs.js';
-import { sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
+import { writeRecord } from '../audit.js';
+import { renderDashboard } from './renderDashboard.js';
+import { sendDashboardFile, sendInboxReminder, sendReportMail, mailConfigured } from './mail.js';
 import { DisabledOwnerError, resolveOwner, jobDirectory } from './owner.js';
 import { checkDashboardDelivery, dashboardPublisher, deliveryContext } from './dashboardDelivery.js';
 import { chatDelivery } from './chatDelivery.js';
@@ -16,7 +18,7 @@ import type { Handler } from './runner.js';
 
 type Target = ConditionalReport & { email: boolean; prompt: string; ai_provider: string };
 
-export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler {
+export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv, render = renderDashboard): Handler {
   const { origin, provider, send, directory } = jobDirectory(env);
   const currentProvider = () =>
     env.CUBEBI_SCHEDULED_AI === 'true' && env.AI_ENABLED === 'true'
@@ -69,30 +71,51 @@ export function deliveryHandler(pool: pg.Pool, env: NodeJS.ProcessEnv): Handler 
         signal.throwIfAborted();
         if (!route.inbox_reminder && !route.summary) return dashboardPublisher(job, owner);
         // The local checks finish and release their locks before any network call.
-        const inspect = async () => {
-          const approval = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, owner));
+        const inspect = async (current: typeof owner) => {
+          const approval = await inTransaction(pool, (db) => checkDashboardDelivery(db, job, current));
           signal.throwIfAborted();
           if (approval.reminder !== route.inbox_reminder || !!approval.summary !== route.summary)
             throw new StopDelivery();
           if (env.CUBEBI_DELIVERIES !== 'true') throw Error('Delivery disabled');
-          if (approval.reminder && (!owner.email || env.CUBEBI_MAIL_ENABLED !== 'true' || !mailConfigured()))
+          if (approval.file && (env.CUBEBI_DELIVERY_FILES !== 'true' || !cube.cubeApiSecret.trim()))
+            throw Error('Scheduled file unavailable');
+          if (approval.reminder && (!current.email || env.CUBEBI_MAIL_ENABLED !== 'true' || !mailConfigured()))
             throw Error('Email unavailable');
           if (approval.summary && (!aiProvider || approval.provider !== aiProvider || aiProvider !== currentProvider()))
             throw Error('AI unavailable');
           return approval;
         };
-        const approved = await inspect();
-        const recheck = async () => {
-          owner = await resolve();
+        const approved = await inspect(owner);
+        const confirm = async () => {
+          const current = await resolve();
           signal.throwIfAborted();
-          if (!isDeepStrictEqual(approved, await inspect())) throw new StopDelivery();
+          if (!isDeepStrictEqual(approved, await inspect(current))) throw new StopDelivery();
+          return current;
+        };
+        const recheck = async () => {
+          owner = await confirm();
         };
         let answer: string | undefined;
         if (approved.summary) {
           answer = await scheduledDashboard(pool, settings(), owner, approved.summary.dashboard, signal, recheck);
           await recheck();
         }
-        if (approved.reminder) {
+        if (approved.file) {
+          const file = approved.file;
+          const bytes = await render(pool, cube, file, signal, confirm);
+          await recheck();
+          // Record release of a private download before the relay receives bytes.
+          // A failed audit must prevent submission, even if rendering succeeded.
+          await writeRecord(pool, {
+            actor: { sub: owner.userSub, name: 'Scheduled dashboard' },
+            action: 'dashboard.download',
+            objectId: file.id,
+          });
+          await recheck();
+          if (!owner.email) throw new StopDelivery();
+          await sendDashboardFile(owner.email, file.format, bytes, signal);
+          await recheck();
+        } else if (approved.reminder) {
           if (!owner.email) throw Error('Email unavailable');
           await sendInboxReminder(owner.email, origin, signal);
           await recheck();

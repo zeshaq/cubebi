@@ -1,13 +1,15 @@
 import type pg from 'pg';
 import { isDeepStrictEqual } from 'node:util';
-import { currentSummarySources, parseSummaryInput, type SummaryInput } from './summarySources.js';
+import { currentReportSources, parseSummaryInput, type SummaryInput } from './summarySources.js';
 import { contentIdentity, dashboardObject, loadContent, type DashboardRow } from '../contentAccess.js';
 import type { SessionRow } from '../sessionStore.js';
 import { identityFor } from '../viewAs.js';
 import type { Handler } from './runner.js';
+import { fileApproval } from './fileApproval.js';
+import { presetView } from '../routes/presets.js';
 import { StopDelivery } from './policy.js';
 
-type Owner = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>;
+type Owner = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'> & { email?: string | null };
 type Job = Parameters<Handler['run']>[0];
 
 export function deliveryContext(owner: Owner) {
@@ -15,16 +17,24 @@ export function deliveryContext(owner: Owner) {
   return JSON.stringify({ role, groups: [...groups].sort(), country });
 }
 
-// A link needs only dashboard access. An optional AI summary must also
+// A link needs only dashboard access. Summaries and attachments must also
 // match all approved report revisions and current tile permissions.
 export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner: Owner) {
   const who = contentIdentity(owner);
   const {
     rows: [row],
   } = await db.query<
-    DashboardRow & { current: boolean; inbox_reminder: boolean; dashboard_summary: unknown; ai_provider: string }
+    DashboardRow & {
+      current: boolean;
+      inbox_reminder: boolean;
+      dashboard_summary: unknown;
+      ai_provider: string;
+      dashboard_file: unknown;
+      dashboard_view: string;
+      published_version: number;
+    }
   >(
-    `SELECT b.id,b.folder_id,b.owner_sub,d.inbox_reminder,d.dashboard_summary,d.ai_provider,
+    `SELECT b.id,b.folder_id,b.owner_sub,b.published_version,d.inbox_reminder,d.dashboard_summary,d.ai_provider,d.dashboard_file,d.dashboard_view,
         (b.published_version=d.dashboard_version AND d.dashboard_context=$5::jsonb) AS current
        FROM report_deliveries d JOIN dashboards b ON b.id=d.dashboard_id
        JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
@@ -40,9 +50,29 @@ export async function checkDashboardDelivery(db: pg.PoolClient, job: Job, owner:
   )
     throw new StopDelivery();
   const summary = row.dashboard_summary == null ? null : parseSummaryInput(row.dashboard_summary);
-  if (summary && !(await currentSummarySources(db, owner, new Map([[row.id, summary]]))).has(row.id))
+  if (summary && !(await currentReportSources(db, owner, new Map([[row.id, summary]]))).has(row.id))
     throw new StopDelivery();
-  return { reminder: row.inbox_reminder, summary, provider: row.ai_provider };
+  let file = null;
+  if (row.dashboard_file != null) {
+    if (!row.inbox_reminder) throw new StopDelivery();
+    try {
+      file = {
+        ...fileApproval(row.dashboard_file, owner, true),
+        id: row.id,
+        version: row.published_version,
+        search: presetView({ view: row.dashboard_view }),
+      };
+    } catch {
+      throw new StopDelivery();
+    }
+    if (!(await currentReportSources(db, owner, new Map([[row.id, file]]))).has(row.id)) throw new StopDelivery();
+    const current = await db.query(
+      "SELECT 1 FROM job_runs WHERE id=$1 AND person_sub=$2 AND target_id=$3 AND schedule_id=$4 AND attempt=$5 AND kind='delivery' AND status='running'",
+      [job.id, job.person_sub, job.target_id, job.schedule_id, job.attempt],
+    );
+    if (!current.rowCount) throw new StopDelivery();
+  }
+  return { reminder: row.inbox_reminder, summary, provider: row.ai_provider, file };
 }
 
 type Approval = Awaited<ReturnType<typeof checkDashboardDelivery>>;
@@ -151,7 +181,7 @@ export async function dashboardAnswers(
       continue;
     }
   }
-  const current = await currentSummarySources(db, owner, checks);
+  const current = await currentReportSources(db, owner, checks);
   for (const row of rows) {
     if (current.has(row.id)) found.set(row.notice_id, read ? { answer: row.answer, answered_at: row.answered_at } : {});
   }

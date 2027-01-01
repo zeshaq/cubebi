@@ -80,8 +80,9 @@ function FileChoice({ state, format, disabled, onChange }) {
         </select>
       </Field>
       <div id={details} className="muted small">
-        PDF and PNG attachments contain dashboard data for the saved controls and go to your verified account address.
-        A sent copy cannot be recalled.
+        {format == null ? 'Choose a file to include dashboard data for your saved controls.'
+          : <>The file contains dashboard data for your saved controls. It goes to{' '}
+            {currentMe()?.email || 'your verified address'}. A sent copy cannot be recalled.</>}
       </div>
       {(!state.available || unsupported) && <div role="status">
         {unsupported ? 'The saved file format is unsupported.' : 'Attachments are unavailable for this view.'}
@@ -313,7 +314,7 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
             {ai && <SummarySettings state={ai} draft={summary} onChange={setSummary}
               data={data} dashboard={projection?.dashboard} disabled={!!busy || !data.enabled} />}
             {showReminder && <div>
-              <Field inline label="Email an Inbox reminder">
+              <Field inline label={data.filesEnabled || file?.fileId ? 'Email me' : 'Email an Inbox reminder'}>
                 <input type="checkbox" aria-describedby={disclosure} checked={email}
                   disabled={!!busy || !data.enabled || (!data.emailEnabled && !email)}
                   onChange={e => {
@@ -322,15 +323,15 @@ function DeliveryDialog({ target, isDashboard, view, dashboardView, onClose }) {
                   }} />
               </Field>
               <div id={disclosure} className="muted small">
-                By default, a generic reminder sends only a sign-in link to your Inbox at your verified account address.
-                AI summaries are never emailed.
+                Reminders send just a sign-in link to your verified address. AI summaries stay in CubeBI.
               </div>
               {email && attachment && !attachment.stale && !attachment.invalid &&
                 (data.filesEnabled || file.format != null) &&
                 <FileChoice state={attachment} format={file.format} disabled={!!busy || !data.enabled}
                   onChange={format => setFile({ ...file, format })} />}
               {!data.emailEnabled && <div role="status">Email is unavailable.
-                {' '}{email ? 'Turn off the reminder and save for Inbox only.' : 'Save for Inbox only.'}</div>}
+                {' '}{email ? (file?.format ? 'Turn off email and save for Inbox only.'
+                  : 'Turn off the reminder and save for Inbox only.') : 'Save for Inbox only.'}</div>}
             </div>}
             {attachment?.stale && <div role="alert">The saved attachment changed elsewhere.
               Close and reopen Schedule to review it before saving or running.</div>}

@@ -22,7 +22,7 @@ If you [requested a private summary](/guide/jobs#add-a-private-dashboard-summary
 
 A [scheduled dashboard](/guide/jobs#schedule-a-dashboard) appears as **Dashboard ready**. Open it to see the saved view with current data. Each tile still requires access.
 
-A dashboard email reminder takes you to this page. Sign in as the person who saved the schedule. The [reminder preference](/guide/jobs#schedule-a-dashboard) is off by default and the message includes no dashboard details.
+A dashboard email reminder takes you to this page. Sign in as the person who saved the schedule. The [reminder preference](/guide/jobs#schedule-a-dashboard) is off by default and the message includes no dashboard details. If you chose a [dashboard attachment](/guide/jobs#receive-a-dashboard-file-by-email) instead, that file is in your email. The Inbox keeps the link.
 
 If downloads are enabled and you have permission, choose [PDF or PNG](/guide/downloads#download-a-scheduled-view) to export the saved view with current data. A successful download also marks the notification as read.
 

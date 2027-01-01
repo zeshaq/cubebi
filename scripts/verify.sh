@@ -2,6 +2,8 @@
 # Smoke test for a running cubebi stack. Run after every install, rebuild or upgrade:
 #
 #   ./scripts/verify.sh
+#   ./scripts/verify.sh --scheduled-copy  # disposable PostgreSQL, alert checks and a real scheduled delivery to
+#                                          # private Mailpit. Requires the built platform. No installed services.
 #   ./scripts/verify.sh --ai-copy     # separate opt-in check on a reference-data rehearsal copy only.
 #                                     # Writes fixture chats and usage there. No model request or key.
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
@@ -3726,6 +3728,10 @@ sample_fingerprint() {
 
 case "${1:-}" in
   "") ;;
+  --scheduled-copy)
+    if [ "$#" -ne 1 ]; then echo 'Usage: scripts/verify.sh --scheduled-copy' >&2; exit 2; fi
+    ./scripts/test-worker.sh && ./scripts/test-dashboard-files.sh
+    exit $? ;;
   --ai-copy)
     if [ "$#" -ne 1 ] || [ "$P" != "$(slot_copy_project "$SLOT")" ] || [ "$P" = cubebi ]; then
       echo 'verify.sh: --ai-copy requires the designated rehearsal copy. Nothing was sent.' >&2
@@ -3738,7 +3744,7 @@ case "${1:-}" in
   --deploy-only) echo "Deployed configuration"; deployed_config_checks; summary; exit 0 ;;
   --sockets-only) echo "Listeners at the app's and the admin port (only this check; not a verification of the stack)"
     socket_check; summary; exit 0 ;;
-  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only, --sockets-only, --ai-copy)" >&2; exit 2 ;;
+  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only, --sockets-only, --ai-copy, --scheduled-copy)" >&2; exit 2 ;;
 esac
 
 echo "Containers"

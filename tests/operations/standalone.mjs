@@ -11,6 +11,8 @@ import * as downloads from './dist/routes/downloads.js';
 import { tileCsv } from '../tests/operations/tile-csv.mjs';
 import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
 import { registerChatSchedule } from './dist/routes/chatSchedule.js';
+import { renderDashboard } from './dist/jobs/renderDashboard.js';
+import { dashboardAttachments } from '../tests/operations/dashboard-attachments.mjs';
 import { dashboardSummaryTest } from '../tests/operations/dashboard-summary.mjs';
 import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
@@ -39,7 +41,7 @@ const app = express();
 app.use(observeRequest);
 app.use(express.json());
 app.use((req,res,next)=>{
-  res.locals.session={username:'fixture',userSub:req.headers.person||owner,governed:req.headers.governed==='yes',
+  res.locals.session={username:'fixture',email:'subscriber@example.test',userSub:req.headers.person||owner,governed:req.headers.governed==='yes',
     viewAs:req.headers.simulate?{role:'viewer',groups:[],country:null}:null,
     claims:{roles:[req.headers.role||'developer'],groups:req.headers.group?[req.headers.group]:[],country:req.headers.country||null}};
   next();
@@ -62,11 +64,11 @@ const questions = [];
 const summaries = [];
 let afterSummary;
 const observe = (value,hook) => { observed=value; afterCheck=hook; };
-let directoryUnavailable=false,disableDuringSummary=false,verified=true;
+let address='subscriber@example.test',directoryUnavailable=false,disableDuringSummary=false,verified=true;
 globalThis.fetch=async (url,init)=>{
   if(url.endsWith('/token'))return Response.json({access_token:'test',expires_in:120});
   if(url.endsWith(owner)&&directoryUnavailable)return new Response(null,{status:503});
-  if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:verified,email:'subscriber@example.test'});
+  if(url.endsWith(owner))return Response.json({id:owner,enabled,emailVerified:verified,email:address});
   if(url.includes('/groups?'))return Response.json([]);
   if(url.endsWith('/composite'))return Response.json([{name:changed?'viewer':'developer'}]);
   if(url.endsWith('/load')){
@@ -744,6 +746,16 @@ try{
       await tick(pool,boss,handlers);
       await dispatch(pool,boss,handlers);
     },
+  });
+  await dashboardAttachments({
+    pool,owner,request,due,mail,loads,
+    renderer: (paths) => handlers.set('delivery',deliveryHandler(pool,process.env,
+      (db,cube,file,signal,confirm)=>renderDashboard(db,cube,file,signal,confirm,paths))),
+    address: value => { address=value; },
+    changeRole: value => { changed=value; },
+    verified: value => { verified=value; },
+    active: value => { enabled=value; },
+    run: async () => { await tick(pool,boss,handlers); await dispatch(pool,boss,handlers); },
   });
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{

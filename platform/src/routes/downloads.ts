@@ -253,11 +253,12 @@ export function registerDownloads(
           cookie: req.headers.cookie,
           csrf: session.csrfToken,
         };
-        const file = await withRenderLock(pool, async () => {
+        const file = await withRenderLock(pool, async (lockLost) => {
           if (res.destroyed) return;
           const ticket = tickets.issue(scope);
           const revoke = () => tickets.revoke(ticket);
           res.once('close', revoke);
+          lockLost.addEventListener('abort', revoke, { once: true });
           try {
             const rendered = await requestRender(rendererSocket, {
               kind,
@@ -273,7 +274,7 @@ export function registerDownloads(
             const fresh = await fetch(localOrigin + scope.object, {
               headers: { cookie: scope.cookie, 'X-Cubebi-Render': ticket },
               redirect: 'error',
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.any([lockLost, AbortSignal.timeout(5000)]),
             });
             if (!fresh.ok || snapshot(await fresh.json()) !== scope.snapshot)
               throw new HttpError(403, 'Download no longer available');
@@ -283,6 +284,7 @@ export function registerDownloads(
               throw new HttpError(404, 'Not found');
             return rendered;
           } finally {
+            lockLost.removeEventListener('abort', revoke);
             res.off('close', revoke);
             revoke();
           }

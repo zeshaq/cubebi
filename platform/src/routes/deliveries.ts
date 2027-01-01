@@ -22,7 +22,8 @@ import { clearDelivery, deliveryStatus, lockSchedule, queueDelivery, saveDeliver
 import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, type Body } from '../validate.js';
 import { identityFor } from '../viewAs.js';
-import { currentSummarySources, parseSummaryInput, type SummaryInput } from '../jobs/summarySources.js';
+import { currentReportSources, parseSummaryInput, type SummaryInput } from '../jobs/summarySources.js';
+import { canReceiveFile, fileApproval, type DashboardFile } from '../jobs/fileApproval.js';
 import { canScheduleQuestion } from './chatSchedule.js';
 import { deliveryContext } from '../jobs/dashboardDelivery.js';
 import { requireAiProvider } from './ai.js';
@@ -54,6 +55,13 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
       const { role } = identityFor(sessionOf(res)!);
       const enabled = process.env.CUBEBI_DELIVERIES === 'true';
       const emailEnabled = enabled && process.env.CUBEBI_MAIL_ENABLED === 'true';
+      const session = sessionOf(res)!;
+      const filesEnabled =
+        dashboard &&
+        emailEnabled &&
+        process.env.CUBEBI_RENDERER === '1' &&
+        process.env.CUBEBI_DELIVERY_FILES === 'true' &&
+        canReceiveFile(session);
       const aiEnabled = dashboard
         ? canScheduleQuestion(config, sessionOf(res))
         : enabled && process.env.CUBEBI_SCHEDULED_AI === 'true' && role !== 'viewer' && !!config.aiAgentSecret;
@@ -79,15 +87,17 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         if (board && method !== 'GET') {
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object');
           if (method === 'PUT') {
-            onlyKeys(body, ['form', 'updatedAt', 'view', 'email', 'summary', 'summaryId']);
+            onlyKeys(body, ['form', 'updatedAt', 'view', 'email', 'summary', 'summaryId', 'file', 'fileId']);
             if (Object.hasOwn(body, 'email') && typeof body.email !== 'boolean')
               throw new HttpError(400, 'Invalid reminder setting');
-          } else onlyKeys(body, method === 'POST' ? ['summaryId'] : []);
+          } else onlyKeys(body, method === 'POST' ? ['summaryId', 'fileId'] : []);
         }
         const args = [id, owner, issuer];
         if (method === 'GET') {
           const fields = board
             ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view,
+               d.dashboard_file->>'format' AS "fileFormat",
+               CASE WHEN d.dashboard_file IS NOT NULL THEN d.id END AS "fileId",
                CASE WHEN d.dashboard_summary IS NOT NULL THEN d.id END AS "summaryId",
                CASE WHEN d.dashboard_summary IS NOT NULL THEN d.ai_provider END AS "aiProvider"`
             : `d.email,d.prompt,CASE WHEN d.prompt<>'' THEN d.ai_provider END AS "aiProvider",
@@ -108,6 +118,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             return {
               enabled,
               emailEnabled,
+              filesEnabled,
               aiEnabled,
               ...(aiEnabled && { aiProvider, rowLimit: config.aiMaxRows ?? 100 }),
               delivery: row ?? null,
@@ -138,17 +149,34 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             current?: boolean;
             conditioned?: boolean;
             dashboard_summary?: unknown;
+            dashboard_file?: unknown;
           }>(
             `SELECT id,email,inbox_reminder,prompt,ai_provider,run_now${
               board
-                ? ', dashboard_summary, ' + currentView + ' AS current'
+                ? ', dashboard_summary, dashboard_file, ' + currentView + ' AS current'
                 : ', prompt_condition IS NOT NULL AS conditioned, (prompt_condition IS NULL OR (condition_context=$4::jsonb AND condition_version=$5)) AS current'
             } FROM report_deliveries${board ? ' d' : ''} WHERE ${field}=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
             [...args, context, board ? board.published_version : report?.version],
           )
         ).rows[0];
         let summary: SummaryInput | null = null;
+        let attachment: DashboardFile | null = null;
         if (board && method !== 'DELETE') {
+          // An older dialog cannot silently send, replace or remove an approved attachment.
+          if (
+            old?.dashboard_file != null
+              ? body.fileId !== old.id || (method === 'PUT' && !Object.hasOwn(body, 'file'))
+              : Object.hasOwn(body, 'fileId')
+          )
+            throw new HttpError(409, 'Refresh and review the current attachment setting');
+          const file = method === 'POST' ? old?.dashboard_file : body.file;
+          if (file != null) {
+            if (!filesEnabled || !(method === 'POST' ? old?.inbox_reminder : body.email === true))
+              throw new HttpError(409, 'Dashboard file unavailable');
+            attachment = fileApproval(file, session, method === 'POST');
+            const current = await currentReportSources(db, session, new Map([[id, attachment]]));
+            if (!current.has(id)) throw new HttpError(409, 'Reload the dashboard and review the visible reports');
+          }
           // A legacy or stale tab must never start or silently replace a recurring AI approval.
           const approved = old?.dashboard_summary != null;
           if (
@@ -166,7 +194,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             )
               throw new HttpError(409, 'Review the AI provider and save the schedule again.');
             summary = parseSummaryInput(input);
-            const current = await currentSummarySources(db, sessionOf(res)!, new Map([[id, summary]]));
+            const current = await currentReportSources(db, sessionOf(res)!, new Map([[id, summary]]));
             if (!current.has(id)) throw new HttpError(409, 'Reload the dashboard and review the visible reports');
           }
         }
@@ -206,9 +234,18 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               if (body.updatedAt !== board.updated_at.toISOString())
                 throw new HttpError(409, 'Reload the dashboard and check your controls');
               insert = {
-                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt,dashboard_summary,ai_provider)
-                VALUES($1,$2,$3,$4,$5,$6,$7,false,'',$8,$9) RETURNING id`,
-                values: [...args, board.published_version, view, context, body.email === true, summary, aiProvider],
+                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt,dashboard_summary,ai_provider,dashboard_file)
+                VALUES($1,$2,$3,$4,$5,$6,$7,false,'',$8,$9,$10) RETURNING id`,
+                values: [
+                  ...args,
+                  board.published_version,
+                  view,
+                  context,
+                  body.email === true,
+                  summary,
+                  aiProvider,
+                  attachment,
+                ],
               };
             } else {
               if (

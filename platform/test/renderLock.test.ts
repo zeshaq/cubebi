@@ -11,31 +11,33 @@ function renderPool(fault?: 'connect' | 'acquire' | 'unlock' | 'unconfirmed' | '
   const releases: boolean[] = [];
   let owner: EventEmitter | undefined;
   const pool = {
-    async connect() {
-      if (fault === 'connect') throw Error('private connection details');
+    connect() {
+      if (fault === 'connect') return Promise.reject(Error('private connection details'));
       const client = new EventEmitter();
       clients.push(client);
-      return Object.assign(client, {
-        async query(sql: string, keys: number[]) {
-          queries.push({ sql, keys: [...keys] });
-          if (sql.includes('pg_try_advisory_lock')) {
-            if (fault === 'acquire') throw Error('private query details');
-            const locked = !owner;
-            if (locked) owner = client;
-            return { rows: [{ locked }] };
-          }
-          if (!sql.includes('pg_advisory_unlock')) throw Error('Unexpected statement');
-          if (fault === 'unlock') throw Error('private query details');
-          if (fault === 'lost') client.emit('error', Error('private connection details'));
-          const unlocked = client === owner && fault !== 'unconfirmed';
-          if (unlocked) owner = undefined;
-          return { rows: [{ unlocked }] };
-        },
-        release(discard: boolean) {
-          releases.push(discard);
-          if (discard && client === owner) owner = undefined;
-        },
-      });
+      return Promise.resolve(
+        Object.assign(client, {
+          query(sql: string, keys: number[]) {
+            queries.push({ sql, keys: [...keys] });
+            if (sql.includes('pg_try_advisory_lock')) {
+              if (fault === 'acquire') return Promise.reject(Error('private query details'));
+              const locked = !owner;
+              if (locked) owner = client;
+              return Promise.resolve({ rows: [{ locked }] });
+            }
+            if (!sql.includes('pg_advisory_unlock')) throw Error('Unexpected statement');
+            if (fault === 'unlock') return Promise.reject(Error('private query details'));
+            if (fault === 'lost') client.emit('error', Error('private connection details'));
+            const unlocked = client === owner && fault !== 'unconfirmed';
+            if (unlocked) owner = undefined;
+            return Promise.resolve({ rows: [{ unlocked }] });
+          },
+          release(discard: boolean) {
+            releases.push(discard);
+            if (discard && client === owner) owner = undefined;
+          },
+        }),
+      );
     },
   } as unknown as pg.Pool;
   return { pool, clients, queries, releases };
@@ -47,7 +49,7 @@ test('a competing caller gets busy without running or unlocking the active rende
     assert.equal(clients.length, 1);
     assert.deepEqual(releases, []);
     await assert.rejects(
-      withRenderLock(pool, async () => assert.fail('busy caller issued a ticket')),
+      withRenderLock(pool, () => assert.fail('busy caller issued a ticket')),
       new HttpError(503, 'Renderer busy'),
     );
     assert.deepEqual(releases, [false]);
@@ -63,7 +65,7 @@ test('a competing caller gets busy without running or unlocking the active rende
   assert.equal(queries[0]!.keys.length, 2);
   for (const query of queries) assert.deepEqual(query.keys, queries[0]!.keys);
   for (const client of clients) assert.equal(client.listenerCount('error'), 0);
-  assert.equal(await withRenderLock(pool, async () => 'next'), 'next');
+  assert.equal(await withRenderLock(pool, () => Promise.resolve('next')), 'next');
 });
 
 test('a refused render attempts unlock and preserves the access error even if cleanup fails', async () => {
@@ -71,9 +73,7 @@ test('a refused render attempts unlock and preserves the access error even if cl
     const { pool, clients, queries, releases } = renderPool(fault);
     const refused = new HttpError(403, 'Download no longer available');
     await assert.rejects(
-      withRenderLock(pool, async () => {
-        throw refused;
-      }),
+      withRenderLock(pool, () => Promise.reject(refused)),
       (error: unknown) => error === refused,
     );
     assert.match(queries[1]!.sql, /pg_advisory_unlock/);
@@ -86,7 +86,7 @@ test('connection and acquisition failures do not run the job or reveal database 
   for (const fault of ['connect', 'acquire'] as const) {
     const { pool, clients, releases } = renderPool(fault);
     await assert.rejects(
-      withRenderLock(pool, async () => assert.fail('unexpected render')),
+      withRenderLock(pool, () => assert.fail('unexpected render')),
       new HttpError(503, 'Renderer unavailable'),
     );
     assert.deepEqual(releases, fault === 'connect' ? [] : [true]);
@@ -97,10 +97,12 @@ test('connection and acquisition failures do not run the job or reveal database 
 test('a lost session during rendering discards both the file and the connection', async () => {
   const { pool, clients, releases } = renderPool();
   await assert.rejects(
-    withRenderLock(pool, async () => {
+    withRenderLock(pool, (lost) => {
+      assert.equal(lost.aborted, false);
       clients[0]!.emit('error', Error('private connection details'));
+      assert.equal(lost.aborted, true);
       assert.deepEqual(releases, []);
-      return 'private file';
+      return Promise.resolve('private file');
     }),
     new HttpError(503, 'Renderer unavailable'),
   );
@@ -112,7 +114,7 @@ test('failed or unverified unlock never returns a file or reuses the client', as
   for (const fault of ['unlock', 'unconfirmed', 'lost'] as const) {
     const { pool, clients, releases } = renderPool(fault);
     await assert.rejects(
-      withRenderLock(pool, async () => 'private file'),
+      withRenderLock(pool, () => Promise.resolve('private file')),
       new HttpError(503, 'Renderer unavailable'),
     );
     assert.deepEqual(releases, [true]);

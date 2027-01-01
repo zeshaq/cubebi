@@ -9,12 +9,14 @@ function unavailable(): never {
   throw new HttpError(503, 'Renderer unavailable');
 }
 
-export async function withRenderLock<T>(pool: pg.Pool, run: () => Promise<T>): Promise<T> {
+export async function withRenderLock<T>(pool: pg.Pool, run: (lockLost: AbortSignal) => Promise<T>): Promise<T> {
   const client = await pool.connect().catch(unavailable);
-  let broken = false;
+  const lost = new AbortController();
   let reusable = false;
   const onError = () => {
-    broken = true;
+    // Stop further ticket reads immediately, even while the original
+    // renderer request is still settling.
+    lost.abort();
   };
   client.on('error', onError);
   try {
@@ -22,7 +24,7 @@ export async function withRenderLock<T>(pool: pg.Pool, run: () => Promise<T>): P
       .query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1, $2) AS locked', RENDER_LOCK)
       .catch(unavailable);
     const locked = acquired.rows[0]?.locked;
-    if (broken || typeof locked !== 'boolean') unavailable();
+    if (lost.signal.aborted || typeof locked !== 'boolean') unavailable();
     if (!locked) {
       reusable = true;
       throw new HttpError(503, 'Renderer busy');
@@ -30,21 +32,21 @@ export async function withRenderLock<T>(pool: pg.Pool, run: () => Promise<T>): P
 
     let result: T;
     try {
-      result = await run();
+      result = await run(lost.signal);
     } finally {
       // Even a refused render must release the lock. Never pool a session
       // whose lock state is uncertain or return a file after losing it.
-      if (!broken) {
+      if (!lost.signal.aborted) {
         const released = await client
           .query<{ unlocked: boolean }>('SELECT pg_advisory_unlock($1, $2) AS unlocked', RENDER_LOCK)
           .catch(() => undefined);
         reusable = released?.rows[0]?.unlocked === true;
       }
     }
-    if (broken || !reusable) unavailable();
+    if (lost.signal.aborted || !reusable) unavailable();
     return result;
   } finally {
     client.off('error', onError);
-    client.release(broken || !reusable);
+    client.release(lost.signal.aborted || !reusable);
   }
 }

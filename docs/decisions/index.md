@@ -65,6 +65,7 @@ one's status is updated to say so.
 | [0082](0082-dashboard-reminders) | Email reminders for personal dashboard deliveries | Accepted | 2027-01-01 |
 | [0083](0083-recurring-questions) | Recurring personal questions on standalone PostgreSQL | Accepted | 2027-01-02 |
 | [0084](0084-dashboard-summaries) | Private summaries for scheduled dashboards | Accepted | 2027-01-02 |
+| [0085](0085-dashboard-attachments) | Personal dashboard attachments | Accepted | 2027-01-02 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
