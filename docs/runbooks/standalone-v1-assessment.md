@@ -1,6 +1,6 @@
 # CubeBI Standalone v1.0 production assessment
 
-**1 January 2027 · NO-GO for production.** Keep the pilot unchanged, AI off and the feature freeze in place. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
+**1 January 2027 · NO-GO for production.** Standalone development has resumed. Return to R19 when preparing the next release candidate. Keep the pilot unchanged and AI off. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
 **The proposed AI quality target (R18) passed on `5471333`. Production clearance (R19) remains open.** The [independent technical review](#independent-review-of-the-merged-build) of `d3b8fbb` recommended a hold. [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
 
@@ -435,7 +435,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 
 ## Draft change notes
 
-These notes cover the changes since the [previous assessment](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md). The feature freeze remains in effect.
+These notes cover the changes since the [previous assessment](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md). The assessment applies only to the builds identified below. Repeat the applicable checks on the next release candidate.
 
 - **Dashboard readers** may wait for the dashboard link when many users refresh together. The [staged reads and retries](https://github.com/zeshaq/cubebi/pull/172) keep the server limits in place. Check full visit time before adding users.
 - **Operators** can repeat the [browser inactivity checks](https://github.com/zeshaq/cubebi/pull/171) on a disposable HTTPS copy. Confirm supported browsers and certificate handling for the target host.
