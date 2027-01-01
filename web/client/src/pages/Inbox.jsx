@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { notice } from '../components/inbox/notices.js';
 import Button from '../ui/Button.jsx';
@@ -6,6 +6,7 @@ import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import './Inbox.css';
 
 const strings = {
   title: 'Inbox', all: 'Mark all as read', read: 'Mark as read', unread: 'Unread',
@@ -13,7 +14,43 @@ const strings = {
   viewAs: 'The inbox is hidden while viewing as another role. Stop viewing as to see your own inbox.',
   failed: 'The inbox could not be loaded', failedWrite: 'The inbox could not be updated',
   more: 'Show older notifications', loading: 'Loading…',
+  showAnswer: 'Read answer', hideAnswer: 'Hide answer', unavailable: 'This answer is no longer available.',
 };
+
+function answerText(data) {
+  const { answer, answeredAt } = data ?? {};
+  if (typeof answer !== 'string' || !answer.trim() || new TextEncoder().encode(answer).length > 16 * 1024 ||
+      typeof answeredAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(answeredAt) ||
+      !Number.isFinite(Date.parse(answeredAt))) return null;
+  return answer;
+}
+
+function Answer({ id, unread, writing, onRead }) {
+  const [text, setText] = useState(undefined);
+  const marked = useRef(false);
+
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get(`/api/inbox/${id}/answer`, { signal, cancelOnAbort: true })
+      .then((data) => { if (!signal.aborted) setText(answerText(data)); })
+      .catch(() => { if (!signal.aborted) setText(null); });
+    return () => controller.abort();
+  }, [id]);
+
+  useEffect(() => {
+    if (text && unread && !writing && !marked.current) {
+      marked.current = true;
+      onRead();
+    }
+  }, [text, unread, writing, onRead]);
+
+  return (
+    <div id={`answer-${id}`} className="inbox-answer" role="status">
+      {text === undefined ? strings.loading : text ?? strings.unavailable}
+    </div>
+  );
+}
 
 export default function Inbox() {
   const [page, setPage] = useState(null);
@@ -21,6 +58,17 @@ export default function Inbox() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(null);
   const [writing, setWriting] = useState(false);
+  const [open, setOpen] = useState(null);
+
+  const openItem = open && page?.items.find((item) => {
+    if (item.id !== open.id) return false;
+    const { answerId, href } = notice(item);
+    return answerId === open.id && href === open.href;
+  });
+
+  useEffect(() => {
+    if (open && !openItem) setOpen(null);
+  }, [open, openItem]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,7 +116,8 @@ export default function Inbox() {
       {page && !page.items.length && <EmptyState message={page.viewAs ? strings.viewAs : strings.empty} />}
       <div className="list">
         {page?.items.map((item) => {
-          const { title, caption, href } = notice(item);
+          const { title, caption, href, answerId } = notice(item);
+          const expanded = item === openItem;
           const detail = (
             <>
               <strong>{title}</strong>
@@ -80,10 +129,16 @@ export default function Inbox() {
             </>
           );
           return (
-            <div key={item.id} className="list-row">
+            <div key={item.id} className={answerId ? 'list-row inbox-answer-row' : 'list-row'}>
               {href ? <a className="list-main" href={href} onClick={() => { if (!item.readAt) mark(item); }}>{detail}</a>
                 : <div className="list-main">{detail}</div>}
-              {!item.readAt && <Button disabled={writing} onClick={() => mark(item)}>{strings.read}</Button>}
+              {answerId && <Button aria-expanded={expanded} aria-controls={expanded ? `answer-${answerId}` : undefined}
+                onClick={() => setOpen(expanded ? null : { id: answerId, href })}>
+                {expanded ? strings.hideAnswer : strings.showAnswer}
+              </Button>}
+              {!item.readAt &&
+                <Button disabled={writing} onClick={() => mark(item)}>{strings.read}</Button>}
+              {expanded && <Answer id={answerId} unread={!item.readAt} writing={writing} onRead={() => mark(item)} />}
             </div>
           );
         })}

@@ -15,6 +15,34 @@ test('inbox links use only known object kinds with positive numeric IDs', () => 
   assert.equal(notice({ kind: 'future', object: { kind: 'report', id: 2 } }).href, undefined);
 });
 
+const answer = {
+  kind: 'report_answer', id: 43,
+  object: { kind: 'report', id: 12, name: 'Orders' },
+};
+
+test('report answers link to the report and use the notice ID for reading', () => {
+  for (const item of [answer, { ...answer, detail: null }]) {
+    assert.deepEqual(notice(item), {
+      title: 'Report answer · Orders', href: '#/reports/12', answerId: 43,
+    });
+  }
+});
+
+test('unavailable report answers omit the name, link and read action', () => {
+  const hidden = { title: 'This answer is no longer available.' };
+  const { object } = answer;
+  for (const id of [undefined, null, '12', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(notice({ ...answer, id }), hidden);
+    assert.deepEqual(notice({ ...answer, object: { ...object, id } }), hidden);
+  }
+  for (const invalid of [null, undefined, { ...object, expired: true }, { ...object, kind: 'dashboard' },
+    { ...object, name: '' }, { ...object, name: ' ' }, { ...object, name: null }]) {
+    assert.deepEqual(notice({ ...answer, object: invalid }), hidden);
+  }
+  assert.deepEqual(notice({ ...answer, expired: true }), hidden);
+  assert.deepEqual(notice({ ...answer, detail: { answer: 'private' } }), hidden);
+});
+
 const ready = {
   kind: 'dashboard_ready',
   object: { kind: 'dashboard', id: 12, name: 'Orders' },

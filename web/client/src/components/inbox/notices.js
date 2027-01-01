@@ -48,8 +48,22 @@ function dashboardReady({ object, detail, expired }) {
   };
 }
 
+function reportAnswer({ id, object, expired, detail }) {
+  if (expired || detail != null || !Number.isSafeInteger(id) || id < 1 ||
+      object?.kind !== 'report' || object.expired || !Number.isSafeInteger(object.id) || object.id < 1 ||
+      typeof object.name !== 'string' || !object.name.trim()) {
+    return { title: 'This answer is no longer available.' };
+  }
+  return {
+    title: `Report answer · ${object.name}`,
+    href: `#/reports/${object.id}`,
+    answerId: id,
+  };
+}
+
 export function notice(item) {
   if (!item || typeof item !== 'object') return { title: 'Notification' };
+  if (item.kind === 'report_answer') return reportAnswer(item);
   if (item.kind === 'job_failed') return jobFailed(item);
   if (item.kind === 'alert_fired') return alertFired(item);
   if (item.kind === 'dashboard_ready') return dashboardReady(item);
