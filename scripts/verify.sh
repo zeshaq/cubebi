@@ -2,6 +2,8 @@
 # Smoke test for a running cubebi stack. Run after every install, rebuild or upgrade:
 #
 #   ./scripts/verify.sh
+#   ./scripts/verify.sh --ai-copy     # separate opt-in check on a reference-data rehearsal copy only.
+#                                     # Writes fixture chats and usage there. No model request or key.
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
 #                                     # the deployed-configuration rules, the access judge's refusal matcher
@@ -3718,13 +3720,25 @@ summary() {
   fi
 }
 
+sample_fingerprint() {
+  docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc "select (select count(*) from sales.customers)||'/'||(select count(*) from sales.products)||'/'||(select count(*) from sales.orders)||'/'||(select count(*) from sales.order_items)||'/'||(select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items)||'/'||(select md5(string_agg(id||':'||customer_id||':'||created_at||':'||status||':'||channel, ',' order by id)) from sales.orders)" 2>/dev/null
+}
+
 case "${1:-}" in
   "") ;;
+  --ai-copy)
+    if [ "$#" -ne 1 ] || [ "$P" != "$(slot_copy_project "$SLOT")" ] || [ "$P" = cubebi ]; then
+      echo 'verify.sh: --ai-copy requires the designated rehearsal copy. Nothing was sent.' >&2
+      exit 2
+    fi
+    . tests/operations/chat-copy/verify.sh || exit 2
+    verify_chat_copy
+    exit $? ;;
   --self-test) self_test; exit $? ;;
   --deploy-only) echo "Deployed configuration"; deployed_config_checks; summary; exit 0 ;;
   --sockets-only) echo "Listeners at the app's and the admin port (only this check; not a verification of the stack)"
     socket_check; summary; exit 0 ;;
-  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only, --sockets-only)" >&2; exit 2 ;;
+  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only, --sockets-only, --ai-copy)" >&2; exit 2 ;;
 esac
 
 echo "Containers"
@@ -4879,7 +4893,7 @@ check "every published port is bound to localhost only" "$published" 0
 socket_check
 
 echo "Sample data"
-fp=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc "select (select count(*) from sales.customers)||'/'||(select count(*) from sales.products)||'/'||(select count(*) from sales.orders)||'/'||(select count(*) from sales.order_items)||'/'||(select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items)||'/'||(select md5(string_agg(id||':'||customer_id||':'||created_at||':'||status||':'||channel, ',' order by id)) from sales.orders)" 2>/dev/null)
+fp=$(sample_fingerprint)
 if [ -z "$fp" ]; then
   bad "sample warehouse is readable"
 elif [ "$fp" = "$REFERENCE_FP" ]; then

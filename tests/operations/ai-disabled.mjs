@@ -1,4 +1,4 @@
-// Disposable PostgreSQL in test-worker.sh. No agent configured.
+// Disposable PostgreSQL in test-worker.sh or verify.sh --ai-copy. No agent configured.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';

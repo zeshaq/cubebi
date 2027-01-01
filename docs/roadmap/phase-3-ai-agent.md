@@ -105,7 +105,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update. [Chat](/guide/chat-history), [configuration](/guide/agent-config), [limits](/guide/ai-usage), [off switch](/guide/ai-check) and [architecture](/design/platform#ai-design) for the supported profile. | M | all | ✅ |
-| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer. The isolated worker suite checks disabled Chat and Admin routes without sending requests or writing records. Live answers were exercised in a separate lab. The repeatable enabled check in `verify.sh` remains open. | S | all | ☐ |
+| 3.10.2 | `scripts/verify.sh` checks disabled AI and a governed answer with Chat enabled. [Run the scripted question](/guide/ai-check#check-chat-on-a-rehearsal-copy) on a standalone sample copy with `--ai-copy`. Live model acceptance remains separate. | S | all | ☐ |
 | 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

@@ -8,6 +8,18 @@ Clicking the button sends a fixed prompt and the visible catalogue to the select
 
 CubeBI uses the administrator's signed Cube token locally to read metadata. The request excludes that token, data rows, saved reports and SQL. The response is a suggested question. CubeBI displays it as plain text and does not run a query. The audit log records the attempt as `ai.check` before the agent is contacted, even if the check later fails.
 
+## Check Chat on a rehearsal copy
+
+Use this command to check Chat and Cube access without a provider account. The normal `verify.sh` invocation leaves this optional test out because it writes sample conversations and usage records.
+
+1. In a source checkout, run `KEEP=1 ./scripts/rehearse-rebuild.sh HEAD` with the default sample date. Use the checkout’s assigned slot and scratch directory. Wait for all tests to finish. Leave the copy idle, with AI and external identity providers off.
+2. In the final instructions, use the printed command for the copy’s own `./scripts/verify.sh`. Keep all the copy variables in place and append `--ai-copy` to the command inside the parentheses. The check refuses the live prefix, mismatched addresses, unrelated containers and data that do not match the reference sample.
+3. Expect a disabled-AI confirmation and an enabled Chat result for five synthetic identities. Remove the disposable copy with `./scripts/rehearse-rebuild.sh --remove` from the same slot after checking the result.
+
+First, the check exercises disabled Chat and administrator routes without writing data or calling an agent. It then enables Chat in a separate test process. A scripted model requests a fixed revenue and cost breakdown through the real agent query tool. The test checks the answer against the returned rows, including country isolation, cost masking, an empty result and a Viewer without a query tool. It also checks that someone else's thread and a mismatched provider are refused before dispatch.
+
+Only the disposable installation receives test records. The test leaves its normal platform process unchanged. It uses no provider key and sends no model request over the network. Building the test image may need the pinned base image and npm packages. Use [evaluation results](/history/evals/2027-01-01-calendar) to assess live model quality separately.
+
 ## Development setup
 
 AI is off by default. Keep it off in production. Test on a private development copy with synthetic data and no active schedules. Enabling AI also enables [Chat](/guide/chat-history) for signed-in users. Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before allowing calls to either provider.
