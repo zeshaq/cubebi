@@ -119,7 +119,7 @@ npm --prefix platform run build
 
 This runs the job, recovery and alert checks on disposable PostgreSQL, then delivers three messages to temporary Mailpit. The first two carry a PDF and a PNG. The third contains seven CSV files. It uses the shipped demo dashboard, a synthetic local directory account restricted to Qatar, the pinned Cube services and a networkless renderer. It checks all seven charts, compares the country return rate with PostgreSQL and checks masked margins and the audit trail. It opens no host ports and needs no installation credentials. The Python 3 CSV reader checks the actual attachments. To inspect the nine files, use `./scripts/test-dashboard-files.sh ./sample-output` with a new directory.
 
-To try the dialog on an isolated development installation, start with the [Mailpit setup](#test-scheduled-mail-locally). Apply migrations through 0042 with the matching platform and worker. Use the same overlays on every start. The two additional overlays give the worker its own ticket socket and keep the renderer offline.
+To try the dialog on an isolated development installation, start with the [Mailpit setup](#test-scheduled-mail-locally). Verify that the migration job completed every migration shipped with the platform before starting the matching worker. Use the same overlays on every start. The two additional overlays give the worker its own ticket socket and keep the renderer offline.
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.worker.yml \
@@ -194,6 +194,10 @@ For a separate automated rehearsal, run `./scripts/test-standalone-https.sh --is
 
 Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to the configured provider (Anthropic by default or DeepSeek) even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.
 
+For an upgrade, follow the [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart). Stop dispatch, [capture the delivery ledger](/runbooks/version-upgrade#reconcile-delivery-receipts) and back up both databases. Verify all migration checksums for the selected revision before starting its matching worker. Stopping at 0042 leaves out the dashboard reader list required by the worker (0043) and the audit action required to save model drafts (0044). An older worker cannot enforce prompt conditions. Rollback requires the corresponding backups.
+
+Existing schedules gain no reminders, summaries, attachments or additional readers during migration. Existing answers remain in the schedule until they expire. Linking new answers to their runs makes no additional model calls.
+
 On an isolated copy with synthetic data, follow [AI setup](/guide/ai-check#development-setup) to select one provider, verify the relay and test a single request before enabling schedules. After a provider switch, each subscriber must [review and save their AI schedule again](/guide/jobs#schedule-a-report) to run it with the new provider. Use the combined command below for AI without mail.
 
 ```sh
@@ -203,8 +207,6 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml \
 ```
 
 The delivery AI overlay sets `CUBEBI_SCHEDULED_AI=true` for the platform and worker. Only the agent receives the provider key. To test both channels, also include `-f docker-compose.mailpit.yml` before `up`. Keep using the same list of files when updating the installation.
-
-Before upgrading, stop the worker and back up the database. Apply migrations 0036 through 0042 with the matching platform and worker. They link future answers to their runs, add optional prompt conditions, support one recurring question per account and leave reminders, summaries and file attachments disabled on existing schedules. An older worker cannot enforce a condition. Keep it stopped once a conditional schedule exists. Existing answers remain in the schedule until they expire. A rollback to an earlier build requires restoring the corresponding backup. The Inbox change makes no additional model calls.
 
 With the same switches enabled, an Explorer, Developer or Admin can [schedule one question](/guide/jobs#schedule-a-question) from the full Chat page. Saving the schedule authorizes recurring calls to the named provider. Use the isolated worker tests for a rehearsal without provider calls.
 
