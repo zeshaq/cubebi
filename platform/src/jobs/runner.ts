@@ -9,7 +9,7 @@ import { JobTimeout, retryDelay, runWithTimeout } from './policy.js';
 
 const queue = 'cubebi';
 const sixHours = 6 * 60 * 60 * 1000;
-const manualCutoff = "statement_timestamp()-interval '6 hours'";
+const queuedCutoff = "statement_timestamp()-interval '6 hours'";
 export type Kind = 'report.run' | 'alert' | 'delivery';
 type Run = {
   id: number;
@@ -20,6 +20,7 @@ type Run = {
   attempt: number;
   issuer: string;
   request_id: string;
+  planned_for: Date;
 };
 type ScheduleRow = {
   id: number;
@@ -30,7 +31,18 @@ type ScheduleRow = {
   next_run_at: Date;
   clock: Date;
 };
-export type Handler = { repeatable: boolean; run: (row: Readonly<Run>, signal: AbortSignal) => Promise<void> };
+// Database-only output can be published atomically with the successful run.
+// No connection is held during a directory lookup or Cube request.
+type Publish = (db: pg.PoolClient) => Promise<void>;
+export type Handler = {
+  repeatable: boolean;
+  run: (row: Readonly<Run>, signal: AbortSignal) => Promise<void | Publish>;
+};
+export class StopAlert extends Error {
+  constructor(readonly reason: 'no_access' | 'not_watchable') {
+    super('Scheduled alert unavailable');
+  }
+}
 type Handlers = ReadonlyMap<Kind, Handler>;
 
 export function makeQueue(connectionString: string) {
@@ -67,7 +79,7 @@ async function expireManual(db: pg.PoolClient, id: number | null = null) {
   const result = await db.query(
     `UPDATE public.job_runs SET status='missed',reason='downtime',missed_count=1,ended_at=statement_timestamp()
      WHERE kind='delivery' AND trigger='now' AND status='queued' AND ($1::int IS NULL OR id=$1)
-       AND planned_for<${manualCutoff}`,
+       AND planned_for<${queuedCutoff}`,
     [id],
   );
   return result.rowCount;
@@ -80,11 +92,11 @@ async function prepareDeliveries(db: pg.PoolClient) {
   const { rows } = await db.query<{ id: number; status: string }>(`
     WITH pending AS (
       SELECT d.id,s.id AS schedule_id,s.owner_sub,d.pending_request_id,d.pending_accepted_at,
-        CASE WHEN d.pending_accepted_at<${manualCutoff} THEN 'missed'
+        CASE WHEN d.pending_accepted_at<${queuedCutoff} THEN 'missed'
              WHEN s.state<>'active' THEN 'refused' ELSE 'queued' END AS status
       FROM report_deliveries d
       JOIN schedules s ON s.kind='delivery' AND s.target_id=d.id AND s.issuer=d.issuer AND s.owner_sub=d.owner_sub
-      WHERE d.run_now AND (d.pending_accepted_at<${manualCutoff} OR s.state<>'active'
+      WHERE d.run_now AND (d.pending_accepted_at<${queuedCutoff} OR s.state<>'active'
         OR NOT EXISTS (SELECT 1 FROM job_runs WHERE schedule_id=s.id AND parent_id IS NULL
           AND status IN ('queued','running','waiting','held')))
       ORDER BY d.pending_accepted_at,d.id LIMIT 50 FOR UPDATE OF d,s SKIP LOCKED
@@ -164,7 +176,7 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       } catch (e) {
         if (!(e instanceof StoredScheduleError)) throw e;
         await db.query(
-          "UPDATE public.schedules SET state='stopped',reason='bad_schedule',updated_at=now() WHERE id=$1",
+          "UPDATE public.schedules SET state='stopped',reason='bad_schedule',alert_state=NULL,updated_at=now() WHERE id=$1",
           [s.id],
         );
         continue;
@@ -210,6 +222,7 @@ async function finishFailure(db: pg.PoolClient, id: number, reason: string) {
   await db.query(
     `UPDATE public.schedules SET failures=failures+1,updated_at=now(),
       state=CASE WHEN failures>=4 THEN 'stopped' ELSE state END,
+      alert_state=CASE WHEN failures>=4 THEN NULL ELSE alert_state END,
       reason=CASE WHEN failures>=4 AND NOT (kind='delivery' AND reason='no_access') THEN 'failures' ELSE reason END
     WHERE id=$1`,
     [run.schedule_id],
@@ -226,7 +239,7 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
   const row = await inTransaction(pool, async (db) => {
     const run = (
       await db.query<Run>(
-        `SELECT r.id,r.kind,r.target_id,r.person_sub,r.schedule_id,r.attempt,s.issuer,COALESCE(r.request_id,gen_random_uuid()) AS request_id
+        `SELECT r.id,r.kind,r.target_id,r.person_sub,r.schedule_id,r.attempt,r.planned_for,s.issuer,COALESCE(r.request_id,gen_random_uuid()) AS request_id
         FROM public.job_runs r LEFT JOIN public.schedules s ON s.id=r.schedule_id
         WHERE r.id=$1 AND r.status='queued' FOR UPDATE OF r`,
         [id],
@@ -241,6 +254,15 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
     }
     await db.query('SELECT pg_advisory_xact_lock(418,hashtext($1))', [run.person_sub]);
     if (run.kind === 'delivery' && (await expireManual(db, id))) return;
+    if (run.kind === 'alert') {
+      // A check may wait behind another job after a timely scheduler tick.
+      const expired = await db.query(
+        `UPDATE public.job_runs SET status='missed',reason='downtime',missed_count=1,ended_at=statement_timestamp()
+         WHERE id=$1 AND planned_for<${queuedCutoff}`,
+        [id],
+      );
+      if (expired.rowCount) return;
+    }
     const busy = await db.query("SELECT 1 FROM public.job_runs WHERE person_sub=$1 AND status='running'", [
       run.person_sub,
     ]);
@@ -257,10 +279,32 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
   if (!row) return;
   const handler = handlers.get(row.kind);
   if (!handler) throw Error('Unknown job kind');
+  const finish = (publish?: Publish) =>
+    inTransaction(pool, async (db) => {
+      if (publish) await publish(db);
+      await db.query("UPDATE public.job_runs SET status='ok',ended_at=now() WHERE id=$1", [id]);
+      await db.query('UPDATE public.schedules SET failures=0,updated_at=now() WHERE id=$1', [row.schedule_id]);
+    });
+  let published = false;
   try {
-    await observeAttempt(row.request_id, () => runWithTimeout((signal) => handler.run(row, signal), 300000));
+    await observeAttempt(row.request_id, async () => {
+      const publish = await runWithTimeout((signal) => handler.run(row, signal), 300000);
+      if (publish) {
+        await finish(publish);
+        published = true;
+      }
+    });
   } catch (e) {
     await inTransaction(pool, async (db) => {
+      if (row.kind === 'alert' && e instanceof StopAlert) {
+        await finishFailure(db, id, 'error');
+        await db.query(
+          `UPDATE schedules SET state='stopped',reason=$2,alert_state=NULL,updated_at=now()
+          WHERE id=$1 AND kind='alert' AND target_id=$3 AND owner_sub=$4 AND issuer=$5`,
+          [row.schedule_id, e.reason, row.target_id, row.person_sub, row.issuer],
+        );
+        return;
+      }
       const delay = handler.repeatable ? retryDelay(row.attempt) : null;
       if (delay === null) return finishFailure(db, id, e instanceof JobTimeout ? 'time' : 'error');
       await db.query(
@@ -271,10 +315,7 @@ async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: n
     });
     return;
   }
-  await inTransaction(pool, async (db) => {
-    await db.query("UPDATE public.job_runs SET status='ok',ended_at=now() WHERE id=$1", [id]);
-    await db.query('UPDATE public.schedules SET failures=0,updated_at=now() WHERE id=$1', [row.schedule_id]);
-  });
+  if (!published) await finish();
 }
 
 export async function dispatch(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {

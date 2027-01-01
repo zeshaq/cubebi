@@ -16,4 +16,4 @@ The unread count refreshes on navigation, window focus and changes from the inbo
 
 Clean up in batches at startup and every ten minutes, dropping items last updated over 90 days ago and those beyond each person's newest 500. The audit log retains the underlying grant history.
 
-Only direct shares produce notices today. Alerts and deliveries will need separate writers and an extension to the database constraints.
+Later migrations add owner-only job failures (0019) and [new daily alert matches](0078-daily-alerts) (0034). The Inbox resolves the latter against the current report and retained daily history.

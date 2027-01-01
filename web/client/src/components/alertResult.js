@@ -44,6 +44,26 @@ function matchDistance(rule, { value, percent, low, high }) {
   return `${number(Math.abs(distance))} ${distance > 0 ? 'above' : 'below'} ${label}`;
 }
 
+// Inbox details may be unavailable or stale. Only describe an actual match.
+export function describeMatch(rule, numbers) {
+  if (!Number.isFinite(numbers?.value) || Array.isArray(numbers) || Array.isArray(rule)) return;
+  const { value, percent, low, high } = numbers;
+  if ([percent, low, high].some(n => n !== undefined && !Number.isFinite(n))) return;
+  if (rule?.kind === 'level') {
+    if (!Number.isFinite(rule.line) || rule.is !== (value > rule.line ? 'above' : 'below')) return;
+  } else if (rule?.kind === 'change') {
+    if (!Number.isFinite(rule.percent) || rule.percent <= 0 || !Number.isFinite(percent) || percent === 0) return;
+    const direction = percent > 0 ? 'rise' : 'fall';
+    if (rule.direction !== 'either' && rule.direction !== direction) return;
+    const distance = matchDistance(rule, numbers);
+    if (distance) return `${number(Math.abs(percent))}% ${direction} · ${distance}`;
+    return;
+  } else if (rule?.kind !== 'unusual' || !Number.isFinite(low) || !Number.isFinite(high) || low > high) {
+    return;
+  }
+  return matchDistance(rule, numbers);
+}
+
 export function describeCheck({ answer, fired, numbers, reason, timeZone }, rule) {
   const lines = [checkOutcome({ answer, fired })];
   const { period, value, previous, percent, earlier, low, high, median, mad } = numbers;

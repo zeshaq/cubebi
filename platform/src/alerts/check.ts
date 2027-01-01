@@ -6,7 +6,8 @@ import { evaluate, type Verdict } from './evaluate.js';
 import { begin, step, identityHash, queryHash, startsAgain, type AlertState, type Basis } from './state.js';
 import { localNow } from './local.js';
 
-export type AlertLoad = (session: SessionRow, query: Record<string, unknown>) => Promise<Record<string, unknown>[]>;
+export type AlertOwner = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>;
+export type AlertLoad = (session: AlertOwner, query: Record<string, unknown>) => Promise<Record<string, unknown>[]>;
 
 // The visible log includes gaps. Keep it separate from earlier, the numeric
 // observations used for comparisons, which deliberately omit gaps.
@@ -29,7 +30,12 @@ export interface StoredCheck {
 
 type ListedCheck = Pick<StoredCheck, 'measure' | 'rule' | 'basis' | 'check_state'>;
 
-function basisFor(session: SessionRow, reportId: number, target: AlertTarget, { measure, rule }: ListedCheck): Basis {
+export function basisFor(
+  session: AlertOwner,
+  reportId: number,
+  target: AlertTarget,
+  { measure, rule }: ListedCheck,
+): Basis {
   const identity = identityFor(session);
   return {
     reportId,
@@ -64,7 +70,7 @@ function summaries(state: StoredCheck['check_state']): CheckSummary[] {
   return history;
 }
 
-export function visibleChecks(session: SessionRow, reportId: number, target: AlertTarget, saved: ListedCheck) {
+export function visibleChecks(session: AlertOwner, reportId: number, target: AlertTarget, saved: ListedCheck) {
   if (
     !saved.basis ||
     !target.measures.includes(saved.measure) ||
@@ -77,7 +83,7 @@ export function visibleChecks(session: SessionRow, reportId: number, target: Ale
 // Run without a database connection. The caller checks freshness and
 // permission again before storing or revealing any part of the answer.
 export async function checkAlert(
-  session: SessionRow,
+  session: AlertOwner,
   reportId: number,
   target: AlertTarget,
   saved: StoredCheck,
@@ -113,7 +119,7 @@ export async function checkAlert(
   const checks = [latest, ...summaries(state)].slice(0, HISTORY_LIMIT);
   return {
     basis,
-    // Manual checks only expose the firing edge. Bound the auxiliary list
+    // Checks only expose the firing edge. Bound the auxiliary list
     // of starts retained by step even during rapid repeated crossings.
     state: { ...updated, checks, starts: updated.starts.slice(-EARLIER_VALUES) },
     history,

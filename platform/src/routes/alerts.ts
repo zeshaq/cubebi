@@ -1,7 +1,9 @@
 // A definition belongs to one person and watches the report as saved.
-// Only report and definition IDs go to audit. There is no scheduler here.
+// Only report and definition IDs go to audit.
 import { checkAlert, visibleChecks, type StoredCheck, type AlertLoad } from '../alerts/check.js';
 import { queryHash } from '../alerts/state.js';
+import { changeDaily, dailyView, DAILY_SQL, type DailyRow } from '../alerts/daily.js';
+import { parseSchedule } from '../schedule.js';
 import { sessionOf } from '../session.js';
 import type { Express } from 'express';
 import type pg from 'pg';
@@ -49,7 +51,15 @@ async function reportFor(db: pg.PoolClient, who: ContentIdentity, id: number, lo
   return row;
 }
 
-export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHook, load?: AlertLoad): void {
+export function registerAlerts(
+  app: Express,
+  pool: pg.Pool,
+  onRefused: RefusalHook,
+  load?: AlertLoad,
+  issuer?: string,
+): void {
+  const schedulingEnabled =
+    !!issuer && process.env.CUBEBI_DELIVERIES === 'true' && process.env.CUBEBI_DAILY_ALERTS === 'true';
   app.get(
     PATHS.reportAlerts,
     contentRoute('GET', PATHS.reportAlerts, onRefused, async (req, res, who) => {
@@ -64,12 +74,20 @@ export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHo
           who.sub,
         ]);
         const result = alertTarget(report);
+        const daily = new Map<number, DailyRow>();
+        if (issuer && rows.length) {
+          const schedules = await db.query<DailyRow>(DAILY_SQL.list, [who.sub, issuer, rows.map((r) => r.id)]);
+          for (const schedule of schedules.rows) daily.set(schedule.target_id, schedule);
+        }
+        const target = 'target' in result ? result.target : undefined;
         return {
+          ...(schedulingEnabled ? { schedulingEnabled } : {}),
           items: rows.map((row) => ({
             id: row.id,
             measure: row.measure,
             rule: row.rule,
-            checks: 'target' in result ? visibleChecks(session, id, result.target, row) : [],
+            checks: target ? visibleChecks(session, id, target, row) : [],
+            ...(daily.has(row.id) ? { schedule: dailyView(session, id, target, row, daily.get(row.id)!) } : {}),
           })),
           measures: 'target' in result ? result.target.measures.filter((m) => m.length <= 255) : [],
           reason: 'reason' in result ? result.reason : null,
@@ -164,6 +182,43 @@ export function registerAlerts(app: Express, pool: pg.Pool, onRefused: RefusalHo
         });
       });
       res.json(check.result);
+    }),
+  );
+  app.put(
+    PATHS.reportAlert,
+    contentRoute('PUT', PATHS.reportAlert, onRefused, async (req, res, who) => {
+      res.set('Cache-Control', 'no-store');
+      owner(who);
+      if (!issuer) throw new HttpError(409, 'Use your own standalone account');
+      const session = sessionOf(res);
+      if (!session) throw new HttpError(401, 'Not signed in');
+      const id = parseDbId(req.params.id);
+      const alertId = parseDbId(req.params.alertId);
+      const body = req.body as { schedule?: unknown } | undefined;
+      if (!body || Object.keys(body).length !== 1 || !Object.hasOwn(body, 'schedule') || Object.keys(req.query).length)
+        throw new HttpError(400, 'Expected a daily schedule or null');
+      const form = body.schedule === null ? null : parseSchedule(body.schedule, { forms: ['day'] });
+      if (form && !schedulingEnabled) throw new HttpError(409, 'Daily checks are unavailable');
+      const schedule = await inTransaction(pool, async (db) => {
+        const plan = alertTarget(await reportFor(db, who, id, true));
+        const saved = await changeDaily(
+          db,
+          session,
+          issuer,
+          id,
+          alertId,
+          'target' in plan ? plan.target : undefined,
+          form,
+        );
+        await writeRecord(db, {
+          actor: actorOf(res),
+          action: form ? 'alert.schedule' : 'alert.unschedule',
+          objectId: id,
+          detail: { alert_id: alertId },
+        });
+        return saved;
+      });
+      res.json({ schedule });
     }),
   );
   app.delete(

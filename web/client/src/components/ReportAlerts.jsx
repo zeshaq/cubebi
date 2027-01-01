@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, currentMe } from '../api.js';
 import Button from '../ui/Button.jsx';
 import AlertResult, { CheckHistory } from './AlertResult.jsx';
+import AlertSchedule from './AlertSchedule.jsx';
 import Field from '../ui/Field.jsx';
 
 const reasons = {
@@ -83,6 +84,23 @@ function AlertEditor({ reportId }) {
     }
   }
 
+  async function saveSchedule(id, form) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { schedule } = await api.put(path + '/' + id, { schedule: form });
+      setData(old => ({
+        ...old,
+        items: old.items.map(item => item.id === id ? { ...item, schedule } : item),
+      }));
+    } catch (e) {
+      showError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save(id) {
     if (busy) return;
     setBusy(true);
@@ -111,7 +129,7 @@ function AlertEditor({ reportId }) {
   if (data.viewAs) return <p>End view as to manage your alerts.</p>;
   return (
     <>
-      <p>Alerts use the saved report, without temporary filters. Only you see your conditions. Choose Check now to evaluate a condition. Checks are manual and send no notifications.</p>
+      <p>Alerts use the saved report, without temporary filters. Only you see your conditions. Choose Check now to evaluate a condition manually. Manual checks send no notifications.</p>
       {data.measures.length ? (
         <form aria-label="New alert" className="audit-filters" onSubmit={e => { e.preventDefault(); save(); }}>
           <Field label="Measure">
@@ -135,7 +153,7 @@ function AlertEditor({ reportId }) {
       </p>}
       {error && <p role="alert">{error}</p>}
       <p role="status">{data.items.length} saved on this report</p>
-      {data.items.map(({ id, measure: name, rule, checks }) => (
+      {data.items.map(({ id, measure: name, rule, checks, schedule }) => (
         <div key={id}>
           <div className="row">
             <span style={{ overflowWrap: 'anywhere' }}>{name} · {describe(rule)}{!data.measures.includes(name) && ' · No longer available'}</span>
@@ -148,6 +166,11 @@ function AlertEditor({ reportId }) {
           </div>
           {results[id] && <AlertResult result={results[id]} rule={rule} />}
           <CheckHistory checks={checks} condition={`${name} · ${describe(rule)}`} />
+          {(data.schedulingEnabled || schedule) && (
+            <AlertSchedule schedule={schedule} busy={busy} condition={`${name}, alert ${id}`}
+              enabled={data.schedulingEnabled && data.measures.includes(name)}
+              onSave={form => saveSchedule(id, form)} />
+          )}
         </div>
       ))}
     </>

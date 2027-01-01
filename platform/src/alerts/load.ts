@@ -12,17 +12,22 @@ function record(value: unknown): value is Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function alertLoader(config: { cubeUrl: string; cubeApiSecret: string }) {
+export function alertLoader(
+  config: { cubeUrl: string; cubeApiSecret: string },
+  job?: { signal: AbortSignal; requestId: string },
+) {
   return async (session: Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>, query: Row): Promise<Row[]> => {
     const { role } = identityFor(session);
     if (session.viewAs != null || !roleHolds(role, 'cube.query')) throw new HttpError(403, 'Cannot run this check');
-    const signal = AbortSignal.timeout(15000);
+    const timeout = AbortSignal.timeout(15000);
+    const signal = job ? AbortSignal.any([timeout, job.signal]) : timeout;
     const body = JSON.stringify({ query });
     // No browser headers or credentials are forwarded. Polls share the
     // logical request ID so Cube can finish the same queued load.
-    const requestId = mintRequestId(undefined);
+    const requestId = job?.requestId ?? mintRequestId(undefined);
     try {
       for (;;) {
+        signal.throwIfAborted();
         const response = await fetch(config.cubeUrl + '/cubejs-api/v1/load', {
           method: 'POST',
           redirect: 'error',

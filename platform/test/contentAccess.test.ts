@@ -413,6 +413,7 @@ describe('the class of every entry of the permission table', () => {
       'GET /api/reports/:id/alerts view report',
       'HEAD /api/reports/:id/alerts view report',
       'POST /api/reports/:id/alerts view report',
+      'PUT /api/reports/:id/alerts/:alertId view report',
       'DELETE /api/reports/:id/alerts/:alertId view report',
       'POST /api/reports/:id/alerts/:alertId/check view report',
       'POST /api/reports create',
@@ -520,6 +521,7 @@ describe('through the app', () => {
   const REPORT = { name: 'x', query_kind: 'json', query: {} };
   /** One request per entry with a needed level: its body, and the kind its path names. */
   const BODIES: Record<string, unknown> = {
+    'PUT /api/reports/:id/alerts/:alertId': { schedule: null },
     'POST /api/reports/:id/alerts': { measure: 'made.up', rule: { kind: 'unusual' } },
     'PUT /api/reports/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/dashboards/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
@@ -606,6 +608,8 @@ describe('through the app', () => {
         if (levels.indexOf(have) >= levels.indexOf(e.needs)) {
           if (e.name.endsWith('/download'))
             expect(a.status).toBe(503); // Passed access checks, renderer absent.
+          else if (e.name === 'PUT /api/reports/:id/alerts/:alertId')
+            expect(a.status).toBe(404); // The report is visible, but the fixture has no personal schedule.
           else if (e.name.includes('/delivery') && method !== 'GET' && method !== 'HEAD')
             // This fixture has no schedule or delivery body. Successful writes use standaloneRoutes.
             expect(a.status).toBe(method === 'POST' ? 409 : method === 'DELETE' ? 404 : 400);

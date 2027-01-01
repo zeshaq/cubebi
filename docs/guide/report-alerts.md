@@ -1,6 +1,6 @@
 # Report alerts
 
-Save a condition on one measure of a report, then check it by hand. Only you can see your checks. They run on demand and send no notifications.
+Save a condition on one measure of a report. Check it by hand or, if your administrator enables daily checks, get a private Inbox notice when it starts to match.
 
 1. Open **Reports**. Choose the report or, if its name opens Explore, choose **View report**.
 2. Expand **Alerts** below the chart or table. Choose a measure and a condition, then save.
@@ -10,7 +10,7 @@ Viewers can save alerts too. Your conditions are private, even on a shared repor
 
 ## Checking a saved condition
 
-Each check runs the saved query with your current access. Temporary chart filters have no effect. The server records the time each check began. Your browser displays it in your local time zone.
+Each check runs the saved query with your current access. Temporary chart filters have no effect. The server records when a manual check began or when a daily check was due. Your browser displays it in your local time zone.
 
 - For reports grouped by time, CubeBI uses the last complete period in the report’s time zone. The result shows when that period started. For example, checking monthly sales in June compares May with April.
 - For a single number, CubeBI uses the saved date range and compares the result with earlier readings. The first check establishes a baseline for changes.
@@ -28,6 +28,18 @@ Expand **Check history** to see up to 30 completed checks for one condition, new
 The history shows times and outcomes only. Closing **Alerts** clears the detailed numbers from the panel. Reopening it loads your current conditions and history without running another check. Earlier installations start recording history at the next check and keep the existing comparison baseline.
 
 You need current access to the report. If the saved query, your role, groups or country no longer match the previous check, its history stays hidden. The next successful check under changed settings starts a new history and baseline. Removing a condition deletes its history.
+
+## Daily checks
+
+1. Expand **Daily check** beside a saved condition. If the option is missing, ask your administrator about [enabling daily checks](/runbooks/standalone#enable-daily-report-alerts).
+2. Choose a time and time zone, then **Save schedule**. Check the next run shown in your local time. The schedule zone sets when the worker runs. The report zone sets which period has finished at the scheduled time.
+3. Open **Inbox** after a new match. The notice shows the measure, how far it crossed the threshold or usual range, and a link to the report. A value already above the threshold on the first daily check also counts as a new match. A change rule may need more readings first.
+
+Daily checks have their own comparison baseline and up to 30 outcomes. **Check now** never sends a notice or changes the daily baseline. Changing the time on an active schedule preserves it. A continued match stays quiet, including across a gap with no data. A non-matching result allows another notice the next time the rule matches.
+
+**Remove schedule** clears the daily history and keeps your manual checks. Wait for a queued or running check to finish before editing or removing the schedule. Removing the condition deletes both histories.
+
+The worker checks your account and report access again when it runs. If the account is disabled, access is lost or the report becomes ineligible, the worker stops the schedule. It also stops after five consecutive failures. Fix the cause, then save the schedule again to start a new baseline. Pausing clears the daily history. An administrator can resume the schedule with a fresh baseline. A check more than six hours late is missed. No email or AI service is involved.
 
 ## Choosing a condition
 

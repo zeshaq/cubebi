@@ -74,6 +74,8 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'alert.create': { actor: ACTOR, action: 'alert.create', objectId: 7, detail: { alert_id: 8 } },
   'alert.delete': { actor: ACTOR, action: 'alert.delete', objectId: 7, detail: { alert_id: 8 } },
   'alert.check': { actor: ACTOR, action: 'alert.check', objectId: 7, detail: { alert_id: 8 } },
+  'alert.schedule': { actor: ACTOR, action: 'alert.schedule', objectId: 7, detail: { alert_id: 8 } },
+  'alert.unschedule': { actor: ACTOR, action: 'alert.unschedule', objectId: 7, detail: { alert_id: 8 } },
   'chat.delete-all': { actor: ACTOR, action: 'chat.delete-all', detail: { count: 0 } },
   'ai.check': { actor: ACTOR, action: 'ai.check', detail: {} },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
@@ -136,12 +138,17 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0030 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0034 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0030_standalone.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0034_alert_schedules.sql', import.meta.url), 'utf8');
+    const prior = await readFile(new URL('../migrations/0030_standalone.sql', import.meta.url), 'utf8');
+    const priorActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(prior)?.[1] ?? '';
+    expect([...priorActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
+      AUDIT_ACTIONS.filter((a) => !['alert.schedule', 'alert.unschedule'].includes(a)),
+    );
     const eleven = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
     const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
     const objects =
@@ -250,6 +257,8 @@ describe('auditRecord: every action and its detail keys', () => {
       'alert.create': 'ok report alert_id',
       'alert.delete': 'ok report alert_id',
       'alert.check': 'ok report alert_id',
+      'alert.schedule': 'ok report alert_id',
+      'alert.unschedule': 'ok report alert_id',
       'ai.check': 'ok - ',
       'chat.delete-all': 'ok - count',
       'folder.create': 'ok folder ',

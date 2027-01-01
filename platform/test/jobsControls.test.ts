@@ -11,7 +11,8 @@ import { controlSchedule } from '../src/jobs/controls.js';
 
 const SELECT =
   'SELECT id, form, state, next_run_at, reason, failures, updated_at FROM public.schedules WHERE id = $1 FOR UPDATE';
-const PAUSE_UPDATE = "UPDATE public.schedules SET state = 'paused', reason = 'admin', updated_at = now() WHERE id = $1";
+const PAUSE_UPDATE =
+  "UPDATE public.schedules SET state = 'paused', reason = 'admin', alert_state = NULL, updated_at = now() WHERE id = $1";
 const RESUME_UPDATE =
   "UPDATE public.schedules SET state = 'active', reason = '', next_run_at = $2, updated_at = now() WHERE id = $1";
 const DB_NOW = new Date('2026-12-24T12:00:00.000Z');

@@ -66,6 +66,20 @@ Cube connects as `cube_reader` to `db:5432/warehouse` inside Compose. First star
 
 For a different dataset, load tables into a separate warehouse schema on a development copy. Give `cube_reader` schema usage and read access only to the required tables. Define internal cubes, joins and a public view with explicit row and member policies in [the semantic model](/guide/semantic-model). Test the permitted and refused cases with different accounts before release. The [in-app editor](/guide/semantic-model#edit-a-view-draft) covers the two shipped views. Adding a source or changing a policy requires a repository change.
 
+## Enable daily report alerts
+
+Use a fresh standalone development copy with synthetic data, local Keycloak and a [report that qualifies](/guide/report-alerts#which-reports-qualify). Confirm the report includes all expected periods before testing. Keep mail and AI off. Apply the worker and delivery overlays before the alert overlay. This last overlay gives the worker the Cube signing secret for queries as the alert owner. Protect the worker like the platform.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.worker.yml \
+  -f docker-compose.deliveries.yml -f docker-compose.alerts.yml \
+  up -d --build --wait
+```
+
+Choose a saved report with a single number and save an **Above** rule below the current value. In **Reports → View report → Alerts → Daily check**, set a time a few minutes ahead. Check the next time, then choose **Check now**. The manual match leaves the Inbox unchanged. After the scheduled run, check for one message with the amount above the threshold. Open its report link. Inspect **Admin → Jobs** for the run status.
+
+To disable checks, remove the test schedules after their runs finish. Recreate the platform and worker without the alerts overlay. Removing the overlay alone preserves saved schedules. They may catch up when re-enabled. The normal six-hour limit applies. Stop the worker before migrating or restoring a copy and review schedules before restarting it. Migration 0034 adds the private daily state and notice type. To return to an older build use a matching database backup, images and configuration.
+
 ## Test scheduled mail locally
 
 Use an isolated development copy with synthetic accounts and data. Check that loopback port 18570 is free. On a shared test host this port overlaps slot 2. The local catcher displays messages to anyone who can reach its web port. Use a test account with a verified email address in the local Keycloak realm. Entering an address in the profile alone does not verify it.

@@ -193,3 +193,4 @@ node --input-type=module <../tests/operations/chat-run.mjs
 node --input-type=module <../tests/operations/ai-spend.mjs
 node --input-type=module <../tests/operations/cache-usage.mjs
 node --input-type=module <../tests/operations/standalone.mjs
+node --input-type=module <../tests/operations/daily-alerts.mjs

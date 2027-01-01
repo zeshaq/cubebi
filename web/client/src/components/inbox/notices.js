@@ -1,4 +1,5 @@
 import { jobKind, jobReason } from '../jobReasons.js';
+import { describeMatch } from '../alertResult.js';
 
 const types = {
   report: { label: 'Report', path: 'reports' },
@@ -20,9 +21,24 @@ function jobFailed(item) {
   };
 }
 
+function alertFired({ object, detail, expired }) {
+  const unavailable = { title: 'This alert is no longer available.' };
+  if (expired || object?.kind !== 'report' || !Number.isSafeInteger(object.id) || object.id < 1 ||
+      typeof object.name !== 'string' || !object.name.trim() || object.expired ||
+      typeof detail?.measure !== 'string' || !detail.measure.trim() || detail.expired) return unavailable;
+  const match = describeMatch(detail.rule, detail.numbers);
+  if (!match) return unavailable;
+  return {
+    title: `Alert · ${object.name}`,
+    caption: `${detail.measure} · ${match}`,
+    href: `#/reports/${object.id}`,
+  };
+}
+
 export function notice(item) {
   if (!item || typeof item !== 'object') return { title: 'Notification' };
   if (item.kind === 'job_failed') return jobFailed(item);
+  if (item.kind === 'alert_fired') return alertFired(item);
   if (item.kind !== 'shared') return { title: 'Notification' };
   const object = item.object;
   if (!object || !Number.isInteger(object.id) || object.id < 1 || !Object.hasOwn(types, object.kind)) return { title: 'This shared item is no longer available.' };

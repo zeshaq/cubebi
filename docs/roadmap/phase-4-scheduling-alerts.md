@@ -62,10 +62,10 @@ trusted or ignored.
 | 4.5.1 | An alert on a report's measure: above/below a threshold, change versus the previous period, or "is unusual" | M | 4.1.2 | ✅ |
 | 4.5.2 | Evaluation rules: use the last complete period; fire only when the condition starts to hold, not on every check while it holds, and not when it stops | M | 4.5.1 | ✅ |
 | 4.5.3 | "Is unusual": outside median ± 3 × MAD, needing at least 8 earlier values; reports without a time dimension keep their last 30 checks as history | M | 4.5.2 | ✅ |
-| 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link | S | 4.5.2, 4.3.1 | ☐ |
+| 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link in the standalone Inbox | S | 4.5.2, 4.6.1 | ✅ |
 | 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ✅ |
 
-[Report alerts](/guide/report-alerts#check-history) keep the latest 30 manual outcomes per condition and show how far a match crossed its threshold. Scheduling and message delivery with a report link remain open.
+[Report alerts](/guide/report-alerts#daily-checks) keep the latest 30 outcomes for each manual and daily series. The standalone worker sends the alert owner an Inbox message with the measure, size of the crossing and a report link. External channels remain separate.
 
 ### 4.6 Inbox
 
@@ -114,3 +114,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
   (4) **Exit criterion 3** is reworded to match; its 24 hours are the owner's own answer of 2026-12-22 (plan 4.4).
 
 - 2027-01-01 · For 4.5.4, added owner-only check history and crossing amounts on standalone reports. History follows the same access and query changes as the numerical baseline. No schedules or notifications were added.
+- 2027-01-01 · Completed standalone 4.5.4 with opt-in daily checks and private Inbox links. Tested independent manual checks, delayed runs, lost access, recovery and a failed notice write on an isolated database.

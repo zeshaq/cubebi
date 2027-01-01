@@ -4,9 +4,9 @@ function CheckTime({ checkedAt }) {
   return <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleString()}</time>;
 }
 
-export function CheckHistory({ checks, condition }) {
+export function CheckHistory({ checks, condition, daily = false }) {
   if (!checks?.length) return null;
-  const summary = `Check history (${checks.length}) · ${checkOutcome(checks[0])}`;
+  const summary = `${daily ? 'Daily check history' : 'Check history'} (${checks.length}) · ${checkOutcome(checks[0])}`;
   return (
     <details className="small">
       <summary style={{ cursor: 'pointer' }} aria-label={`${summary} for ${condition}`}>{summary}</summary>

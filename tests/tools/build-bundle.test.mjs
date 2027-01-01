@@ -79,7 +79,7 @@ echo "cosign $*" >> "$LOG"
   for (const name of [...base.slice(2), ...ai, 'web', 'db']) put(name + '/source');
   for (const name of ['CHANGELOG.md', 'VERSION', 'LICENSE', 'THIRD-PARTY.md', '.env.example',
     'scripts/install.sh', 'agents/default.yml']) put(name);
-  for (const name of ['pilot', 'worker', 'deliveries', 'standalone-https', 'isolated', 'isolated-smtp', 'isolated-keycloak-smtp', 'delivery-ai'])
+  for (const name of ['pilot', 'worker', 'deliveries', 'alerts', 'standalone-https', 'isolated', 'isolated-smtp', 'isolated-keycloak-smtp', 'delivery-ai'])
     put(`docker-compose.${name}.yml`, 'services: {}\n');
   put('docker-compose.yml', yaml(base.slice(0, -1)));
   put('docker-compose.docs.yml', yaml(['docs']));
@@ -110,6 +110,7 @@ echo "cosign $*" >> "$LOG"
   for (const withAI of [false, true]) {
     const { out, calls } = build(withAI ? 'ai' : 'base', withAI);
     const names = withAI ? [...base, ...ai] : base;
+    assert.equal(read(join(out, 'docker-compose.alerts.yml')), 'services: {}\n');
     const prefix = calls[0].split(' ')[2];
     assert.match(prefix, /^cubebi-build-[a-f0-9]{12}-[a-z0-9]+$/);
     assert.ok(!prefixes.has(prefix));

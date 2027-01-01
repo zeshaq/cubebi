@@ -29,9 +29,10 @@ export async function controlSchedule(
   if (!row) return false;
   if (action === 'pause') {
     if (row.state !== 'active') return false;
-    await db.query("UPDATE public.schedules SET state = 'paused', reason = 'admin', updated_at = now() WHERE id = $1", [
-      id,
-    ]);
+    await db.query(
+      "UPDATE public.schedules SET state = 'paused', reason = 'admin', alert_state = NULL, updated_at = now() WHERE id = $1",
+      [id],
+    );
     return true;
   }
   if (row.state !== 'paused') return false;

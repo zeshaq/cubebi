@@ -25,7 +25,7 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 - Administrators can opt into an AI connection check that suggests a question from visible model metadata. The feature is disabled by default.
 
 - Create workbooks in Home, reorder report tabs and share them through folder permissions.
-- Save private report alerts and check for thresholds, changes or unusual values on demand.
+- Save private report alerts and check for thresholds, changes or unusual values on demand. Enable [daily checks](docs/runbooks/standalone.md#enable-daily-report-alerts) for an Inbox link and the size of each new match.
 - Duplicate a workbook or a single report and add a workbook tab to a dashboard draft.
 - Find reports and published dashboards that use a model member. Optionally link to the DataMesh catalogue.
 - Import a dashboard file from the CLI as a private copy with a one-use browser approval.
@@ -71,7 +71,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Upgrading
 
-- The standalone upgrade from `phase-0` uses application migrations 0001–0033 and Keycloak realm scripts 0001–0007. Rehearse [saved content and worker rollback](docs/runbooks/standalone-v1-assessment.md#first-release-recovery-baseline) separately.
+- The standalone upgrade from `phase-0` uses application migrations 0001–0034 and Keycloak realm scripts 0001–0007. Rehearse [saved content and worker rollback](docs/runbooks/standalone-v1-assessment.md#first-release-recovery-baseline) separately.
+- Migration 0034 adds daily alert state and Inbox pointers. Stop the worker before upgrading. The optional alerts overlay gives it the Cube signing secret. Review schedules before restarting.
 - Migration 0033 carries the acceptance time across delivery handoff. For standalone HTTPS, [stop the worker and entry](docs/runbooks/version-upgrade.md#stage-the-isolated-restart) before backup or rollback. Retain receipts outside the restored databases. Reconcile every request before dispatch. Returning across the migration requires matching database backups, images and configuration.
 
 - Back up the application database, Keycloak, configuration and warehouse before upgrading. Review new environment settings and reserve port 18456 for the Keycloak admin console.

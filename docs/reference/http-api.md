@@ -149,6 +149,8 @@ For [report alerts](/guide/report-alerts), use `GET /api/reports/:id/alerts` to 
 
 Each listed condition and each successful check includes `checks`, an array of up to 30 completed checks, newest first. Each entry has only `checkedAt` (UTC), `answer` and `fired`. The list is empty for a new alert or when the current report query or data identity differs from the saved baseline. A failed request adds no entry. Listing alerts never runs a Cube query.
 
+When the standalone worker supports daily checks, the list includes `schedulingEnabled: true`. Use `PUT /api/reports/:id/alerts/:alertId` with `{"schedule":{"every":"day","time":"09:00","timeZone":"Asia/Dhaka"}}` or `{"schedule":null}` to remove it. The response is `{schedule}`. A saved schedule also appears on its condition with `form`, `state`, `reason`, nullable `nextRunAt` and its own `checks` list. Daily `checkedAt` is the planned instant. Only the alert owner with current report access can write this schedule. There is no recipient parameter. A busy schedule returns 409. A paused schedule allows removal only. The owner can remove an idle schedule even with the overlay off.
+
 Use `POST /api/reports/:id/alerts/:alertId/check` with `{}` to check your own condition. This requires report access and permission to query Cube outside view-as mode. Only eligible saved Cube queries qualify. Semantic SQL is unsupported.
 
 The response includes `checkedAt`, `timeZone`, `answer` (`holds`, `holds-not` or `no-data`), `numbers`, a reason when data is missing and `fired`. Only a new match sets `fired` to true. The check updates the baseline without sending a message. The audit entry identifies the report and alert without recording the result values. If another check wins a concurrent update (409), refresh before retrying.
@@ -804,6 +806,8 @@ Two of Cube's answers are easy to misread:
 `POST /api/schedules/preview` requires `content.write` and the usual CSRF protection. Supply a [schedule form](/guide/jobs#preview-a-schedule) such as `{"every":"month","day":31,"time":"09:00","timeZone":"Asia/Dhaka"}`. The response is the next five runs in ascending order. Each has `at` in UTC, `local` including offset and `note` (null, `short-month`, `moved` or `first-of-two`). Invalid fields return 400. Previewing creates no scheduled job.
 
 ## Inbox
+
+For a current `alert_fired` notice, `object` names the live report and `detail` includes `measure`, `rule` and the crossing `numbers`. If the current account, report, schedule and recent check no longer match, `object` is null and `detail` is absent. A `job_failed` notice carries only `kind`, `runId` and `reason` in `detail`.
 
 Every signed-in person can use these routes. Responses are private and use `Cache-Control: no-store`. Each GET also supports HEAD.
 

@@ -1,6 +1,6 @@
 # Inbox
 
-The **Inbox** page, first in the Look group of the navigation, lists what has been shared with you. The navigation shows
+The **Inbox** page, first in the Look group of the navigation, lists direct shares, new daily alert matches and failed jobs. The navigation shows
 the number of unread items, in the name of the entry and, when the navigation is narrow, in the bar.
 
 ## Shared with you
@@ -15,6 +15,12 @@ every item up to and including the newest one shown, even on older pages.
 The list is newest first. The unread count refreshes when you change pages or return to this tab. In standalone
 CubeBI, quick moves between dashboards share a count refresh within ten seconds. Opening the Inbox, marking items
 as read or returning to the tab still requests a count immediately.
+
+## Daily report alerts
+
+A new [daily match](/guide/report-alerts#daily-checks) shows the report, measure and size of the crossing. Open it to see the current report. Its data may have changed since the check. Manual checks send no notices.
+
+The Inbox retrieves the numbers from your last 30 daily outcomes. If the matching check has expired, the schedule has been paused, stopped or removed, or the report query or your access no longer matches, you see **This alert is no longer available.** The entry has no link or numbers.
 
 ## Job failures
 

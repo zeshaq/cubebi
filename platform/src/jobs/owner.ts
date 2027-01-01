@@ -1,6 +1,7 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
-import { REALM, type Config } from '../config.js';
-import type { DirectoryFetch, DirectoryOptions } from '../directoryTransport.js';
+import { REALM, loadProvider, localKeycloakTls, type Config } from '../config.js';
+import { knownClaims } from '../directory.js';
+import { directoryFetch, type DirectoryFetch, type DirectoryOptions } from '../directoryTransport.js';
 import { COUNTRY_CLAIM, GROUPS_CLAIM, countryFromClaim, groupsFromClaim } from '../cubeIdentity.js';
 import { ROLES_CLAIM, rolesFromClaim } from '../roles.js';
 
@@ -151,4 +152,19 @@ export async function resolveOwner(
     if (disabled) throw new DisabledOwnerError();
     throw new Error('Owner unavailable');
   }
+}
+
+export function jobDirectory(env: NodeJS.ProcessEnv) {
+  const origin = env.CUBEBI_PUBLIC_URL;
+  const keycloakUrl = localKeycloakTls(env) ? 'https://keycloak:8443/auth' : 'http://keycloak:8080/auth';
+  if (!origin || env.CUBEBI_OIDC_ISSUER || env.CUBEBI_MEASURES_URL || env.KEYCLOAK_URL !== keycloakUrl)
+    throw Error('Delivery requires the standalone directory');
+  const { provider } = loadProvider(env, { publicUrl: origin, keycloakPublicUrl: origin + '/auth', keycloakUrl }, '');
+  if (provider.external || !knownClaims(provider)) throw Error('Delivery requires the standalone directory');
+  const send = directoryFetch(provider);
+  const directory = {
+    keycloakUrl,
+    directoryClientSecret: env.KEYCLOAK_DIRECTORY_CLIENT_SECRET ?? '',
+  };
+  return { origin, provider, send, directory };
 }

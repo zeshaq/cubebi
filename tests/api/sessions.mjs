@@ -213,7 +213,7 @@ async function main() {
       ['POST', '/api/threads/0/messages', {}],
       ['PUT', '/api/threads/0/messages/0/feedback', {}],
       ['GET', '/api/admin/ai'], ['POST', '/api/admin/ai/check', {}],
-      ['POST', '/api/reports/0/alerts/0/check', {}],
+      ['PUT', '/api/reports/0/alerts/0', {}], ['POST', '/api/reports/0/alerts/0/check', {}],
       ['PUT', '/api/dashboards/0/order', {}], ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'],
       ['GET', '/cubejs-api/v1/load'], ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
     ];

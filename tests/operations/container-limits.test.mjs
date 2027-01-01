@@ -141,6 +141,17 @@ test('standalone delivery channels are opt-in and keep SMTP and model credential
   assert.equal(mail.worker.environment.CUBEBI_SMTP_PASSWORD,'');
   assert.ok(!('CUBEBI_SMTP_PASSWORD' in mail.platform.environment));
   assert.ok(!('CUBEJS_API_SECRET' in mail.worker.environment));
+  assert.ok(!('CUBEBI_DAILY_ALERTS' in mail.platform.environment));
+  const daily = services(['worker','deliveries','alerts']);
+  check(daily.worker,'worker');
+  assert.equal(daily.worker.environment.CUBEJS_API_SECRET,'synthetic');
+  for (const service of [daily.platform,daily.worker]) {
+    assert.equal(service.environment.CUBEBI_DAILY_ALERTS, 'true');
+    assert.equal(service.environment.CUBEBI_DELIVERIES, 'true');
+  }
+  assert.deepEqual(Object.keys(daily.worker.networks),['cubebi-net']);
+  for (const key of ['AI_AGENT_SECRET','ANTHROPIC_API_KEY','DEEPSEEK_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
+    assert.ok(!(key in daily.worker.environment));
   const ai = services(['worker','deliveries','ai','delivery-ai']);
   check(ai.worker,'worker');
   assert.equal(ai.worker.environment.CUBEBI_SCHEDULED_AI,'true');

@@ -6,7 +6,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 - **SMTP email** goes only to the schedule owner's verified address. It contains a sign-in link to the live report, which shows current data when opened.
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
-- [Report alerts](/guide/report-alerts) have no schedule or notifications. Choose **Check now** to see the result and **Check history** for the last 30 outcomes.
+- [Report alerts](/guide/report-alerts#daily-checks) support private daily checks with the optional alerts overlay. A new match sends one linked Inbox notice. **Check now** runs separately and stays silent.
 
 ## Schedule a report
 
@@ -51,9 +51,9 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml ps worker
 
 A healthy worker has ticked or checked its standby lock within the last minute. Only the worker holding the database lock dispatches jobs. It checks for up to two jobs about every 20 seconds once the previous batch finishes. At most two jobs run at once and only one per person. Busy queues can delay starts by several ticks. Stagger daily times when prompt delivery matters.
 
-For repeatable jobs, the worker retries after one and five minutes, with at most three attempts. Delivery jobs get one attempt. Each attempt has a five-minute deadline. Five consecutive failures stop a schedule.
+For repeatable jobs, the worker retries after one and five minutes, with at most three attempts. Delivery jobs and daily alerts get one attempt. Each attempt has a five-minute deadline. Five consecutive failures stop a schedule.
 
-For an existing schedule, an operator with local container access can pause or resume future runs. Replace 42 with its numeric ID. Pause leaves work already dispatched alone. Resume calculates the next time from the current database clock. A stopped schedule cannot be resumed this way.
+For an existing schedule, an operator with local container access can pause or resume future runs. Replace 42 with its numeric ID. Pausing leaves dispatched deliveries alone. A daily alert must still be active to publish its result. Resume calculates the next time from the current database clock. A stopped schedule cannot be resumed this way.
 
 ```sh
 docker compose exec platform node dist/schedule-main.js pause 42
