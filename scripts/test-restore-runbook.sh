@@ -593,6 +593,28 @@ for pat in sys.argv[1:]:
 print("yes" if idx == sorted(idx) and len(set(idx)) == len(idx) else "no")' "$2" "$3" "$4"
 }
 
+# Compare the announced plan and every recorded application in order. A count
+# alone missed stale filenames and could hide a skipped file behind a duplicate.
+migration_trace() {
+  python3 -I -c '
+from pathlib import Path
+import sys
+
+base = int(sys.argv[2])
+names = sorted(p.name for p in Path(sys.argv[1]).glob("*.sql"))
+pending = names[base:]
+if not pending or any(not name.startswith(f"{i:04}_") for i, name in enumerate(names, 1)):
+    print("unexpected migration directory")
+    sys.exit(0)
+plan = f"migrate: bi_app is at version {base:04}; applying " + ", ".join(pending) + "."
+end = f"migrate: bi_app is at version {len(names):04}."
+expected = [plan, *("migrate: applied " + name for name in pending), end]
+actual = [line.strip().partition(" (sha256 ")[0] for line in sys.stdin
+          if line.startswith(("migrate: bi_app is at version ", "migrate: applied "))]
+print("ok" if expected == actual else "unexpected migration sequence")
+' "$1" "$2"
+}
+
 self_test() {
   local passes=0 failures=0 rc out url
   # This slot's copy address and prefix (plan 1.1 package 8): cubebi-rb on 18550 in slot 0.
@@ -681,6 +703,23 @@ self_test() {
   expect "a copy's port on localhost (${CP/127.0.0.1/localhost}) is refused" 1 "$rc"
   rc=0; choose_target http://127.0.0.1:18450 0 "" >/dev/null || rc=$?; expect "18450 without the allow is refused" 1 "$rc"
   rc=0; choose_target "$CP//" 0 "" >/dev/null || rc=$?; expect "two trailing slashes are refused" 1 "$rc"
+
+  echo "Restored migration sequence"
+  mkdir "$tmp/migrations"
+  touch "$tmp/migrations"/{0001_first,0002_second,0003_third}.sql
+  cat >"$tmp/log" <<'LOG'
+migrate: bi_app is at version 0001; applying 0002_second.sql, 0003_third.sql.
+migrate: applied 0002_second.sql (sha256 abc…).
+migrate: applied 0003_third.sql (sha256 def…).
+migrate: bi_app is at version 0003.
+LOG
+  expect "the exact migration sequence passes" ok "$(migration_trace "$tmp/migrations" 0001 <"$tmp/log")"
+  expect "a stale plan fails" "unexpected migration sequence" \
+    "$(sed '1s/, 0003_third.sql//' "$tmp/log" | migration_trace "$tmp/migrations" 0001)"
+  expect "a duplicate cannot replace an application" "unexpected migration sequence" \
+    "$(sed '3s/0003_third/0002_second/' "$tmp/log" | migration_trace "$tmp/migrations" 0001)"
+  expect "a missing application fails" "unexpected migration sequence" \
+    "$(sed '2d' "$tmp/log" | migration_trace "$tmp/migrations" 0001)"
 
   echo "The compose file of the folder"
   cp "$ROOT/docker-compose.yml" "$tmp/c.yml"
@@ -1663,7 +1702,7 @@ if want pre-sessions; then
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
   check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0039" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql, 0006_view_as\.sql, 0007_reports\.sql, 0008_folders\.sql, 0009_content_permissions\.sql, 0010_dashboard_documents\.sql, 0011_dashboard_presets\.sql, 0012_dashboard_slugs\.sql, 0013_dashboard_versions\.sql, 0014_download_audit\.sql, 0015_job_queue\.sql, 0016_job_runs\.sql, 0017_notices\.sql, 0018_query_metrics\.sql, 0019_job_notices\.sql, 0020_report_alerts\.sql, 0021_workbooks\.sql, 0022_alert_checks\.sql, 0023_ai_check\.sql, 0024_chat_threads\.sql, 0025_model_calls\.sql, 0026_spend\.sql, 0027_chat_controls\.sql, 0028_chat_feedback\.sql, 0029_query_history\.sql, 0030_standalone\.sql, 0031_request_ids\.sql, 0032_delivery_provider\.sql, 0033_manual_delivery\.sql, 0034_alert_schedules\.sql, 0035_dashboard_deliveries\.sql, 0036_report_answers\.sql, 0037_prompt_conditions\.sql, 0038_inbox_reminder\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql|applied 0006_view_as\.sql|applied 0007_reports\.sql|applied 0008_folders\.sql|applied 0009_content_permissions\.sql|applied 0010_dashboard_documents\.sql|applied 0011_dashboard_presets\.sql|applied 0012_dashboard_slugs\.sql|applied 0013_dashboard_versions\.sql|applied 0014_download_audit\.sql|applied 0015_job_queue\.sql|applied 0016_job_runs\.sql|applied 0017_notices\.sql|applied 0018_query_metrics\.sql|applied 0019_job_notices\.sql|applied 0020_report_alerts\.sql|applied 0021_workbooks\.sql|applied 0022_alert_checks\.sql|applied 0023_ai_check\.sql|applied 0024_chat_threads\.sql|applied 0025_model_calls\.sql|applied 0026_spend\.sql|applied 0027_chat_controls\.sql|applied 0028_chat_feedback\.sql|applied 0029_query_history\.sql|applied 0030_standalone\.sql|applied 0031_request_ids\.sql|applied 0032_delivery_provider\.sql|applied 0033_manual_delivery\.sql|applied 0034_alert_schedules\.sql|applied 0035_dashboard_deliveries\.sql|applied 0036_report_answers\.sql|applied 0037_prompt_conditions\.sql|applied 0038_inbox_reminder\.sql|applied 0039_chat_schedule\.sql' || true)" 39
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | migration_trace "$ROOT/platform/migrations" 0001)" ok
   check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
     "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
   check "pre-sessions: audit_log's trigger is there and enabled" \
@@ -1717,7 +1756,7 @@ if want pre-reports; then
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-reports.dump"
   check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 through 0039 alone" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0006; applying 0007_reports\.sql, 0008_folders\.sql, 0009_content_permissions\.sql, 0010_dashboard_documents\.sql, 0011_dashboard_presets\.sql, 0012_dashboard_slugs\.sql, 0013_dashboard_versions\.sql, 0014_download_audit\.sql, 0015_job_queue\.sql, 0016_job_runs\.sql, 0017_notices\.sql, 0018_query_metrics\.sql, 0019_job_notices\.sql, 0020_report_alerts\.sql, 0021_workbooks\.sql, 0022_alert_checks\.sql, 0023_ai_check\.sql, 0024_chat_threads\.sql, 0025_model_calls\.sql, 0026_spend\.sql, 0027_chat_controls\.sql, 0028_chat_feedback\.sql, 0029_query_history\.sql, 0030_standalone\.sql, 0031_request_ids\.sql, 0032_delivery_provider\.sql, 0033_manual_delivery\.sql, 0034_alert_schedules\.sql, 0035_dashboard_deliveries\.sql, 0036_report_answers\.sql, 0037_prompt_conditions\.sql, 0038_inbox_reminder\.sql\.|applied 0007_reports\.sql|applied 0008_folders\.sql|applied 0009_content_permissions\.sql|applied 0010_dashboard_documents\.sql|applied 0011_dashboard_presets\.sql|applied 0012_dashboard_slugs\.sql|applied 0013_dashboard_versions\.sql|applied 0014_download_audit\.sql|applied 0015_job_queue\.sql|applied 0016_job_runs\.sql|applied 0017_notices\.sql|applied 0018_query_metrics\.sql|applied 0019_job_notices\.sql|applied 0020_report_alerts\.sql|applied 0021_workbooks\.sql|applied 0022_alert_checks\.sql|applied 0023_ai_check\.sql|applied 0024_chat_threads\.sql|applied 0025_model_calls\.sql|applied 0026_spend\.sql|applied 0027_chat_controls\.sql|applied 0028_chat_feedback\.sql|applied 0029_query_history\.sql|applied 0030_standalone\.sql|applied 0031_request_ids\.sql|applied 0032_delivery_provider\.sql|applied 0033_manual_delivery\.sql|applied 0034_alert_schedules\.sql|applied 0035_dashboard_deliveries\.sql|applied 0036_report_answers\.sql|applied 0037_prompt_conditions\.sql|applied 0038_inbox_reminder\.sql|applied 0039_chat_schedule\.sql' || true) $(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'applied 000[1-6]_' || true)" "34 0"
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | migration_trace "$ROOT/platform/migrations" 0006)" ok
   check "pre-reports: the table is reports, and no table charts is left in public" \
     "$(psql_q -c "select to_regclass('public.reports') is not null, to_regclass('public.charts') is null")" "t|t"
   check "pre-reports: everyone has full access to the report that was private when the dump was taken, and nobody else holds a grant" \
