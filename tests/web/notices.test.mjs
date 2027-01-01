@@ -123,3 +123,12 @@ test('inaccessible, expired or malformed alerts reveal neither report nor detail
     assert.deepEqual(notice({ ...fired, detail: { ...detail, rule, numbers } }), hidden);
   }
 });
+
+test('a private question has no object or prompt on the Inbox list', () => {
+  const item = { kind: 'chat_answer', available: true, id: 12, object: null };
+  assert.deepEqual(notice(item), { title: 'Scheduled question answered', answerId: 12 });
+  for (const edit of [{ id: '12' }, { available: false }, { available: 1 }, { expired: true },
+    { object: { kind:'report', name:'Private' } }, { detail: { prompt:'Private' } }]) {
+    assert.deepEqual(notice({ ...item, ...edit }), { title: 'This answer is no longer available.' });
+  }
+});

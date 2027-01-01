@@ -37,6 +37,10 @@ Developers and administrators can use the following actions on results with Sema
 - **Save as report** lets you name and review a private report. Opening it runs the query again.
 - **Add to dashboard** puts the saved report in an editable dashboard draft. You can save a private report in the same dialog. Publishing the draft and granting report access are separate steps. If the draft update fails after saving the report, the report remains available.
 
+## Ask on a schedule
+
+With [scheduled AI](/guide/jobs#schedule-a-question) enabled, eligible users can choose **Schedule question** on the full Chat page. Enter the entire question in the separate form. CubeBI keeps the latest answer in your private Inbox for up to a day. Deleting chats leaves the schedule in place. To stop it, choose **Inbox → Schedule question → Remove schedule**.
+
 ## Rate an answer
 
 Choose thumbs up or down and enter a reason of up to 500 characters. Save to record the rating locally for evaluation. A later rating replaces the previous one. The reason is excluded from model requests. Deleting the chat removes the ratings.

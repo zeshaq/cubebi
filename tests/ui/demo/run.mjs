@@ -2,6 +2,7 @@ import { navigationChecks, startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
+import { questionFixture, scheduledQuestion } from './chatSchedule.mjs';
 import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -162,6 +163,7 @@ const server = createServer((req, res) => {
       res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({emailEnabled:true, aiEnabled:true, aiProvider:'deepseek', rowLimit:7, reportVersion:4, conditionMeasures:['sales.revenue'], delivery:schedule}));
     });
   }
+  if (path === '/api/chat/schedule' || path === '/api/chat/schedule/now') return questionFixture(req,res,url);
   if (path.startsWith('/api/threads')) return chatFixture(req, res, path, api.get('/api/chat/status').aiProvider);
   if (path === '/api/admin/ai/check' && req.method === 'POST') {
     let data = '';
@@ -955,6 +957,7 @@ async function journey() {
     api.set('/api/reports', reports);
     if (width === 'desktop') await dashboardOutput(page, api);
     await chatJourney(page, api);
+    await scheduledQuestion(page,api);
     await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
   }

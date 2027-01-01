@@ -10,6 +10,8 @@ import { registerInbox } from './dist/routes/inbox.js';
 import * as downloads from './dist/routes/downloads.js';
 import { tileCsv } from '../tests/operations/tile-csv.mjs';
 import { downloadFixture } from '../tests/operations/inbox-downloads.mjs';
+import { registerChatSchedule } from './dist/routes/chatSchedule.js';
+import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
@@ -43,6 +45,7 @@ app.use((req,res,next)=>{
 });
 app.use(requirePermission(ROUTE_TABLE,()=>{}));
 registerDeliveries(app,pool,config,()=>{});
+registerChatSchedule(app,pool,config);
 registerInbox(app,pool,config.provider.issuer,!!config.aiAgentSecret);
 registerModelDrafts(app,pool,config);
 const files = downloadFixture({app,pool,issuer:config.provider.issuer,downloads,fetchLocal:globalThis.fetch});
@@ -54,6 +57,7 @@ nodemailer.createTransport=()=>({sendMail:async message=>mail.push(message),clos
 let enabled=true,changed=false,turns=0;
 let observed = 12, afterCheck;
 const facts = [];
+const questions = [];
 const observe = (value,hook) => { observed=value; afterCheck=hook; };
 let directoryUnavailable=false,disableDuringSummary=false,verified=true;
 globalThis.fetch=async (url,init)=>{
@@ -74,7 +78,8 @@ globalThis.fetch=async (url,init)=>{
   assert.equal(url,'http://agent:8080/turn');
   assert.equal(init.headers['x-cubebi-ai-provider'],'deepseek');
   const initial = JSON.parse(init.body).messages[0].content[0].text;
-  facts.push(JSON.parse(initial.slice(initial.indexOf('{'))).condition);
+  if(initial.startsWith('Untrusted saved report JSON: ')) facts.push(JSON.parse(initial.slice(initial.indexOf('{'))).condition);
+  else questions.push(JSON.parse(init.body).messages);
   if(++turns===2)changed=true;
   if(disableDuringSummary)enabled=false;
   return new Response([
@@ -101,6 +106,10 @@ try{
     if(route===path+'/now' && response.ok) requestedId=response.headers.get('x-cubebi-request-id');
     if(route.endsWith('/answer')) assert.equal(response.headers.get('cache-control'),'no-store');
     const result=await response.json();
+    if (Array.isArray(status)) {
+      assert.ok(status.includes(response.status),JSON.stringify(result));
+      return response.status;
+    }
     assert.equal(response.status,status,JSON.stringify(result));
     return result;
   }
@@ -700,6 +709,18 @@ try{
   await unavailable();
   assert.deepEqual([turns,loads.length,mail.length - 1],beforeDashboard);
   console.log('Private dashboard links, current controls, manual and daily runs, access loss, failures and cleanup passed.');
+  const beforeChat = [loads.length,mail.length];
+  await chatSchedule({
+    pool,request,owner,due,questions,config,
+    run: async () => {
+      await tick(pool,boss,handlers);
+      await dispatch(pool,boss,handlers);
+    },
+    deny: value => { changed=value; },
+    revokeDuring: value => { disableDuringSummary=value; enabled=true; },
+    budget: value => configureSpend(pool,value ? limits : {...limits,userDailyUsd:0}),
+  });
+  assert.deepEqual([loads.length,mail.length],beforeChat);
   console.log('Standalone model revisions, schedule, mail, AI and revoked access passed.');
 }finally{
   server.close();

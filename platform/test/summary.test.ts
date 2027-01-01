@@ -249,9 +249,9 @@ test('personal question stops on an owner mismatch, viewer access or a scope cha
 
 test('personal question does not continue on a changed provider or retry an agent failure', async () => {
   const chat = mockChat([tool('views'), new Response('private failure', { status: 503 })]);
-  chat.lookup.mockResolvedValueOnce(chat.person).mockImplementationOnce(async () => {
+  chat.lookup.mockResolvedValueOnce(chat.person).mockImplementationOnce(() => {
     chat.saved.ai_provider = 'another';
-    return chat.person;
+    return Promise.resolve(chat.person);
   });
   await assert.rejects(chat.run(), /Scheduled summary unavailable/);
   assert.equal(chat.requests.length, 1);

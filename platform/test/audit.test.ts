@@ -79,6 +79,9 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'alert.check': { actor: ACTOR, action: 'alert.check', objectId: 7, detail: { alert_id: 8 } },
   'alert.schedule': { actor: ACTOR, action: 'alert.schedule', objectId: 7, detail: { alert_id: 8 } },
   'alert.unschedule': { actor: ACTOR, action: 'alert.unschedule', objectId: 7, detail: { alert_id: 8 } },
+  'chat.schedule.save': { actor: ACTOR, action: 'chat.schedule.save' },
+  'chat.schedule.delete': { actor: ACTOR, action: 'chat.schedule.delete' },
+  'chat.schedule.now': { actor: ACTOR, action: 'chat.schedule.now' },
   'chat.delete-all': { actor: ACTOR, action: 'chat.delete-all', detail: { count: 0 } },
   'ai.check': { actor: ACTOR, action: 'ai.check', detail: {} },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
@@ -141,22 +144,27 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions and object types match 0035 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0039 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0035_dashboard_deliveries.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0039_chat_schedule.sql', import.meta.url), 'utf8');
+    const beforeChat = AUDIT_ACTIONS.filter((a) => !a.startsWith('chat.schedule.'));
+    const dashboard = await readFile(new URL('../migrations/0035_dashboard_deliveries.sql', import.meta.url), 'utf8');
+    const dashboardActions =
+      /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(dashboard)?.[1] ?? '';
+    expect([...dashboardActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeChat);
     const previous = await readFile(new URL('../migrations/0034_alert_schedules.sql', import.meta.url), 'utf8');
     const previousActions =
       /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(previous)?.[1] ?? '';
     expect([...previousActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !a.startsWith('dashboard.delivery.')),
+      beforeChat.filter((a) => !a.startsWith('dashboard.delivery.')),
     );
     const prior = await readFile(new URL('../migrations/0030_standalone.sql', import.meta.url), 'utf8');
     const priorActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(prior)?.[1] ?? '';
     expect([...priorActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter(
+      beforeChat.filter(
         (a) => !a.startsWith('dashboard.delivery.') && !['alert.schedule', 'alert.unschedule'].includes(a),
       ),
     );
@@ -173,6 +181,7 @@ describe('the lists', () => {
         (a) =>
           a !== 'ai.check' &&
           a !== 'chat.delete-all' &&
+          !a.startsWith('chat.schedule.') &&
           !a.startsWith('alert.') &&
           !a.startsWith('delivery.') &&
           !a.startsWith('dashboard.delivery.') &&
@@ -189,6 +198,7 @@ describe('the lists', () => {
         !/\.(move|grant)$/.test(a) &&
         a !== 'ai.check' &&
         a !== 'chat.delete-all' &&
+        !a.startsWith('chat.schedule.') &&
         !a.startsWith('alert.') &&
         !a.startsWith('delivery.') &&
         !a.startsWith('dashboard.delivery.') &&
@@ -276,6 +286,9 @@ describe('auditRecord: every action and its detail keys', () => {
       'alert.schedule': 'ok report alert_id',
       'alert.unschedule': 'ok report alert_id',
       'ai.check': 'ok - ',
+      'chat.schedule.save': 'ok - ',
+      'chat.schedule.delete': 'ok - ',
+      'chat.schedule.now': 'ok - ',
       'chat.delete-all': 'ok - count',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',

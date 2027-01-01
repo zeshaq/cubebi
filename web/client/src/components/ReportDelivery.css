@@ -70,3 +70,15 @@
   width: 100%;
   min-width: 0;
 }
+
+.question-disclosure {
+  margin-top: 0.5rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 600px) {
+  .question-schedule-button {
+    min-height: 44px;
+    white-space: normal;
+  }
+}

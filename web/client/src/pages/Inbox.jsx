@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import ChatSchedule from '../components/ChatSchedule.jsx';
 import DownloadButtons from '../components/DownloadButtons.jsx';
 import { notice } from '../components/inbox/notices.js';
 import Button from '../ui/Button.jsx';
@@ -90,11 +91,11 @@ export default function Inbox() {
     setError(null);
     setBusy(true);
     api.get('/api/inbox' + (before ? '?before=' + before : ''), { signal: controller.signal })
-      .then(({ items, viewAs }) => {
+      .then(({ items, viewAs, hasQuestion }) => {
         if (controller.signal.aborted) return;
         setPage((last) => ({
           items: before && !viewAs ? [...last.items, ...items] : items,
-          viewAs, more: items.length === 50,
+          viewAs, hasQuestion, more: items.length === 50,
         }));
       })
       .catch((e) => { if (!controller.signal.aborted) setError({ message: e.message }); })
@@ -122,7 +123,11 @@ export default function Inbox() {
   const anyUnread = page?.items.some((i) => !i.readAt) || page?.more;
   return (
     <div className="page">
-      <PageHeader title={strings.title} primary={anyUnread &&
+      <PageHeader title={strings.title} controls={page?.hasQuestion && !page.viewAs && <ChatSchedule
+        onOpen={() => setOpen(null)}
+        onChange={() => setCursor({ before: null })}
+      />}
+        primary={anyUnread &&
         <Button disabled={writing || busy} onClick={() => mark(null)}>{strings.all}</Button>} />
       {error && <ErrorState what={error.retry ? strings.failedWrite : strings.failed} message={error.message}
         onRetry={error.retry || (() => setCursor({ ...cursor }))} />}

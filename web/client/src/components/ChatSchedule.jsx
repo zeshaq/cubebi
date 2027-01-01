@@ -12,7 +12,7 @@ import './ReportDelivery.css';
 
 const path = '/api/chat/schedule';
 
-export default function ChatSchedule({ disabled }) {
+export default function ChatSchedule({ onOpen, onChange }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   useEffect(() => {
@@ -25,20 +25,25 @@ export default function ChatSchedule({ disabled }) {
   // Keep removal reachable even when Chat is unavailable.
   return (
     <>
-      <Button type="button" aria-haspopup="dialog" style={{ minHeight: 44, whiteSpace: 'normal' }}
+      <Button type="button" aria-haspopup="dialog" className="question-schedule-button"
         onClick={event => {
           trigger.current = event.currentTarget;
+          onOpen?.();
           setOpen(true);
         }}>Schedule question</Button>
-      {open && <ScheduleDialog key={Boolean(disabled)} disabled={disabled} onClose={() => setOpen(false)} />}
+      {open && <ScheduleDialog onClose={changed => {
+        setOpen(false);
+        if (changed) onChange?.();
+      }} />}
     </>
   );
 }
 
-function ScheduleDialog({ disabled, onClose }) {
+function ScheduleDialog({ onClose }) {
   const description = useId();
   const disclosure = useId();
   const request = useRef(null);
+  const submitted = useRef(false);
   const [data, setData] = useState(null);
   const [timing, setTiming] = useState(defaultScheduleForm);
   const [prompt, setPrompt] = useState('');
@@ -72,6 +77,7 @@ function ScheduleDialog({ disabled, onClose }) {
     let deadline;
     try {
       if (action) {
+        submitted.current = true;
         const response = await action(options);
         if (signal.aborted) return;
         if (response.requestId != null) {
@@ -98,7 +104,7 @@ function ScheduleDialog({ disabled, onClose }) {
         if (signal.aborted) return;
         const delivery = result.delivery;
         const sameSchedule = delivery?.id === data?.delivery?.id;
-        const enabled = !disabled && result.enabled && result.aiProvider && Number.isInteger(result.rowLimit);
+        const enabled = result.enabled && result.aiProvider && Number.isInteger(result.rowLimit);
         const available = enabled && (!delivery || delivery.current);
         // Editing is locked during polling. An explicit refresh keeps a draft
         // only while it still belongs to the same accessible schedule.
@@ -147,7 +153,7 @@ function ScheduleDialog({ disabled, onClose }) {
   const schedule = deliveryState(saved);
   const calendar = deliveryCalendar(saved?.form);
   const provider = data?.aiProvider;
-  const enabled = !disabled && data?.enabled && provider && Number.isInteger(data.rowLimit);
+  const enabled = data?.enabled && provider && Number.isInteger(data.rowLimit);
   const providerChanged = enabled && saved && saved.aiProvider !== provider;
   const form = timing.time && timing.timeZone && (timing.every !== 'week' || timing.days.length)
     ? formToSchedule(timing) : null;
@@ -185,7 +191,7 @@ function ScheduleDialog({ disabled, onClose }) {
           setError('');
         } else {
           stop();
-          onClose();
+          onClose(submitted.current);
         }
       }}>
       <div className="report-delivery">
@@ -211,7 +217,7 @@ function ScheduleDialog({ disabled, onClose }) {
                 <textarea rows={3} maxLength={1000} required aria-describedby={disclosure}
                   autoComplete="off" value={prompt} disabled={!!busy} onChange={e => setPrompt(e.target.value)} />
               </Field>
-              <div id={disclosure} className="muted small">
+              <div id={disclosure} className="muted small question-disclosure">
                 Each run sends this question to {aiProviderName(provider)}, which can receive model metadata,
                 SQL and up to {data.rowLimit} {data.rowLimit === 1 ? 'row' : 'rows'} per query.
                 {' '}No chat history is shared. Runs use your current access and spending limits, even when signed out.
@@ -232,7 +238,7 @@ function ScheduleDialog({ disabled, onClose }) {
               : <div>Last run · {saved.lastStatus ?? 'No runs yet'}</div>}
             {!acceptedId && saved.manual && <div>Last manual run · {jobStatus(saved.manual.status)}</div>}
           </div>}
-          <div className="report-delivery-actions">
+          {(saved || needsRefresh || !enabled) && <div className="report-delivery-actions">
             {saved && enabled && <Button type="button" disabled={!!busy || !canRun} onClick={() => load({
               label: 'Queuing…',
               action: options => api.post(`${path}/now`, { id: saved.id }, { ...options, aiProvider: provider }),
@@ -247,7 +253,7 @@ function ScheduleDialog({ disabled, onClose }) {
                 setError('');
                 setRemoving(true);
               }}>Remove schedule</Button>}
-          </div>
+          </div>}
           {needsRefresh && !busy && <div role="status">Refresh to check the schedule before saving or running again.</div>}
           {saved && enabled && changed && <div className="small">Save changes before running.</div>}
         </>}

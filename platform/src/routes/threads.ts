@@ -13,6 +13,7 @@ import { appendMessage } from '../chatStore.js';
 import type { Config } from '../config.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
+import { canScheduleQuestion } from './chatSchedule.js';
 import { sessionOf } from '../session.js';
 import { onlyKeys, requireLabel, type Body } from '../validate.js';
 
@@ -76,6 +77,7 @@ export function registerThreads(app: Express, pool: pg.Pool, config: Config) {
     res.json({
       enabled,
       aiProvider: enabled ? aiProvider : undefined,
+      ...(canScheduleQuestion(config, sessionOf(res)) && { canScheduleQuestion: true }),
       retentionDays: config.chatRetentionDays ?? null,
       rowLimit: config.aiMaxRows ?? 100,
     });

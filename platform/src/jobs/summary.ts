@@ -12,7 +12,10 @@ import { StopDelivery } from './policy.js';
 
 type Owner = Pick<SessionRow, 'claims' | 'viewAs' | 'userSub'>;
 type Row = Record<string, unknown>;
-type Settings = Pick<Config, 'cubeUrl' | 'cubeApiSecret' | 'aiAgentSecret' | 'aiProvider' | 'aiMaxRows' | 'governed'> & {
+type Settings = Pick<
+  Config,
+  'cubeUrl' | 'cubeApiSecret' | 'aiAgentSecret' | 'aiProvider' | 'aiMaxRows' | 'governed'
+> & {
   provider: Pick<Config['provider'], 'external'>;
 };
 type Source = { query: Row; requestId: string; condition: Row | undefined } | { recheck: () => Promise<void> };

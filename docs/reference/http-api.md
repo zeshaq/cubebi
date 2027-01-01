@@ -604,6 +604,19 @@ Both routes require an administrator outside view-as mode. See the [AI check gui
 - `GET /api/admin/ai` returns `{"enabled":false}` or, for example, `{"enabled":true,"aiProvider":"deepseek"}`. The provider is `anthropic` or `deepseek`. This reports platform configuration. It does not contact the agent.
 - `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. Include the [provider header](#ai-provider-header). It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks and failures to finalize accounting return 503. Check provider usage before retrying. An agent or provider failure returns 502.
 
+## Recurring Chat question
+
+The standalone [question schedule](/guide/jobs#schedule-a-question) belongs to the signed-in person outside View as. `GET /api/chat/status` includes `canScheduleQuestion: true` for an eligible user with deliveries and scheduled AI enabled. Writes require CSRF protection. Both saving and requesting an extra run require `X-CubeBI-AI-Provider` matching the named provider, including for Anthropic.
+
+| Request | Result |
+|---|---|
+| `GET /api/chat/schedule` | Returns `enabled`, the current `aiProvider` and `rowLimit` when enabled, and the owner’s `delivery` or null. The question is hidden when disabled or the saved role, groups or country differ. The response never includes the answer. |
+| `PUT /api/chat/schedule` | Send `id` (null when creating, current numeric delivery ID when replacing), a daily, weekly or monthly `form` and a nonblank `prompt` of at most 1,000 characters. Replacement issues a new ID. |
+| `POST /api/chat/schedule/now` | Send only the saved `id`. Match the returned `requestId` with `delivery.manual.requestId` on a later read. |
+| `DELETE /api/chat/schedule?id=ID` | Removes the saved question and answer even with AI disabled. The response reports whether a queued request was cancelled. |
+
+A stale ID returns 409. Reload before changing a schedule. The worker uses the saved provider and checks the current account on each run. The results are available through the Inbox only.
+
 ## Chat threads
 
 Requires a signed-in owner outside view-as mode, with AI enabled. Write requests require CSRF protection. A missing thread and another user's thread both return 404. Only the run endpoint starts model calls. Signed-in clients can check `GET /api/chat/status` for `enabled`, `rowLimit` and `retentionDays` even when AI is disabled. When enabled, it also returns `aiProvider`. Administrators can read daily totals from `GET /api/admin/ai/usage` as described in [AI usage](/guide/ai-usage).
@@ -846,6 +859,8 @@ Two of Cube's answers are easy to misread:
 `POST /api/schedules/preview` requires `content.write` and the usual CSRF protection. Supply a [schedule form](/guide/jobs#preview-a-schedule) such as `{"every":"month","day":31,"time":"09:00","timeZone":"Asia/Dhaka"}`. The response is the next five runs in ascending order. Each has `at` in UTC, `local` including offset and `note` (null, `short-month`, `moved` or `first-of-two`). Invalid fields return 400. Previewing creates no scheduled job.
 
 ## Inbox
+
+For a `chat_answer` notice, `object` is null. Show **Read answer** only when `available` is true. Request the text by notice ID. The list omits question and answer text and includes `hasQuestion: true` at the top level when the owner has a recurring question to manage, including when AI is disabled.
 
 For a current `report_answer` notice, `object` names the report. The list omits the prompt, answer, run ID and delivery ID. Use the **notice ID** to request the text. The owner must still have the same report version, data access, active schedule and scheduled AI enabled. An unavailable notice has `object: null` and its answer endpoint returns 404.
 

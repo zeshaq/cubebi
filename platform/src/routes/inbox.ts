@@ -13,6 +13,7 @@ import {
   type FolderPlaceRow,
 } from '../contentAccess.js';
 import { dashboardNotices } from '../jobs/dashboardDelivery.js';
+import { chatAnswers } from '../jobs/chatAnswer.js';
 import { reportAnswers } from '../jobs/reportAnswer.js';
 import { alertNotices } from '../alerts/notice.js';
 import { inSnapshot } from '../db.js';
@@ -56,8 +57,11 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
       const id = parseDbId(req.params.id);
       const issuer = answerIssuer();
       if (!issuer) throw new HttpError(404, 'Not found');
-      const answers = await inSnapshot(pool, (db) => reportAnswers(db, sessionOf(res)!, issuer, [id], true));
-      const row = answers.get(id);
+      const session = sessionOf(res)!;
+      const row = await inSnapshot(pool, async (db) => {
+        const reports = await reportAnswers(db, session, issuer, [id], true);
+        return reports.get(id) ?? (await chatAnswers(db, session, issuer, [id], true)).get(id);
+      });
       if (!row?.answer || !row.answered_at) throw new HttpError(404, 'Not found');
       res.json({ answer: row.answer, answeredAt: row.answered_at });
     }),
@@ -82,13 +86,22 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
       if (who.sub === null) return res.json({ viewAs: true, items: [] });
       if (Object.keys(req.query).some((k) => k !== 'before')) throw new HttpError(400, 'Only before can be given');
       const before = req.query.before === undefined ? null : parseDbId(req.query.before);
-      const items = await inSnapshot(pool, async (db) => {
+      const { items, hasQuestion } = await inSnapshot(pool, async (db) => {
+        let hasQuestion = false;
+        // Keep removal reachable after AI or the worker has been switched off.
+        if (alertIssuer) {
+          const saved = await db.query(
+            'SELECT 1 FROM report_deliveries WHERE owner_sub=$1 AND issuer=$2 AND chat_context IS NOT NULL',
+            [who.sub, alertIssuer],
+          );
+          hasQuestion = saved.rows.length > 0;
+        }
         const { rows } = await db.query<Item>(
           `SELECT id, kind, detail, count, updated_at, read_at, report_id, dashboard_id, folder_id
           FROM notices WHERE person_sub=$1 AND ($2::int IS NULL OR id<$2) ORDER BY id DESC LIMIT 50`,
           [who.sub, before],
         );
-        if (!rows.length) return [];
+        if (!rows.length) return { items: [], hasQuestion };
         const reports = (
           await db.query<{ id: number; name: string; folder_id: number | null; owner_sub: string | null }>(
             'SELECT id, name, folder_id, owner_sub FROM reports WHERE id = ANY($1::int[])',
@@ -127,11 +140,17 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
           answerIssuer(),
           rows.filter((r) => r.kind === 'report_answer').map((r) => r.id),
         );
+        const chats = await chatAnswers(
+          db,
+          sessionOf(res)!,
+          answerIssuer(),
+          rows.filter((r) => r.kind === 'chat_answer').map((r) => r.id),
+        );
         function answerLink(id: number) {
           const report = answers.get(id);
           return { object: report ? { kind: 'report', id: report.id, name: report.name } : null };
         }
-        return rows.map((r) => ({
+        const items = rows.map((r) => ({
           id: r.id,
           kind: r.kind,
           count: r.count,
@@ -139,16 +158,19 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
           readAt: r.read_at,
           ...(r.kind === 'job_failed'
             ? { object: null, detail: r.detail }
-            : r.kind === 'alert_fired'
-              ? (matches.get(r.id) ?? { object: null })
-              : r.kind === 'dashboard_ready'
-                ? (links.get(r.id) ?? { object: null })
-                : r.kind === 'report_answer'
-                  ? answerLink(r.id)
-                  : { object: resolve(r) }),
+            : r.kind === 'chat_answer'
+              ? { object: null, available: chats.has(r.id) }
+              : r.kind === 'alert_fired'
+                ? (matches.get(r.id) ?? { object: null })
+                : r.kind === 'dashboard_ready'
+                  ? (links.get(r.id) ?? { object: null })
+                  : r.kind === 'report_answer'
+                    ? answerLink(r.id)
+                    : { object: resolve(r) }),
         }));
+        return { items, hasQuestion };
       });
-      res.json({ items, viewAs: false });
+      res.json({ items, viewAs: false, ...(hasQuestion && { hasQuestion: true }) });
     }),
   );
   app.post(

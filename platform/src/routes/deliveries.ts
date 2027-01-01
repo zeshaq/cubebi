@@ -18,7 +18,7 @@ import { requestId } from '../observability.js';
 import { knownClaims } from '../directory.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
-import { nextRun, parseSchedule } from '../schedule.js';
+import { clearDelivery, deliveryStatus, lockSchedule, queueDelivery, saveDelivery } from './deliveryQueue.js';
 import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, type Body } from '../validate.js';
 import { identityFor } from '../viewAs.js';
@@ -29,22 +29,12 @@ import { presetView } from './presets.js';
 import { REPORT_SQL } from './reports.js';
 
 const currentCondition = '($6 AND d.condition_context=$4::jsonb AND d.condition_version=$5)';
-const unfinished = "status IN ('queued','running','waiting','held')";
-const busy = `(d.run_now OR EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND ${unfinished}))`;
-// The two resource kinds share quota and job state, but have separate
-// rate limits and audit object types. Both SQL fragments are server constants.
+
 type Method = 'GET' | 'PUT' | 'DELETE' | 'POST';
 const currentView = '(d.dashboard_context=$4::jsonb AND d.dashboard_version=$5)';
 function deliveryRoute(dashboard: boolean, method: Method) {
   if (dashboard) return method === 'POST' ? PATHS.dashboardDeliveryNow : PATHS.dashboardDelivery;
   return method === 'POST' ? PATHS.deliveryNow : PATHS.delivery;
-}
-function recentRun(dashboard: boolean) {
-  const action = dashboard ? 'dashboard.delivery.now' : 'delivery.now';
-  const field = dashboard ? 'dashboard_id' : 'report_id';
-  return `(EXISTS(SELECT 1 FROM audit_log WHERE action='${action}' AND actor_sub=d.owner_sub
-    AND object_id=d.${field}::text AND at>now()-interval '1 minute')
-  OR EXISTS(SELECT 1 FROM job_runs WHERE schedule_id=s.id AND created_at>now()-interval '1 minute'))`;
 }
 
 export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, onRefused: RefusalHook) {
@@ -58,7 +48,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
       const issuer = config.provider.issuer;
       const owner = who.sub;
       const field = dashboard ? 'dashboard_id' : 'report_id';
-      const recent = recentRun(dashboard);
+      const targetKind = dashboard ? 'dashboard' : 'report';
       const { role } = identityFor(sessionOf(res)!);
       const enabled = process.env.CUBEBI_DELIVERIES === 'true';
       const emailEnabled = enabled && process.env.CUBEBI_MAIL_ENABLED === 'true';
@@ -103,13 +93,8 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
              CASE WHEN $6 AND d.answer_context=$4::jsonb AND d.answer_version=$5 AND d.answered_at>now()-interval '1 day' THEN d.answer END AS answer`;
           const row = (
             await db.query<Record<string, unknown>>(
-              `SELECT s.form,${fields},s.state,s.reason,s.next_run_at AS "nextRunAt",
-      ${busy} AS busy, ${recent} AS recent,
-      CASE WHEN d.run_now THEN jsonb_build_object('requestId',d.pending_request_id,'status','queued')
-        ELSE (SELECT jsonb_build_object('requestId',request_id,'status',status) FROM job_runs
-              WHERE schedule_id=s.id AND trigger='now' ORDER BY id DESC LIMIT 1) END AS manual,
-      CASE WHEN d.run_now THEN 'queued' ELSE (SELECT status FROM job_runs WHERE schedule_id=s.id
-        ORDER BY (${unfinished}) DESC,id DESC LIMIT 1) END AS "lastStatus"
+              `SELECT s.form,${fields},${deliveryStatus(targetKind)}
+
       FROM report_deliveries d JOIN schedules s ON s.target_id=d.id AND s.kind='delivery' AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
       WHERE d.${field}=$1 AND d.owner_sub=$2 AND d.issuer=$3`,
               board ? [...args, context, board.published_version] : [...args, context, report?.version, aiEnabled],
@@ -150,15 +135,8 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             [...args, context, board ? board.published_version : report?.version],
           )
         ).rows[0];
-        // Serialize with scheduled tick before taking a fresh snapshot of runs.
-        const schedule = old
-          ? (
-              await db.query<{ id: number }>(
-                "SELECT id FROM schedules WHERE kind='delivery' AND target_id=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE",
-                [old.id, owner, issuer],
-              )
-            ).rows[0]
-          : undefined;
+        const schedule = await lockSchedule(db, old, owner, issuer);
+
         let accepted: string | undefined;
         let cancelled = false;
         if (method === 'POST') {
@@ -178,36 +156,11 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               throw new HttpError(409, 'Review the new AI provider and save the schedule again.');
           }
           accepted = requestId(res) ?? randomUUID();
-          const queued = await db.query(
-            `UPDATE report_deliveries d SET run_now=true,pending_request_id=$2,pending_accepted_at=clock_timestamp()
-             FROM schedules s WHERE d.id=$1 AND s.kind='delivery' AND s.target_id=d.id AND s.state='active'
-             AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer AND NOT ${busy} AND NOT ${recent}`,
-            [old.id, accepted],
-          );
-          if (!queued.rowCount) throw new HttpError(409, 'Schedule paused, busy or recently run');
+          await queueDelivery(db, old, targetKind, accepted);
         } else {
           if (method === 'DELETE' && !old) throw new HttpError(404, 'Not found');
-          if (old) {
-            if (old.run_now && method === 'PUT') throw new HttpError(409, 'Delivery pending');
-            const active = schedule
-              ? (
-                  await db.query<{ id: number; status: string }>(
-                    `SELECT id,status FROM job_runs WHERE schedule_id=$1 AND ${unfinished} LIMIT 1`,
-                    [schedule.id],
-                  )
-                ).rows[0]
-              : undefined;
-            if (active) {
-              if (method === 'PUT' || active.status !== 'queued') throw new HttpError(409, 'Delivery busy');
-              // The cleanup trigger records cancellation. Refuse if dispatch won the claim.
-              const locked = await db.query("SELECT id FROM job_runs WHERE id=$1 AND status='queued' FOR UPDATE", [
-                active.id,
-              ]);
-              if (!locked.rowCount) throw new HttpError(409, 'Delivery busy');
-            }
-            cancelled = old.run_now || !!active;
-            await db.query('DELETE FROM report_deliveries WHERE id=$1', [old.id]);
-          }
+          if (old) cancelled = await clearDelivery(db, old, schedule, method === 'PUT');
+
           if (method === 'PUT') {
             let insert: { text: string; values: unknown[] };
             if (board) {
@@ -263,22 +216,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
                 };
               }
             }
-            const form = parseSchedule(body.form, { forms: ['day', 'week', 'month'] });
-            await db.query('SELECT pg_advisory_xact_lock(73114,hashtext($1))', [owner]);
-            const quota = await db.query(
-              `SELECT 1 FROM report_deliveries WHERE owner_sub=$1 AND NOT EXISTS (
-                SELECT 1 FROM schedules s WHERE s.kind='delivery' AND s.target_id=report_deliveries.id
-                AND s.owner_sub=report_deliveries.owner_sub AND s.issuer=report_deliveries.issuer
-                AND s.state='stopped' AND s.reason='no_access'
-              ) LIMIT 20`,
-              [owner],
-            );
-            if (quota.rows.length >= 20) throw new HttpError(409, 'Limit of 20 schedules');
-            const saved = (await db.query<{ id: number }>(insert.text, insert.values)).rows[0]!;
-            await db.query(
-              "INSERT INTO schedules(kind,target_id,owner_sub,issuer,form,next_run_at) VALUES('delivery',$1,$2,$3,$4,$5)",
-              [saved.id, owner, issuer, form, nextRun(form, new Date())],
-            );
+            await saveDelivery(db, owner, issuer, body.form, insert);
           }
         }
         await writeRecord(db, {

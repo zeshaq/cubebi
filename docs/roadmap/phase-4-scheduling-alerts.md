@@ -17,7 +17,7 @@ The standalone fixes for R02–R06 keep the acceptance time and outcome of each 
 
 [Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. Other recipients and scheduled attachments remain open.
 
-For 4.7.1, standalone report prompts now [deliver the latest answer](/guide/inbox#private-report-answers) to the owner’s Inbox under the existing model spending limits. This covers saved reports. General scheduled Chat tasks and private thread history remain open.
+Standalone report prompts and [recurring questions](/guide/jobs#schedule-a-question) run as their owner within the existing model spending limits. A recurring question starts fresh and delivers its latest answer to the private Inbox. Conversation history stays separate.
 
 ## Epics and tasks
 
@@ -81,7 +81,7 @@ trusted or ignored.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.7.1 | A scheduled prompt whose answer is delivered to a channel or the inbox, run as its owner, within spend limits | M | 3.3.2, 4.1.4 | ☐ |
+| 4.7.1 | [Schedule a personal question](/guide/jobs#schedule-a-question) as its owner within spend limits and deliver the answer to the standalone Inbox | M | 3.3.2, 4.1.4 | ✅ |
 | 4.7.2 | [Conditional standalone prompts](/guide/jobs#run-a-prompt-only-when-a-condition-holds) run only when an alert-style condition holds on the saved report. | S | 4.7.1, 4.5.2 | ✅ |
 | 4.7.3 | Optional AI summary at the top of a dashboard delivery | S | 4.4.1, 3.9.3 | ☐ |
 
@@ -125,3 +125,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-01 · For 4.4.1, added on-demand PDF and PNG to current scheduled dashboard notices. The interactive ticket uses the recipient’s active session. Unattended rendering remains open under 4.2.3.
 - 2027-01-01 · For 4.4.1, opening a dashboard link now lets the recipient [save the current rows of one tile](/guide/downloads#save-the-rows-from-one-tile). The browser writes the CSV after a fresh access and revision check. Automatic attachments and other recipients remain open.
 - 2027-01-01 · For 4.4.1 and 4.4.2, added optional [Inbox reminders](/decisions/0082-dashboard-reminders) to the subscriber’s verified address. Mail carries no dashboard details. Attachments and additional recipients remain open.
+- 2027-01-02 · Completed standalone 4.7.1. [Recurring personal questions](/decisions/0083-recurring-questions) deliver the latest answer to the owner’s Inbox. The isolated worker tests use simulated model responses. Dashboard summaries and DataMesh channels remain separate.

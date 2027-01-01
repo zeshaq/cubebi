@@ -64,6 +64,11 @@ function reportAnswer({ id, object, expired, detail }) {
 export function notice(item) {
   if (!item || typeof item !== 'object') return { title: 'Notification' };
   if (item.kind === 'report_answer') return reportAnswer(item);
+  if (item.kind === 'chat_answer') {
+    if (!Number.isSafeInteger(item.id) || item.id < 1 || item.available !== true || item.expired ||
+        item.object != null || item.detail != null) return { title: 'This answer is no longer available.' };
+    return { title: 'Scheduled question answered', answerId: item.id };
+  }
   if (item.kind === 'job_failed') return jobFailed(item);
   if (item.kind === 'alert_fired') return alertFired(item);
   if (item.kind === 'dashboard_ready') return dashboardReady(item);

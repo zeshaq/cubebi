@@ -31,12 +31,7 @@ export async function chatDelivery(
     });
     signal.throwIfAborted();
     const { role } = identityFor(owner);
-    if (
-      owner.userSub !== job.person_sub ||
-      owner.viewAs != null ||
-      role === 'viewer' ||
-      !roleHolds(role, 'cube.query')
-    )
+    if (owner.userSub !== job.person_sub || owner.viewAs != null || role === 'viewer' || !roleHolds(role, 'cube.query'))
       throw new StopDelivery();
     return owner;
   };

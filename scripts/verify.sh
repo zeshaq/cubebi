@@ -607,7 +607,7 @@ AUDIT_ACTIONS_SQL+=", 'alert.create'::text, 'alert.delete'::text, 'alert.check':
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'dashboard.delivery.save'::text, 'dashboard.delivery.delete'::text, 'dashboard.delivery.now'::text, 'refused'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'dashboard.delivery.save'::text, 'dashboard.delivery.delete'::text, 'dashboard.delivery.now'::text, 'chat.schedule.save'::text, 'chat.schedule.delete'::text, 'chat.schedule.now'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
 AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
@@ -3995,6 +3995,7 @@ echo "Access controls"
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
   'GET /api/chat/status -'
+  'GET /api/chat/schedule -' 'PUT /api/chat/schedule {}' 'DELETE /api/chat/schedule -' 'POST /api/chat/schedule/now {}'
   'GET /api/chat/menu -'
   'DELETE /api/threads {}'
   'POST /api/threads/0/run {}'

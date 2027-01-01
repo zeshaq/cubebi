@@ -711,7 +711,7 @@ describe('the gate, for each role', () => {
     path: string;
     body?: unknown;
     permission: Permission;
-    reaches: 'unavailable' | 'disabled' | 'directory' | 'db' | 'cube' | 'none';
+    reaches: 'invalid' | 'unavailable' | 'disabled' | 'directory' | 'db' | 'cube' | 'none';
     fresh?: boolean;
   }> = [
     { method: 'POST', path: '/api/auth/logout', permission: 'signed-in', reaches: 'none', fresh: true },
@@ -964,6 +964,11 @@ describe('the gate, for each role', () => {
     { method: 'GET', path: '/api/admin/usage', permission: 'admin', reaches: 'db' },
     { method: 'GET', path: '/api/admin/ai/usage', permission: 'admin', reaches: 'db' },
     { method: 'HEAD', path: '/api/admin/jobs', permission: 'admin', reaches: 'db' },
+    { method: 'GET', path: '/api/chat/schedule', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/chat/schedule', permission: 'content.read', reaches: 'db' },
+    { method: 'PUT', path: '/api/chat/schedule', body: {}, permission: 'content.read', reaches: 'invalid' },
+    { method: 'DELETE', path: '/api/chat/schedule', permission: 'content.read', reaches: 'invalid' },
+    { method: 'POST', path: '/api/chat/schedule/now', body: {}, permission: 'content.read', reaches: 'invalid' },
     { method: 'GET', path: '/api/chat/status', permission: 'content.read', reaches: 'none' },
     { method: 'HEAD', path: '/api/chat/status', permission: 'content.read', reaches: 'none' },
     { method: 'GET', path: '/api/chat/menu', permission: 'content.read', reaches: 'disabled' },
@@ -1154,6 +1159,7 @@ describe('the gate, for each role', () => {
         expect(a.body, label).not.toBe(JSON.stringify(ROLE_REFUSAL));
         if (c.reaches === 'directory') expect(a.status, label).toBe(503); // our directory token stub refuses every request
         if (c.reaches === 'disabled') expect(a.status, label).toBe(503);
+        if (c.reaches === 'invalid') expect(a.status, label).toBe(400);
         if (c.reaches === 'unavailable') expect(a.status, label).toBe(404);
         if (c.reaches === 'db') expect(queries, `${label} reached the database`).toBeGreaterThan(0);
         if (c.reaches === 'cube') expect(cube.seen.length, `${label} reached Cube`).toBe(1);

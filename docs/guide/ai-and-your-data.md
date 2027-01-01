@@ -21,6 +21,8 @@ The API key authenticates the request in a header. The agent excludes the Cube t
 
 **[Scheduled AI summaries](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy)** can send the saved instruction, query results and tool exchanges to the same provider while you are signed out.
 
+A [recurring question](/guide/jobs#schedule-a-question) starts a fresh session with the saved text. The provider can receive the question, model metadata, SQL and capped results. The worker excludes earlier chats and dashboard sharing. Changing providers requires you to review and save the schedule again.
+
 Filter values can identify a person or customer. Check the preview and make sure your organization allows the transfer.
 
 ## Row limits
@@ -45,6 +47,8 @@ The table lists the top-level JSON fields in requests from the agent. The data a
 The first two rows describe Anthropic. The last two describe Chat and Check AI requests to `deepseek-flash` with thinking disabled. CubeBI never switches providers for a fallback.
 
 ## Storage and deletion
+
+Recurring questions are stored separately from chat history. To delete the question and latest answer, remove the schedule in the Inbox. Deleting chats or shortening chat retention leaves the schedule active. An answer becomes unavailable after 24 hours or when a newer answer replaces it.
 
 CubeBI stores questions, answers, tool calls and their capped results in PostgreSQL. Only the owner can read the conversation through Chat. Ratings and reasons stay local for evaluation. A shared dashboard snapshot is temporary, but answers and tool calls can quote it. Database operators and backup custodians may also have access. [Deleting chats](/guide/chat-history) removes their feedback and messages from the active database. It leaves existing backups and [usage records](/guide/ai-usage) intact.
 
