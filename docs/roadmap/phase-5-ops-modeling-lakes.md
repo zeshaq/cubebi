@@ -5,7 +5,7 @@
 Four tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
 a review and a safe path to production. **5C** connects lakehouse data sources. **5D** integrates CubeBI with DataMesh.
 
-The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Saved downloads preserve the offline view format (R12). For 5.5.4 the editor includes draft and published dependencies, flags Semantic SQL for manual review and warns beyond 101 references (R13). It also lists shipped [certified queries](/guide/semantic-model#check-certified-queries) affected by removals and aliases. Full validation against a compiled proposal remains open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
+The [standalone view editor](/guide/semantic-model#edit-a-view-draft) saves validated YAML revisions and previews affected content for two local PostgreSQL views. Saved downloads preserve the offline view format (R12). For 5.5.4 the editor includes draft and published dependencies, flags Semantic SQL for manual review and allows paging beyond the first 101 references (R13). It also lists shipped [certified queries](/guide/semantic-model#check-certified-queries) affected by removals and aliases. Full validation against a compiled proposal remains open. Deployment, branch compilation and the governed catalogue workflow stay separate from the draft editor.
 
 The [status collector](/runbooks/service-status) checks the configured TLS origin and enabled overlays (R14).
 [Performance](/guide/query-performance) distinguishes expired history from retained buckets with zero recorded traffic (R15).
@@ -167,4 +167,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
 - 2026-12-25: Completed the 19c fixtures and release handoff (5.10.2, 5.10.4). Live compatibility and capacity remain subject to lab acceptance.
 - 2026-12-26: Implemented 5.10.3 with sealed credentials, per-call exchange, grouped loads, cancellation, bounded queues and refusal tests. The simulator verifies the HTTP path. Live service capacity and compatibility remain for 5.10.6 and lab acceptance.
 - 2026-12-26: Admin Usage (5.1.4) aggregates daily activity with PostgreSQL GROUP BY CUBE inside the platform. Cube Core gains no access to private app tables. Query history (5.1.5) now has bounded retention and redaction.
-- 2027-01-01 · Added an independent list of public certified examples and missing members to validation and save for 5.5.4. The offline test detects a stale index and also checks eligible restricted examples.
+- 2027-01-01 · Added paging through affected content and a separate list of public certified examples and missing members to validation and save for 5.5.4. The offline test detects a stale index and also checks eligible restricted examples.

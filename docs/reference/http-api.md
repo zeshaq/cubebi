@@ -258,9 +258,11 @@ Admins outside **View as** can use `/api/admin/model-drafts/:name` with `sales` 
 - `POST` validates a JSON object with the proposed `yaml` string and the `revision` read from the server. It returns normalized `yaml`, `revision`, `added` and `removed` member lists and an `affected` array of content references with `kind` and `id`. It leaves the draft unchanged. Revalidating the exact saved YAML also returns `exportYaml` with equivalent values and the bundled layout.
 - `PUT` takes the same request, validates it and saves a new shared revision. It returns the same fields with the new revision. It never deploys a model.
 
-On both validation and save, `affected` contains up to 101 distinct references ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
+On both validation and save, `affected` contains up to 101 distinct references per page ordered by kind and ID. When more references match, `affectedTruncated` is `true`. A list of exactly 101 matches with no further results has `affectedTruncated: false`.
 
 The separate `certified` object includes `checked` (number of eligible public examples in the shipped index), `affected` (an array of `{name, members}` with only the lost references) and `reviewRequired` (other shipped examples need offline review). This list is independent of the content limit. It covers both shipped views and excludes local configuration changes and conditional examples.
+
+When more matches follow, `affectedNext` is the last visible reference, for example `{"kind":"report","id":175}`. Otherwise it is null. To continue, repeat the validation `POST` with the same `yaml` and `revision` and set `after` to the returned reference. Omit `after` to start over. Each request reads current content. Revalidate from the start if the content changes during review. Invalid references and `PUT` with `after` return 400.
 
 Removing a member sets `sqlReviewRequired`. Dashboard matches include unpublished drafts and controls. A `sql-review` entry identifies a Semantic SQL report whose dependencies need manual review. It does not confirm a broken reference.
 

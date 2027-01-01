@@ -11634,4 +11634,4 @@ A clean rebuild found the Inbox catalogue check still expected three partial uni
 
 Changing a member alias could leave a certified example referring to the old name. The [draft editor](/guide/semantic-model#check-certified-queries) now lists the example and its lost members on validation and save. A generated index keeps prompts, filters and restricted examples out of the platform build. The offline model check also verifies that the index matches the shipped examples.
 
-The PostgreSQL test changed aliases on each shipped view, checked the result on either side of the 101-item content limit, restored the original members and verified refusal for non-admins. SQL, runtime configuration changes and compilation still require separate review.
+Admins can also browse every affected content reference in pages of 101. The PostgreSQL test changed aliases on each shipped view, checked up to 203 matches across reports, alerts and dashboards, restored the original members and verified refusal for non-admins and stale revisions. SQL, runtime configuration changes and compilation still require separate review.

@@ -47,6 +47,9 @@ api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, err
   slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 let schedule = null;
 const modelYaml = 'views:\n  - name: sales\n';
+const editedModelYaml = modelYaml + '    title: Regional sales\n';
+const modelCursor = { kind: 'report', id: 307 };
+const modelRequests = [];
 const exportYaml = '# Sales view\nviews:\n  - name: "sales"\n';
 let modelRevision = 0;
 let validatedYaml = modelYaml;
@@ -56,20 +59,30 @@ const server = createServer((req, res) => {
   const path = url.pathname;
   if (startupReply?.(url, res)) return;
   if (path === '/api/admin/model-drafts/sales') {
-    if (req.method === 'PUT') modelRevision++;
-    return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
-      original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
-      certified: req.method === 'PUT' ? { checked: 7, affected: [], reviewRequired: false }
-        : req.method === 'POST' && modelRevision === 0 ? {
-          checked: 7, reviewRequired: true, affected: [
-            { name: 'market-totals', members: ['sales.revenue', 'sales.city'] },
-            { name: 'delivery-areas', members: ['sales.city'] },
-          ],
-        } : undefined,
-      ...(req.method === 'POST' && { yaml: validatedYaml, exportYaml }),
-      affected: Array.from({ length: 101 }, (_, i) => ({ kind: 'report', id: i + 1 })),
-      affectedTruncated: req.method === 'POST'
-    }));
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    return req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : {};
+      modelRequests.push({ method: req.method, body });
+      if (req.method === 'PUT') modelRevision++;
+      const paged = req.method === 'POST' && body.yaml === editedModelYaml;
+      const last = paged && body.after;
+      return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
+        original: modelYaml, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
+        certified: req.method === 'PUT' ? { checked: 7, affected: [], reviewRequired: false }
+          : req.method === 'POST' && modelRevision === 0 ? {
+            checked: 7, reviewRequired: true, affected: [
+              { name: 'market-totals', members: ['sales.revenue', 'sales.city'] },
+              { name: 'delivery-areas', members: ['sales.city'] },
+            ],
+          } : undefined,
+        ...(req.method === 'POST' && { yaml: paged ? body.yaml : validatedYaml, exportYaml }),
+        affected: last ? [{ kind: 'report', id: 411 }]
+          : Array.from({ length: 101 }, (_, i) => paged && i === 100 ? modelCursor : { kind: 'report', id: i + 1 }),
+        affectedTruncated: req.method === 'POST' && !last,
+        ...(paged && { affectedNext: last ? null : modelCursor })
+      }));
+    });
   }
   if (/^\/api\/reports\/\d+\/delivery(\/now)?$/.test(path)) {
     let raw = '';
@@ -441,6 +454,43 @@ async function journey() {
     assert.ok(preview.includes('Other shipped examples need offline review.'));
     const reminder = 'Review local edits, formulas, external uses and Semantic SQL separately.';
     assert.ok(preview.includes(reminder));
+    assert.equal(await page.count('.model-editor-pages'), 0);
+    const toggleModelEdit = () => page.eval(() => {
+      const editor = document.querySelector('#model-editor-yaml');
+      const original = document.querySelector('.model-editor-workspace pre').textContent;
+      const text = editor.value === original ? original + '    title: Regional sales\n' : original;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, text);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const checkModelEdit = async () => {
+      assert.equal(await page.eval(() => document.querySelector('#model-editor-yaml').value), editedModelYaml);
+      assert.ok(await page.eval(() => document.body.innerText.includes('Revision 0 · Unsaved changes')));
+      assert.equal(await certifiedText(), preview);
+    };
+    const startPaging = modelRequests.length;
+    await toggleModelEdit();
+    await page.click('button', 'Validate');
+    await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'first affected page');
+    assert.equal(await page.count('.model-editor-affected li'), 101);
+    assert.equal(await page.eval(() => document.querySelector('#affected-heading').textContent), 'Affected content (101+)');
+    await page.click('.model-editor-pages button', 'Next');
+    await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 2', 'last affected page');
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].map(li => li.textContent)), ['report #411']);
+    assert.equal(await page.count('.model-editor-pages button'), 1);
+    await checkModelEdit();
+    await page.click('.model-editor-pages button', 'Previous');
+    await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'previous affected page');
+    assert.equal(await page.count('.model-editor-affected li'), 101);
+    assert.equal(await page.eval(() => document.querySelector('.model-editor-affected li:last-child').textContent), 'report #307');
+    await checkModelEdit();
+    const validationBody = { yaml: editedModelYaml, revision: 0 };
+    assert.deepEqual(modelRequests.slice(startPaging), [
+      { method: 'POST', body: validationBody },
+      { method: 'POST', body: { ...validationBody, after: modelCursor } },
+      { method: 'POST', body: validationBody },
+    ]);
+    await toggleModelEdit();
+    assert.equal(await page.count('.model-editor-pages'), 0);
     await page.click('button', 'Save draft');
     await page.waitFor(() => document.body.innerText.includes('Shared draft saved'), 'model revision');
     assert.ok(await page.eval(() => document.querySelector('.model-editor-impact').textContent.includes('Affected content (101)')));

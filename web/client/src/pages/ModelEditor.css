@@ -67,6 +67,18 @@
   padding-inline-start: 1.25rem;
 }
 
+.model-editor-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.model-editor-affected {
+  max-height: min(24rem, 50vh);
+  overflow: auto;
+}
+
 @media (max-width: 36rem) {
   .model-editor-row button,
   .model-editor select {
