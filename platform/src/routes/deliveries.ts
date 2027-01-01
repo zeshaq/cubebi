@@ -97,6 +97,7 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
           const fields = board
             ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view,
                d.dashboard_file->>'format' AS "fileFormat",
+               CASE WHEN ${currentView} AND d.dashboard_file->>'format'='csv' THEN d.dashboard_file->'tiles' END AS "fileTiles",
                CASE WHEN d.dashboard_file IS NOT NULL THEN d.id END AS "fileId",
                CASE WHEN d.dashboard_summary IS NOT NULL THEN d.id END AS "summaryId",
                CASE WHEN d.dashboard_summary IS NOT NULL THEN d.ai_provider END AS "aiProvider"`

@@ -4,7 +4,7 @@ import MoveHandle from '../MoveHandle.jsx';
 import TextWidget from '../TextWidget.jsx';
 import { COLUMNS, GAP, ROW_HEIGHT, isNarrow, pixelsOf, readingOrder } from '../gridLayout.js';
 import { hasReport } from '../sharing/contentAccess.js';
-import { cells } from './layoutChanges.js';
+import { cells, selectedTab } from './layoutChanges.js';
 import { announce } from './gridMove.js';
 import useGridMove from './useGridMove.js';
 
@@ -46,7 +46,7 @@ function Group({ widget, context }) {
   const [editorTab, setEditorTab] = useState(null);
   const tabId = context.editing ? editorTab : context.activeTabs?.get(widget.id);
   const select = id => context.editing ? setEditorTab(id) : context.onTabChange(widget.id, id);
-  const tab = widget.tabs?.find((entry) => entry.id === tabId) || widget.tabs?.[0];
+  const tab = selectedTab(widget, tabId);
   const widgets = tab?.widgets || widget.widgets;
   const stack = widget.type === 'stack';
   return (

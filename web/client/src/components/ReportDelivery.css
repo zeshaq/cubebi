@@ -33,8 +33,19 @@
   overflow-y: auto;
 }
 
-.dialog:has(.report-delivery) .dialog-actions {
-  flex-wrap: wrap;
+/* Keep Close and Save reachable while a long list of filenames is open. */
+@media (min-height: 30rem) {
+  .dialog[open]:has(.report-delivery) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog:has(.report-delivery) .dialog-body {
+    overflow-y: auto;
+    padding: 0.375rem;
+    margin: -0.375rem;
+    scroll-padding-block: 0.5rem;
+  }
 }
 
 .report-delivery-days {
@@ -114,4 +125,13 @@
 
 .dashboard-summary-preview li {
   margin-bottom: 0.375rem;
+}
+
+.dashboard-csv-list summary {
+  cursor: pointer;
+}
+
+.dashboard-csv-list ul {
+  padding-inline-start: 1.25rem;
+  margin: 0.5rem 0 0;
 }

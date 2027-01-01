@@ -8,12 +8,12 @@ const PDF_SIGNATURE = Buffer.from('%PDF-');
 
 type RenderJob = {
   id: number;
-  format: 'png' | 'pdf';
   ticket: string;
   search?: string;
 } & (
-  | { kind: 'report' | 'dashboard'; tile?: number; caller?: never }
-  | { kind: 'dashboard'; caller: 'worker'; tile?: never }
+  | { kind: 'report' | 'dashboard'; format: 'png' | 'pdf'; tile?: number; caller?: never }
+  | { kind: 'dashboard'; format: 'png' | 'pdf'; caller: 'worker'; tile?: never }
+  | { kind: 'dashboard'; format: 'csv'; tiles: number[]; caller: 'worker'; tile?: never }
 );
 
 export async function requestRender(socketPath: string, job: RenderJob): Promise<Buffer> {
@@ -42,7 +42,7 @@ export async function requestRender(socketPath: string, job: RenderJob): Promise
           fail();
           return;
         }
-        const expectedType = job.format === 'png' ? 'image/png' : 'application/pdf';
+        const expectedType = { png: 'image/png', pdf: 'application/pdf', csv: 'application/json' }[job.format];
         if ((res.headers['content-type'] ?? '').split(';', 1)[0]?.trim().toLowerCase() !== expectedType) {
           res.destroy();
           fail();
@@ -68,8 +68,11 @@ export async function requestRender(socketPath: string, job: RenderJob): Promise
         res.on('end', () => {
           if (settled) return;
           const data = Buffer.concat(chunks, total);
-          const signature = job.format === 'png' ? PNG_SIGNATURE : PDF_SIGNATURE;
-          if (data.length < signature.length || !data.subarray(0, signature.length).equals(signature)) {
+          // A scheduled CSV response is a set of files. The worker checks
+          // every entry against the approved IDs before auditing the download.
+          const signature =
+            job.format === 'png' ? PNG_SIGNATURE : job.format === 'pdf' ? PDF_SIGNATURE : Buffer.from('[');
+          if (!data.subarray(0, signature.length).equals(signature)) {
             fail();
             return;
           }

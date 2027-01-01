@@ -32,6 +32,8 @@ The file uses the tile’s current selection and query limit. It includes the se
 
 You need `content.download` and current access to both the dashboard and its report. The action is unavailable during **View as**, editing, print and temporary chat previews. CubeBI checks access and revisions with the server and writes the CSV in your browser. If the report changed or access expired, reload before trying again.
 
+To get the loaded rows on a schedule, select [CSV per visible tile](/guide/jobs#receive-a-dashboard-file-by-email). The email contains a file for every chart on the selected tabs. Both paths use the same spreadsheet formatting and guard against text being interpreted as a formula.
+
 ## Download a scheduled view
 
 In **Inbox**, find **Dashboard ready** and choose **PDF** or **PNG** beside **Saved view with current data**. These buttons require an enabled renderer and the download permission. Opening the link first lets you check the dashboard before exporting it.

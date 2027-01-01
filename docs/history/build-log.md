@@ -11728,3 +11728,9 @@ An isolated PostgreSQL run confirmed that a report change during generation prev
 The [draft checker](/guide/semantic-model#compile-a-downloaded-view) runs the platform validator before it stages YAML for an isolated Cube instance. A renamed city field correctly failed the revenue-by-city example. A renamed date field initially selected a rollup that the new database had yet to build. Including city in the sales probes kept the queries on raw sample rows. Both views then passed with renamed fields, independent PostgreSQL totals and cost masking across seven sample identities.
 
 The browser shows the command after a saved download and clears it after an edit or failed revalidation. CI compiles a sample export and checks the reported aliases. The procedure leaves the installed model unchanged.
+
+## 2027-01-02 · Dashboard files in a private email
+
+Standalone subscribers can [schedule a PDF, a PNG or a CSV per visible chart](/guide/jobs#receive-a-dashboard-file-by-email). The operator and subscriber both opt in. Migrations 0041 and 0042 leave existing schedules unchanged. The account, current reports, saved view and verified mailbox govern delivery. [ADR 0085](/decisions/0085-dashboard-attachments) describes the temporary render tickets, approval checks and audit record.
+
+An isolated run delivered three messages to Mailpit. The seven CSV attachments included the selected country and the same return rate as PostgreSQL. The two tables with a masked gross margin kept it blank. The worker also refused a mismatched tile, lost access and a changed address. Delivery to another person remains open.

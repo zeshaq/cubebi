@@ -15,7 +15,7 @@ The [local release](/runbooks/standalone) supports daily, weekly and monthly sav
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed scheduled run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
 
-[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. With explicit approval, the worker sends a [PDF or PNG](/guide/jobs#receive-a-dashboard-file-by-email) to the subscriber’s own verified address. Other recipients and scheduled per-tile CSV files remain open.
+[Personal dashboard links](/guide/jobs#schedule-a-dashboard) cover the standalone Inbox subset of 4.4.1 and 4.4.2. Readers can save controls, schedule daily, weekly or monthly delivery or request an extra run. With permission, readers can [download the saved view](/guide/downloads#download-a-scheduled-view) from the Inbox on demand. With explicit approval, the worker sends [PDF, PNG or CSV files](/guide/jobs#receive-a-dashboard-file-by-email) to the subscriber’s own verified address. Additional recipients remain open.
 
 Standalone report prompts and [recurring questions](/guide/jobs#schedule-a-question) run as their owner within the existing model spending limits. A recurring question starts fresh and delivers its latest answer to the private Inbox. Conversation history stays separate.
 
@@ -90,7 +90,7 @@ trusted or ignored.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update. [Standalone delivery and worker](/guide/jobs), [alert checks](/guide/report-alerts), [SMTP setup](/runbooks/standalone#test-scheduled-mail-locally) and [architecture](/design/platform#standalone-scheduling) for the supported profile. | M | all | ✅ |
-| 4.8.2 | [`scripts/verify.sh --scheduled-copy`](/runbooks/standalone#test-scheduled-files-locally) verifies one alert per crossing and delivers a PDF and PNG to isolated Mailpit | S | all | ✅ |
+| 4.8.2 | [`scripts/verify.sh --scheduled-copy`](/runbooks/standalone#test-scheduled-files-locally) verifies one alert per crossing and delivers PDF, PNG and chart CSV files to isolated Mailpit | S | all | ✅ |
 | 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria
@@ -128,3 +128,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-02 · Completed standalone 4.7.1. [Recurring personal questions](/decisions/0083-recurring-questions) deliver the latest answer to the owner’s Inbox. The isolated worker tests use simulated model responses. Dashboard summaries and DataMesh channels remain separate.
 - 2027-01-02 · Completed standalone 4.7.3. [Optional dashboard summaries](/decisions/0084-dashboard-summaries) require explicit provider approval and current access to every report. They stay in the owner’s Inbox for up to 24 hours. Email reminders and downloads omit the analysis.
 - 2027-01-02 · Completed the standalone render ticket and mail catcher checks for 4.2.3 and 4.8.2. [Personal file delivery](/decisions/0085-dashboard-attachments) adds an optional PDF or PNG to 4.4.1. Tested the saved view, masking, report revisions, revoked access, a changed address and opting out after the operator disables files.
+- 2027-01-02 · For standalone 4.4.1, added a CSV per visible tile in one email. The schedule shows the chart names and filenames. The isolated mail test compares the delivered country and return rate with PostgreSQL and checks both masked columns. Additional recipients remain open.

@@ -8,10 +8,9 @@ import { parseSources, type SummaryInput } from './summarySources.js';
 
 type Recipient = Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'> & { email?: string | null };
 export type DashboardFile = {
-  format: 'pdf' | 'png';
   sources: SummaryInput['sources'];
   recipient: string;
-};
+} & ({ format: 'pdf' | 'png' } | { format: 'csv'; tiles: number[] });
 
 export function canReceiveFile(owner: Recipient) {
   const identity = identityFor(owner);
@@ -31,11 +30,28 @@ export function fileApproval(value: unknown, owner: Recipient, stored: boolean):
   if (!canReceiveFile(owner)) throw new HttpError(409, 'Dashboard file unavailable');
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Invalid dashboard file');
   const input = value as Body;
-  onlyKeys(input, stored ? ['format', 'sources', 'recipient'] : ['format', 'sources']);
-  if (input.format !== 'pdf' && input.format !== 'png') throw new HttpError(400, 'Invalid dashboard file format');
+  const { format } = input;
+  if (format !== 'pdf' && format !== 'png' && format !== 'csv')
+    throw new HttpError(400, 'Invalid dashboard file format');
+  const keys = ['format', 'sources'];
+  if (stored) keys.push('recipient');
+  if (format === 'csv') keys.push('tiles');
+  onlyKeys(input, keys);
   const recipient = createHash('sha256')
     .update(JSON.stringify([owner.userSub, owner.email]))
     .digest('hex');
   if (stored && input.recipient !== recipient) throw new HttpError(409, 'Review your account address and save again');
-  return { format: input.format, sources: parseSources(input.sources), recipient };
+  const sources = parseSources(input.sources);
+  if (format !== 'csv') return { format, sources, recipient };
+  // The full source list still pins the entire dashboard. Only tiles in
+  // the active tabs of the saved view should be present in this message.
+  const { tiles } = input;
+  const remaining = new Set(sources.map(({ itemId }) => itemId));
+  if (!Array.isArray(tiles) || !tiles.length || tiles.length > remaining.size)
+    throw new HttpError(400, 'Invalid CSV tiles');
+  const approved = Array.from(tiles, (id: unknown) => {
+    if (typeof id !== 'number' || !remaining.delete(id)) throw new HttpError(400, 'Invalid CSV tile');
+    return id;
+  });
+  return { format, sources, recipient, tiles: approved.sort((a, b) => a - b) };
 }

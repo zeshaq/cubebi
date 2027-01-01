@@ -15,23 +15,26 @@ const me = {
 };
 const loads = [];
 const ticket = 'a'.repeat(64);
-const bridge = createServer(async (req, res) => {
-  assert.equal(req.headers['x-cubebi-render'], ticket);
-  assert.equal(req.url, '/read');
-  let payload = '';
-  for await (const chunk of req) payload += chunk;
-  const { path } = JSON.parse(payload);
-  const url = new URL(path, 'https://render.invalid');
-  const answer = data => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
-  if (path === '/api/me') return answer(me);
-  if (path === '/api/dashboards/3') return answer(tabbed);
-  if (path === '/cubejs-api/v1/meta') return answer({ cubes });
-  assert.equal(url.pathname, '/cubejs-api/v1/load');
-  const query = JSON.parse(url.searchParams.get('query'));
-  loads.push(query.dimensions);
-  answer(result(query, printCategories));
-});
+function bridgeFor(worker) {
+  return createServer(async (req, res) => {
+    assert.equal(req.headers['x-cubebi-render'], ticket);
+    assert.equal(req.url, '/read');
+    let payload = '';
+    for await (const chunk of req) payload += chunk;
+    const { path } = JSON.parse(payload);
+    const url = new URL(path, 'https://render.invalid');
+    const answer = data => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
+    if (path === '/api/me') return answer(worker ? { ...me, sub: undefined, scheduledCsv: true } : me);
+    if (path === '/api/dashboards/3') return answer(tabbed);
+    if (path === '/cubejs-api/v1/meta') return answer({ cubes });
+    assert.equal(url.pathname, '/cubejs-api/v1/load');
+    const query = JSON.parse(url.searchParams.get('query'));
+    loads.push(query.dimensions);
+    answer(result(query, worker ? [...printCategories, '=1+2'] : printCategories));
+  });
+}
 
+const bridge = bridgeFor(false);
 bridge.listen('/run/cubebi-tickets/read.sock');
 await once(bridge, 'listening');
 try {
@@ -53,4 +56,35 @@ try {
   }
 } finally {
   bridge.close();
+}
+
+if (process.env.CUBEBI_DELIVERY_FILES === 'true') {
+  const worker = bridgeFor(true);
+  worker.listen('/run/cubebi-job-tickets/read.sock');
+  await once(worker, 'listening');
+  try {
+    for (const approved of [3, 2]) {
+      loads.length = 0;
+      const child = spawn(process.execPath, ['browser.mjs'], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 45000 });
+      const file = [];
+      child.stdout.on('data', chunk => file.push(chunk));
+      child.stdin.end(JSON.stringify({ kind: 'dashboard', id: 3, caller: 'worker', ticket, format: 'csv',
+        tiles: [approved], search: 't.breakdown=category' }));
+      const [code] = await once(child, 'close');
+      assert.deepEqual(loads, [['sales.category']], 'a hidden tab must never be queried for CSV');
+      if (approved === 2) {
+        assert.notEqual(code, 0);
+        assert.equal(file.length, 0);
+        continue;
+      }
+      assert.equal(code, 0);
+      const files = JSON.parse(Buffer.concat(file).toString('utf8'));
+      assert.deepEqual(files.map(f => f.itemId), [3]);
+      assert.ok(files[0].csv.includes('"\'=1+2"'), 'the sheet must treat formula-like text as data');
+      assert.ok(files[0].csv.includes('"Apparel"'));
+    }
+    console.log('CSV selected tab, spreadsheet guard and mismatched approval passed');
+  } finally {
+    worker.close();
+  }
 }

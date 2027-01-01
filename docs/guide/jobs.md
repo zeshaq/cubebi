@@ -4,7 +4,7 @@ The optional worker provides dispatch, retry and recovery for CubeBI jobs. The w
 
 ## Where to check for a notification
 
-- **SMTP email** goes only to the schedule owner's verified address. For a report it links to the live report. For a dashboard, choose an Inbox reminder or, if enabled, a [PDF or PNG](#receive-a-dashboard-file-by-email).
+- **SMTP email** goes only to the schedule owner's verified address. For a report it links to the live report. For a dashboard, choose an Inbox reminder or, if enabled, [PDF, PNG or CSV files](#receive-a-dashboard-file-by-email).
 - The private [Inbox](/guide/inbox) can show one summary to the owner when a top-level job fails with no retry left. It lists the job kind, run number and reason. Child runs and intermediate retries produce no notices. An empty Inbox does not confirm delivery.
 - [Report alerts](/guide/report-alerts#daily-checks) support private daily checks with the optional alerts overlay. A new match sends one linked Inbox notice. **Check now** runs separately and stays silent.
 
@@ -30,12 +30,16 @@ Dashboard, report and question schedules share a limit of 20 per person. Each da
 
 ## Receive a dashboard file by email
 
-An administrator can [enable scheduled files](/runbooks/standalone#test-scheduled-files-locally) for standalone PostgreSQL. Use an Explorer, Developer or Admin account with permission to download. You need access to every published chart. The dashboard must have 1 to 40 charts backed by JSON reports. A page with a hidden or SQL report is ineligible.
+An administrator can [enable scheduled files](/runbooks/standalone#test-scheduled-files-locally) for standalone PostgreSQL. Use an Explorer, Developer or Admin account with permission to download. You need access to every published chart. The dashboard must have 1 to 40 charts backed by JSON reports. An unreadable report or a SQL report makes the dashboard ineligible, even if it is on another tab.
 
 1. Check the dashboard, its controls and your account address. Choose **Schedule → Email me**.
-2. Under **Dashboard email**, choose **PDF** or **PNG**. Review the address, then choose **Save schedule**. **Run now** sends a copy using the saved settings. Changing a setting in the dialog takes effect only after you save.
-3. The file shows the saved view with the data you could see when the job ran. Open the Inbox link to see current data instead. A PDF includes up to 500 rows per table and a PNG up to 100. Files larger than 10 MiB fail the run.
+2. Under **Dashboard email**, choose **PDF**, **PNG** or **CSV per visible tile**. For CSV, expand the file count to review the chart names and filenames. Review your address, then choose **Save schedule**. **Run now** sends a copy using the saved settings. Changing a setting in the dialog takes effect only after you save.
+3. The file shows the saved view with the data you could see when the job ran. Open the Inbox link to see current data instead. A PDF includes up to 500 rows per table and a PNG up to 100. For CSV, the whole set of files and its transfer encoding must fit within 10 MiB. A PDF or PNG has the same size limit.
 4. To stop sending files, choose **Reminder only** or clear the email checkbox and save. You can remove the schedule even if the feature was switched off.
+
+**CSV per visible tile** sends one email with a separate spreadsheet file for each chart on the selected tabs. For example, `tile-7.csv` might contain the Top products table. Each file includes all rows loaded for that chart, up to the query limit, even those beyond the table preview. An empty result produces a header row. Any comparison with all rows is excluded. Masked values stay blank.
+
+If a chart cannot load or the saved set of visible charts no longer matches, the worker sends no files. Open the right tabs, review the list and save again. To get just one chart on demand, [download that tile](/guide/downloads#save-the-rows-from-one-tile).
 
 **Anyone who gets a copy can read it.** Revoking access cannot recall a file. For sensitive dashboards, use Inbox links so access is checked when opened. The email contains no AI summary.
 
