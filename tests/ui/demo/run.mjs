@@ -792,6 +792,8 @@ async function journey() {
     const modelPosts = () => page.requests.filter(r => r.method === 'POST' && r.path === '/api/admin/model-drafts/sales').length;
     assert.ok(await page.eval(() => document.body.innerText.includes('SQL dependencies are unknown')));
     const beforeDownload = modelPosts();
+    const verification = '.model-editor-verify';
+    assert.equal(await page.count(verification), 0);
     await page.eval(() => {
       const create = URL.createObjectURL;
       const click = Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, 'click');
@@ -823,12 +825,40 @@ async function journey() {
       assert.ok(!legacyImpact.includes('None of the checked examples'));
       assert.equal(modelPosts(), beforeDownload + 1);
       assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml]);
+      await page.waitFor(() => document.querySelector('.model-editor-verify code'), 'draft verification command');
+      assert.equal(await page.eval(() => document.querySelector('.model-editor-verify code').textContent),
+        'scripts/check-model-draft.sh sales "$HOME/Downloads/sales.yml"');
+      const instructions = await page.eval(() => document.querySelector('.model-editor-verify').innerText);
+      assert.ok(instructions.includes('checkout root') && instructions.includes('Docker'));
+      assert.ok(instructions.includes('shipped certified queries') && instructions.includes('synthetic data'));
+      assert.ok(!instructions.includes(exportYaml.trim()));
+      await page.noOverflow();
+      assert.ok(await page.eval(() => {
+        const section = document.querySelector('.model-editor-verify');
+        const fits = () => [section, section.querySelector('code')].every(el => el.scrollWidth <= el.clientWidth);
+        const fullWidthFits = fits();
+        const previous = section.style.maxWidth;
+        try {
+          section.style.maxWidth = '18rem';
+          return fullWidthFits && fits();
+        } finally {
+          section.style.maxWidth = previous;
+        }
+      }), 'verification command wraps at full and narrow widths');
+
+      await page.click('button', 'Validate');
+      await page.waitFor(() => document.body.innerText.includes('YAML is valid.'), 'saved draft revalidated');
+      assert.equal(await page.count(verification), 0);
+      await page.click('button', 'Download saved YAML');
+      await page.waitFor(() => document.querySelector('.model-editor-verify code'), 'fresh download instructions');
+      assert.equal(modelPosts(), beforeDownload + 3);
 
       validatedYaml = 'views:\n  - name: changed\n';
       await page.click('button', 'Download saved YAML');
       await page.waitFor(() => document.body.innerText.includes('Validated YAML differs from the saved file.'), 'changed YAML refused');
-      assert.equal(modelPosts(), beforeDownload + 2);
-      assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml]);
+      assert.equal(await page.count(verification), 0);
+      assert.equal(modelPosts(), beforeDownload + 4);
+      assert.deepEqual(await page.eval(() => window.modelDownloads.read()), [exportYaml, exportYaml]);
     } finally {
       validatedYaml = modelYaml;
       await page.eval(() => window.modelDownloads.restore());

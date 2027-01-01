@@ -72,16 +72,19 @@
   padding: 0.75rem;
 }
 
+.model-editor-verify,
 .model-editor-certified {
   display: grid;
   gap: 0.375rem;
   overflow-wrap: anywhere;
 }
 
+.model-editor-verify > *,
 .model-editor-certified > * {
   margin: 0;
 }
 
+.model-editor-verify code,
 .model-editor-certified code {
   white-space: normal;
 }
