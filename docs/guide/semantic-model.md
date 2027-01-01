@@ -60,6 +60,12 @@ On a [standalone installation](/runbooks/standalone), sign in as an Admin and le
 - Choose **Save draft** to store a shared revision in PostgreSQL. If another administrator saved first, copy your edits, choose **Reload latest** and reapply them. Saving leaves the running model unchanged.
 - Choose **Download saved YAML** to revalidate and export the saved revision. The download uses the bundled comments and inline include lists for the offline checks. Custom comments are discarded. Review the changes against `cube/model/views/`, then follow [Changing the model](#changing-the-model). Rebuild the platform alongside Cube to keep the original view in the editor current.
 
+### Review affected content
+
+For each affected report or dashboard, **Matched** lists removed members found in its definition or a linked report. A dashboard can match through a tile, an unpublished draft or a control. Follow a report or dashboard number to open it in a new tab without losing unsaved YAML. For an alert, the link opens the underlying report. Check entries marked **Review SQL** by hand because SQL can refer to fields indirectly.
+
+A positive **active delivery** count shows how many active personal schedules for that object use this installation’s sign-in provider. Paused and stopped schedules are excluded. A dashboard can have its own delivery even when none of its underlying reports are scheduled. The count says nothing about the last run or whether the recipient still has permission. The preview omits subscribers, prompts, rules and saved filter values.
+
 ### Try a query before saving
 
 After **Validate** or **Save draft**, choose **Try a query**. Pick one measure and, optionally, a non-time dimension under **Group by**. The choices are limited to included members available in the running view. Choose **Run preview** to request up to ten rows in UTC with your current access. The normal row policies and masking apply. With no grouping you see one aggregate when data is available.

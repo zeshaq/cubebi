@@ -91,8 +91,14 @@ const server = createServer((req, res) => {
             ],
           } : undefined,
         ...(req.method === 'POST' && { yaml: paged ? body.yaml : validatedYaml, exportYaml }),
-        affected: last ? [{ kind: 'report', id: 411 }]
-          : Array.from({ length: 101 }, (_, i) => paged && i === 100 ? modelCursor : { kind: 'report', id: i + 1 }),
+        affected: last ? [{ kind: 'report', id: 411 },{kind:'sql-review',id:9}]
+          : [{kind:'alert',id:7},{kind:'dashboard',id:4},...Array.from({ length: 99 }, (_, i) =>
+              paged && i === 98 ? modelCursor : {kind:'report',id:i+1})],
+        affectedDetails: last ? { 'report:411': {members:['sales.city'],activeDeliveries:0}, 'sql-review:9': {members:[],activeDeliveries:0} } : {
+          'alert:7': {reportId:8,members:['sales.city']},
+          'dashboard:4': {members:['sales.city','sales.revenue'],activeDeliveries:2},
+          'report:1': {members:['sales.revenue'],activeDeliveries:1},
+        },
         affectedTruncated: req.method === 'POST' && !last,
         ...(paged && { affectedNext: last ? null : modelCursor })
       }));
@@ -734,10 +740,27 @@ async function journey() {
     await page.click('button', 'Validate');
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 1', 'first affected page');
     assert.equal(await page.count('.model-editor-affected li'), 101);
+    const impactItems = () => page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].slice(0,4)
+       .map(item=>[[...item.children].map(part=>part.textContent).join(' · '),item.querySelector('a')?.getAttribute('href')??null]));
+    assert.deepEqual(await impactItems(), [
+      ['alert #7 · report #8 · Matched sales.city','#/reports/8'],
+      ['dashboard #4 · Matched sales.city, sales.revenue · 2 active deliveries','#/dashboards/4'],
+      ['report #1 · Matched sales.revenue · 1 active delivery','#/reports/1'],
+      ['report #2',null],
+    ]);
+    assert.ok(await page.eval(()=>[...document.querySelectorAll('.model-editor-affected a')].every(a=>
+      a.target==='_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer') &&
+      a.getAttribute('aria-label')?.includes('new tab'))));
+    await page.focus('.model-editor-affected a');
+    await checkModelEdit();
+    await page.noOverflow();
     assert.equal(await page.eval(() => document.querySelector('#affected-heading').textContent), 'Affected content (101+)');
     await page.click('.model-editor-pages button', 'Next');
     await page.waitFor(() => document.querySelector('.model-editor-pages [role="status"]')?.textContent === 'Page 2', 'last affected page');
-    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('.model-editor-affected li')].map(li => li.textContent)), ['report #411']);
+    assert.deepEqual(await impactItems(), [
+      ['report #411 · Matched sales.city','#/reports/411'],
+      ['sql-review #9 · Review SQL','#/reports/9'],
+    ]);
     assert.equal(await page.count('.model-editor-pages button'), 1);
     await checkModelEdit();
     await page.click('.model-editor-pages button', 'Previous');

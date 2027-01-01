@@ -11698,3 +11698,9 @@ The isolated PostgreSQL test covers role and sharing changes, SQL visibility and
 On standalone PostgreSQL, a subscriber can [request an Inbox reminder](/guide/jobs#schedule-a-dashboard) for a dashboard. Migration 0038 leaves reminders off by default. The worker checks the verified address and current access. Email contains only a generic sign-in link. No recipient field, attachment or saved filter crosses into mail.
 
 The disposable queue test captured one reminder, checked failed and disabled delivery cases, and verified that the owner can return to Inbox-only delivery. An isolated Mailpit test received exactly one text message with the Inbox link and no files. Browser checks cover the default, saving, running and switching off a reminder after mail is disabled.
+
+## 2027-01-01 · Show which fields a model change affects
+
+The administrator’s [draft preview](/guide/semantic-model#review-affected-content) now links each affected object to a report or dashboard in a separate tab. It shows the removed members found in that item and counts active deliveries in the current sign-in provider. The cursor stays limited to kind and ID. No personal schedule settings are returned.
+
+Disposable PostgreSQL tests cover overlapping references, both views, hidden dashboard drafts, current and unrelated schedules, and the boundaries of the 101-item pages. The client also supports the earlier ID-only response. SQL references still require manual review.

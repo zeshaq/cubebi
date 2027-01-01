@@ -88,7 +88,7 @@
 
 .model-editor-impact {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   overflow-wrap: anywhere;
 }
@@ -105,12 +105,47 @@
   gap: 0.5rem;
 }
 
-.model-editor-affected {
+.model-editor-matches {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.model-editor-impact .model-editor-affected {
+  padding-inline-start: 0;
+  list-style: none;
   max-height: min(24rem, 50vh);
   overflow: auto;
+  container-type: inline-size;
+}
+
+.model-editor-affected li {
+  display: grid;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0.375rem;
+  border-top: 1px solid var(--border);
+}
+
+@container (min-width: 40rem) {
+  .model-editor-affected li {
+    grid-template-columns: minmax(11rem, 24%) 1fr auto;
+  }
+}
+
+.model-editor-affected code,
+.model-editor-affected a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.model-editor-affected a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 @media (max-width: 36rem) {
+  .model-editor-impact { grid-template-columns: minmax(0, 1fr); }
+
   .model-editor-row button,
   .model-editor select {
     width: 100%;

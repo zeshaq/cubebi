@@ -10,10 +10,8 @@ import { validateModelDraft } from '../modelDraft.js';
 import { MAX_DB_ID } from '../validate.js';
 import { PATHS } from '../permissions.js';
 import { sessionOf } from '../session.js';
+import { contentImpact, type Reference } from '../modelImpact.js';
 
-// Preserve the existing response bound. One extra match tells the editor when the list is partial.
-const impactLimit = 101;
-type Reference = { kind: string; id: number };
 const kinds = new Set(['alert', 'dashboard', 'report', 'sql-review']);
 
 // Continue strictly after the last displayed key. IDs are local to their
@@ -71,32 +69,7 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
       } catch (e) {
         throw new HttpError(400, e instanceof Error ? e.message : 'Invalid view');
       }
-      const affected = draft.removed.length
-        ? (
-            await db.query<Reference>(
-              `
-     WITH affected_reports AS (
-       SELECT id,uid FROM reports WHERE query_kind='json' AND EXISTS
-         (SELECT 1 FROM unnest($1::text[]) AS member WHERE strpos(query::text,to_json(member)::text)>0)
-     ), matches AS (
-     SELECT 'report' AS kind,id FROM affected_reports
-     UNION SELECT 'dashboard',dashboard_id FROM dashboard_items WHERE report_id IN (SELECT id FROM affected_reports)
-     UNION SELECT 'dashboard',d.id FROM dashboards d WHERE
-       EXISTS (SELECT 1 FROM jsonb_path_query(d.draft, '$.widgets.**.report') AS ref
-               JOIN affected_reports r ON ref = to_jsonb(r.uid))
-       OR EXISTS (SELECT 1 FROM unnest($1::text[]) AS member
-                  WHERE strpos(d.document::text,to_json(member)::text)>0
-                     OR strpos(d.draft::text,to_json(member)::text)>0)
-     UNION SELECT 'alert',id FROM report_alerts WHERE report_id IN (SELECT id FROM affected_reports)
-     UNION SELECT 'sql-review',id FROM reports WHERE query_kind='sql'
-     )
-     SELECT kind,id FROM matches
-       WHERE $3::text IS NULL OR (kind COLLATE "C",id)>($3::text,$4::int)
-       ORDER BY kind COLLATE "C",id LIMIT $2`,
-              [draft.removed, impactLimit + 1, after?.kind ?? null, after?.id ?? null],
-            )
-          ).rows
-        : [];
+      const impact = await contentImpact(db, draft.removed, after, config.provider.issuer);
       if (req.method === 'PUT')
         await db.query('INSERT INTO model_drafts(name,revision,source,author_sub) VALUES($1,$2,$3,$4)', [
           name,
@@ -119,9 +92,7 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
         // SQL can contain aliases or unqualified measures. Never claim it is safe
         // based on a string search, even when the bounded list omits its IDs.
         sqlReviewRequired: draft.removed.length > 0,
-        affected: affected.slice(0, impactLimit),
-        affectedTruncated: affected.length > impactLimit,
-        affectedNext: affected.length > impactLimit ? affected[impactLimit - 1] : null,
+        ...impact,
       };
     });
     res.json(result);
