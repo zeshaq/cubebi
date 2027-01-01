@@ -93,7 +93,7 @@ chosen archive before starting anything. If a tag points elsewhere, stop.
 ```
 
 Check that `db-setup`, `migrate` and `realm` exited successfully. Verify both ledgers,
-migration checksums, database contents, grants and sign-out cutoffs. Confirm neither
+migration checksums, database contents, grants and [sign-out cutoffs](#check-sign-out-cutoffs-across-a-restore). Confirm neither
 `worker` nor `https-entry` is running. [Reconcile delivery receipts](#reconcile-delivery-receipts)
 before starting the worker. **If any outcome is uncertain, keep dispatch stopped.**
 
@@ -112,6 +112,21 @@ start the loopback entry.
 
 Run the [full HTTPS checks](#verify-the-isolated-https-profile) now. They require a
 healthy worker and entry. Keep writes paused until all comparisons pass.
+
+### Check sign-out cutoffs across a restore
+
+Keep the worker and entry stopped. Compare the restored sign-out cutoffs and
+grants with the backup **before** signing in to test the copy. Confirm that the
+application restored zero sessions. Compare the cutoffs again against the last
+pre-rollback record. A sign-out after backup advances the user’s cutoff, even
+when only one browser signs out. Restoring both databases can lose that change.
+
+For a synthetic rehearsal, retain both snapshots. Use the test account’s
+**Sign out everywhere** action on the isolated copy, verify that the new
+cutoff is later than the intervening sign-out and confirm the session has
+ended. Record that action separately from the restore comparison. For a real
+recovery, keep access closed until the owner has resolved any intervening
+revocations and permission changes for every affected user.
 
 ### Reconcile delivery receipts
 
@@ -169,6 +184,15 @@ after backup, then the platform accepted a second request before rollback.
 Restoring the backup makes the first request pending again and loses the second.
 If the first runs again, the log shows two receipts for two requests. Equal
 counts hide a duplicate for the first and a missing receipt for the second.
+
+On a disposable rehearsal, check that a **Remove schedule** action for a
+pending manual request preserves the cancellation record. On schema 0033,
+look for the original request ID and planned time, a null schedule ID, no
+start time, status `refused` and reason `target_gone`. Match that record to
+the request and its earlier receipt. Keep the receipt in the reconciliation
+even though the restored history shows a refusal. Removing the schedule
+also stops future occurrences. Never apply this action to other schedules
+without a decision about their future runs.
 
 Keep the worker stopped if the restored state could repeat a delivery or
 omit accepted work. Record the affected requests and agree on a resolution

@@ -16,7 +16,7 @@
 | Finding | Evidence still needed |
 | --- | --- |
 | **R18** · AI quality | Keep grading pending until the owner authorizes an independent judge for the [66 pending responses](/history/evals/2026-12-31) on `705ecb3`. Resolve any failures and repeat the full evaluation on changed candidates. |
-| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Demonstrate rollback with delivery reconciliation and obtain the owner’s decision on the completed evidence. |
+| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Repeat [delivery recovery](#rollback-with-a-local-mail-receiver) from a previous release with an agreed warehouse recovery point and accepted-work policy. Obtain the owner’s decision on the completed evidence. |
 
 Once R18 and R19 are resolved, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
@@ -75,7 +75,25 @@ Repeat verification for each release build. The CubeBI image adds local configur
 
 **Database follow-up on 1 January.** The [delivery ledger queries](version-upgrade#reconcile-delivery-receipts) tracked one synthetic pending request through migration 0033 and a separate restore of 0032. Both application and Keycloak dumps were restored on disposable PostgreSQL instances. This exercise used no mail receiver. It leaves the previous-release rollback and receipt check open.
 
-Before acceptance, record applicability, corrections and retests for every high and critical finding against the exact package. Rehearse a previous-release upgrade and rollback on isolated hosts with both databases, the agreed warehouse recovery point and a local receiver. Include work delivered after the backup and prove that no message is lost or repeated. Keep the owner’s acceptance pending.
+### Rollback with a local mail receiver
+
+**R19 remains open.** The 1 January rehearsal used preserved development images from `705ecb3`, upgraded to `d3b8fbb` and restored the earlier version on separate clean volumes. Both packages already had application migration 0033 and realm script 0007. No compatible previous release was available. The isolated copy used synthetic data and a dedicated TLS mail receiver with no external route. Builds and pulls were disabled.
+
+| Checkpoint | Application state | Independent receiver |
+| --- | --- | --- |
+| Backup | Four report schedules, one pending manual request and no runs. A duplicate request was refused. | Empty |
+| Upgrade | The pending request survived. The platform accepted a second manual request for a different report. A daily run came due. | Three distinct receipts, one for each request or occurrence |
+| Restore | The original request was pending again. The daily occurrence was due again. The later acceptance was absent from the restored database. | All three receipts remained available outside the restored databases |
+
+The [receipt check](version-upgrade#reconcile-delivery-receipts) used request IDs for manual work and the planned UTC time and schedule for the daily run. It matched each report, recipient and send window to a unique receipt. With dispatch stopped, the test rejected a missing receipt, an ambiguous match and an equal-count substitution that duplicated one delivery and omitted another.
+
+The matching application and Keycloak backups restored four reports, four grants, the sign-out cutoff and zero application sessions. The 33 application checksums and seven realm records matched both packages. Rebuilding the synthetic warehouse at the same seed date reproduced order counts, quantities and totals for all 12 countries.
+
+The test owner removed the two synthetic schedules that could repeat the earlier deliveries. The restored database recorded cancellation of the pending request as `refused / target_gone` with its original request ID and no start time. The earlier receipt remained in the independent log. The later request also had a confirmed receipt and needed no replay. The test owner [signed out everywhere](version-upgrade#check-sign-out-cutoffs-across-a-restore) to advance the restored cutoff beyond the post-backup sign-out.
+
+The worker resumed without repeating a delivery. A fresh request for the fourth report then produced exactly one more receipt. The restored database reused **run ID 2** for this request. Before rollback that number belonged to the manual request accepted after backup. The two requests had different request IDs and different reports. A further restart left the total at four unique receipts, with no missed or repeated messages. Retain the independent receipt log across a restore.
+
+Before acceptance, repeat the rehearsal from a compatible previous release. Agree on the warehouse recovery point and how to resolve accepted work and future schedules. Record each high and critical finding against the exact images, document applicability, correct and retest applicable findings, and obtain the owner’s decision. Keep the production hold.
 
 ### Browser checks with the private pilot certificate
 
