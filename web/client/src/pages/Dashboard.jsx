@@ -1232,7 +1232,7 @@ function DashboardPage({ id, navigate, tellUnsaved, chat, paper = false, draftGu
             canEdit={writes && !currentMe()?.viewAs} privateAllowed={!currentMe()?.viewAs} />}
           {!address.temporary && d.published_version !== 0 && typeof d.updated_at === 'string' &&
             !currentMe()?.viewAs && !currentMe()?.governed &&
-            <ReportDelivery dashboard={d} view={address.encoded} />}
+            <ReportDelivery dashboard={d} view={address.encoded} dashboardView={view} />}
           {layout?.crossFilter && <label><input type="checkbox" checked={highlight}
             onChange={e => setHighlight(e.target.checked)} /> Highlight matches</label>}
         </div>

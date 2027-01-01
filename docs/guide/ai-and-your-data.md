@@ -23,6 +23,8 @@ The API key authenticates the request in a header. The agent excludes the Cube t
 
 A [recurring question](/guide/jobs#schedule-a-question) starts a fresh session with the saved text. The provider can receive the question, model metadata, SQL and capped results. The worker excludes earlier chats and dashboard sharing. Changing providers requires you to review and save the schedule again.
 
+An optional [dashboard summary](/guide/jobs#add-a-private-dashboard-summary) sends the approved dashboard title, chart titles, visible field names and controls, including filter values, with a fixed instruction. The provider can also receive query details, SQL and results within the row limit. The preview covers the saved description. The queries depend on the model. CubeBI keeps report and tile IDs and versions locally for access checks. The schedule stores the description separately from Chat until you replace or remove it. Its latest summary is available in your Inbox for up to 24 hours. Clearing chat history leaves this schedule active.
+
 Filter values can identify a person or customer. Check the preview and make sure your organization allows the transfer.
 
 ## Row limits

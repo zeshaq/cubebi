@@ -12,7 +12,7 @@ import {
   type DashboardRow,
   type FolderPlaceRow,
 } from '../contentAccess.js';
-import { dashboardNotices } from '../jobs/dashboardDelivery.js';
+import { dashboardAnswers, dashboardNotices } from '../jobs/dashboardDelivery.js';
 import { chatAnswers } from '../jobs/chatAnswer.js';
 import { reportAnswers } from '../jobs/reportAnswer.js';
 import { alertNotices } from '../alerts/notice.js';
@@ -60,7 +60,11 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
       const session = sessionOf(res)!;
       const row = await inSnapshot(pool, async (db) => {
         const reports = await reportAnswers(db, session, issuer, [id], true);
-        return reports.get(id) ?? (await chatAnswers(db, session, issuer, [id], true)).get(id);
+        return (
+          reports.get(id) ??
+          (await chatAnswers(db, session, issuer, [id], true)).get(id) ??
+          (await dashboardAnswers(db, session, issuer, [id], true)).get(id)
+        );
       });
       if (!row?.answer || !row.answered_at) throw new HttpError(404, 'Not found');
       res.json({ answer: row.answer, answeredAt: row.answered_at });
@@ -134,6 +138,7 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
         }
         const matches = await alertNotices(db, sessionOf(res)!, alertIssuer, rows);
         const links = await dashboardNotices(db, sessionOf(res)!, alertIssuer, rows);
+        const summaries = await dashboardAnswers(db, sessionOf(res)!, answerIssuer(), [...links.keys()]);
         const answers = await reportAnswers(
           db,
           sessionOf(res)!,
@@ -163,7 +168,7 @@ export function registerInbox(app: Express, pool: pg.Pool, alertIssuer?: string,
               : r.kind === 'alert_fired'
                 ? (matches.get(r.id) ?? { object: null })
                 : r.kind === 'dashboard_ready'
-                  ? (links.get(r.id) ?? { object: null })
+                  ? { ...(links.get(r.id) ?? { object: null }), ...(summaries.has(r.id) && { summaryAvailable: true }) }
                   : r.kind === 'report_answer'
                     ? answerLink(r.id)
                     : { object: resolve(r) }),

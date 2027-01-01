@@ -22,6 +22,8 @@ import { clearDelivery, deliveryStatus, lockSchedule, queueDelivery, saveDeliver
 import { sessionOf } from '../session.js';
 import { onlyKeys, parseDbId, type Body } from '../validate.js';
 import { identityFor } from '../viewAs.js';
+import { currentSummarySources, parseSummaryInput, type SummaryInput } from '../jobs/summarySources.js';
+import { canScheduleQuestion } from './chatSchedule.js';
 import { deliveryContext } from '../jobs/dashboardDelivery.js';
 import { requireAiProvider } from './ai.js';
 import { DASHBOARD_SQL } from './dashboards.js';
@@ -52,8 +54,9 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
       const { role } = identityFor(sessionOf(res)!);
       const enabled = process.env.CUBEBI_DELIVERIES === 'true';
       const emailEnabled = enabled && process.env.CUBEBI_MAIL_ENABLED === 'true';
-      const aiEnabled =
-        enabled && process.env.CUBEBI_SCHEDULED_AI === 'true' && role !== 'viewer' && !!config.aiAgentSecret;
+      const aiEnabled = dashboard
+        ? canScheduleQuestion(config, sessionOf(res))
+        : enabled && process.env.CUBEBI_SCHEDULED_AI === 'true' && role !== 'viewer' && !!config.aiAgentSecret;
       const context = deliveryContext(sessionOf(res)!);
       const result = await inTransaction(pool, async (db) => {
         const board = dashboard
@@ -76,15 +79,17 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
         if (board && method !== 'GET') {
           if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object');
           if (method === 'PUT') {
-            onlyKeys(body, ['form', 'updatedAt', 'view', 'email']);
+            onlyKeys(body, ['form', 'updatedAt', 'view', 'email', 'summary', 'summaryId']);
             if (Object.hasOwn(body, 'email') && typeof body.email !== 'boolean')
               throw new HttpError(400, 'Invalid reminder setting');
-          } else if (Object.keys(body).length) throw new HttpError(400, 'No delivery settings can be given here');
+          } else onlyKeys(body, method === 'POST' ? ['summaryId'] : []);
         }
         const args = [id, owner, issuer];
         if (method === 'GET') {
           const fields = board
-            ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view`
+            ? `d.inbox_reminder AS email, ${currentView} AS current, CASE WHEN ${currentView} THEN d.dashboard_view END AS view,
+               CASE WHEN d.dashboard_summary IS NOT NULL THEN d.id END AS "summaryId",
+               CASE WHEN d.dashboard_summary IS NOT NULL THEN d.ai_provider END AS "aiProvider"`
             : `d.email,d.prompt,CASE WHEN d.prompt<>'' THEN d.ai_provider END AS "aiProvider",
              CASE WHEN d.prompt_condition IS NOT NULL THEN ${currentCondition} END AS "conditionCurrent",
              CASE WHEN d.prompt_condition IS NOT NULL THEN d.id END AS "conditionId",
@@ -94,13 +99,19 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
           const row = (
             await db.query<Record<string, unknown>>(
               `SELECT s.form,${fields},${deliveryStatus(targetKind)}
-
       FROM report_deliveries d JOIN schedules s ON s.target_id=d.id AND s.kind='delivery' AND s.owner_sub=d.owner_sub AND s.issuer=d.issuer
       WHERE d.${field}=$1 AND d.owner_sub=$2 AND d.issuer=$3`,
               board ? [...args, context, board.published_version] : [...args, context, report?.version, aiEnabled],
             )
           ).rows[0];
-          if (board) return { enabled, emailEnabled, delivery: row ?? null };
+          if (board)
+            return {
+              enabled,
+              emailEnabled,
+              aiEnabled,
+              ...(aiEnabled && { aiProvider, rowLimit: config.aiMaxRows ?? 100 }),
+              delivery: row ?? null,
+            };
           const target = aiEnabled && report ? alertTarget(report) : null;
           return {
             emailEnabled,
@@ -126,15 +137,39 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
             run_now: boolean;
             current?: boolean;
             conditioned?: boolean;
+            dashboard_summary?: unknown;
           }>(
             `SELECT id,email,inbox_reminder,prompt,ai_provider,run_now${
               board
-                ? ', ' + currentView + ' AS current'
+                ? ', dashboard_summary, ' + currentView + ' AS current'
                 : ', prompt_condition IS NOT NULL AS conditioned, (prompt_condition IS NULL OR (condition_context=$4::jsonb AND condition_version=$5)) AS current'
             } FROM report_deliveries${board ? ' d' : ''} WHERE ${field}=$1 AND owner_sub=$2 AND issuer=$3 FOR UPDATE`,
             [...args, context, board ? board.published_version : report?.version],
           )
         ).rows[0];
+        let summary: SummaryInput | null = null;
+        if (board && method !== 'DELETE') {
+          // A legacy or stale tab must never start or silently replace a recurring AI approval.
+          const approved = old?.dashboard_summary != null;
+          if (
+            approved
+              ? body.summaryId !== old.id || (method === 'PUT' && !Object.hasOwn(body, 'summary'))
+              : Object.hasOwn(body, 'summaryId')
+          )
+            throw new HttpError(409, 'Refresh and review the current dashboard summary setting');
+          const input = method === 'POST' ? old?.dashboard_summary : body.summary;
+          if (input != null) {
+            if (
+              !aiEnabled ||
+              req.get('x-cubebi-ai-provider') !== aiProvider ||
+              (method === 'POST' && old?.ai_provider !== aiProvider)
+            )
+              throw new HttpError(409, 'Review the AI provider and save the schedule again.');
+            summary = parseSummaryInput(input);
+            const current = await currentSummarySources(db, sessionOf(res)!, new Map([[id, summary]]));
+            if (!current.has(id)) throw new HttpError(409, 'Reload the dashboard and review the visible reports');
+          }
+        }
         const schedule = await lockSchedule(db, old, owner, issuer);
 
         let accepted: string | undefined;
@@ -171,9 +206,9 @@ export function registerDeliveries(app: Express, pool: pg.Pool, config: Config, 
               if (body.updatedAt !== board.updated_at.toISOString())
                 throw new HttpError(409, 'Reload the dashboard and check your controls');
               insert = {
-                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt)
-                VALUES($1,$2,$3,$4,$5,$6,$7,false,'') RETURNING id`,
-                values: [...args, board.published_version, view, context, body.email === true],
+                text: `INSERT INTO report_deliveries(dashboard_id,owner_sub,issuer,dashboard_version,dashboard_view,dashboard_context,inbox_reminder,email,prompt,dashboard_summary,ai_provider)
+                VALUES($1,$2,$3,$4,$5,$6,$7,false,'',$8,$9) RETURNING id`,
+                values: [...args, board.published_version, view, context, body.email === true, summary, aiProvider],
               };
             } else {
               if (

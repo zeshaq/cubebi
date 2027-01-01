@@ -158,6 +158,7 @@ describe('readMigrations', () => {
       '0037_prompt_conditions.sql',
       '0038_inbox_reminder.sql',
       '0039_chat_schedule.sql',
+      '0040_dashboard_summary.sql',
     ]);
   });
 

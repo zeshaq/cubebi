@@ -34,7 +34,7 @@ export function chatTiles(doc) {
   return tiles;
 }
 
-export function chatDashboard(doc, view) {
+export function chatDashboard(doc, view, { includeComparisonDates = true } = {}) {
   const readable = chatTiles(doc);
   const tiles = readable.map(tile => tile.title);
   const fields = chatFields(readable, view);
@@ -49,7 +49,7 @@ export function chatDashboard(doc, view) {
   const range = view.range === undefined ? view.savedRange : view.range;
   add('Date range', range);
   add('Time zone', view.timeZone);
-  add('Comparison dates', comparisonDates(range, view.timeZone));
+  if (includeComparisonDates) add('Comparison dates', comparisonDates(range, view.timeZone));
   for (const control of view.controls) {
     const label = control.label || control.member;
     const values = view.values.get(control.id) ?? control.values ?? [];

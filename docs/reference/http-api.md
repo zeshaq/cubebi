@@ -233,9 +233,9 @@ names, expression parameters and mismatched types with 400. The usual SQL permis
 
 Use `/api/dashboards/:id/delivery` with your own standalone session and view access to a published dashboard. Use normal CSRF protection for changes. The server derives the recipient, issuer and account context. View As and external identity providers cannot schedule deliveries.
 
-- `GET` returns `enabled`, `emailEnabled` and a nullable `delivery`. An existing delivery includes the `email` reminder preference and has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
+- `GET` returns `enabled`, `emailEnabled`, `aiEnabled` and a nullable `delivery`. When available, AI settings include `aiProvider` and `rowLimit`. An existing delivery includes the `email` reminder preference and has the same form, state, timing, busy, recent, last status and manual run fields as a [report delivery](#personal-report-delivery). It also has `current` and `view`. A changed publication or data identity gives `current: false` and `view: null`.
 - `PUT` saves or replaces the [personal schedule](/guide/jobs#schedule-a-dashboard). Send the three fields below. To request a reminder at your verified address, add `email: true` when `emailEnabled` is true. New schedules default to Inbox only. When replacing a schedule with a reminder, supply an explicit boolean. Set it to false to switch off the reminder, including when mail is disabled. Copy `updated_at` from the dashboard response into `updatedAt`. Use the dashboard preset query string without the leading question mark, up to 8,000 characters. An empty string opens the default view.
-- `POST /api/dashboards/:id/delivery/now` with `{}` queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
+- `POST /api/dashboards/:id/delivery/now` takes `{}` for a link without a summary. For a saved summary, send `{"summaryId":71}` using the current ID and the approved provider header. This queues an extra run of the saved settings. Follow the returned `requestId` in `delivery.manual`. The server refuses a busy, inactive, recently run or outdated schedule.
 - `DELETE` removes the personal schedule, invalidates previous Inbox links and returns `cancelled` for a queued request. A started run must finish before removal.
 - `POST /api/dashboards/:id/download` with `{"format":"pdf","noticeId":6}` renders the saved view of a current `dashboard_ready` item. Use the dashboard ID in the path and the notification ID in the body. The alternative format is `png`. This interactive request requires `content.download`, CSRF protection and the renderer. Never add `tile` or `search` to a notice request. The server resolves the controls from the schedule, checks the recipient before and after rendering, and records a successful `dashboard.download`. The browser marks the notice as read separately.
 
@@ -247,7 +247,29 @@ Use `/api/dashboards/:id/delivery` with your own standalone session and view acc
 }
 ```
 
-A malformed request returns 400. A changed dashboard, unavailable worker configuration, concurrent run or full quota returns 409. Successful changes return `ok: true`. The limit of 20 personal deliveries covers reports and dashboards together.
+A malformed request returns 400. A changed dashboard, unavailable worker configuration, concurrent run or full quota returns 409. Successful changes return `ok: true`. The limit of 20 personal deliveries covers reports, dashboards and recurring questions together.
+
+### Optional dashboard summary
+
+Only with the reader’s approval, include `summary` in the dashboard `PUT` and set `X-CubeBI-AI-Provider` to the current `aiProvider`. Use the same header for a summarized manual run. An approved delivery exposes `delivery.summaryId` and `delivery.aiProvider`. A replacement must send this `summaryId` alongside the new `summary`. To disable summaries, send that ID with `summary: null`. Omit the ID when no summary is saved. A provider change requires the reader to review and save again. Stale approvals return 409.
+
+For example, add the following field to the schedule for one visible chart. Keep titles and controls in display order and list every published item once. The server checks the exact report IDs and versions. It sends only the `dashboard` part of this object to the model.
+
+```json
+{
+  "summary": {
+    "dashboard": {
+      "title": "Regional sales",
+      "tiles": ["Revenue"],
+      "fields": [["sales.revenue"]],
+      "controls": [{"label":"Date range","value":"last 90 days"}]
+    },
+    "sources": [{"itemId":4,"reportId":18,"version":3}]
+  }
+}
+```
+
+The whole normalized object is limited to 64 KiB. Use 1 to 40 chart titles with 1 to 8 visible member names per chart, up to 20 controls and at most 120 characters per text field. Only readable JSON reports are eligible. The worker can query current data separately under the reader’s access.
 
 ## Personal report delivery
 
@@ -865,6 +887,8 @@ For a `chat_answer` notice, `object` is null. Show **Read answer** only when `av
 For a current `report_answer` notice, `object` names the report. The list omits the prompt, answer, run ID and delivery ID. Use the **notice ID** to request the text. The owner must still have the same report version, data access, active schedule and scheduled AI enabled. An unavailable notice has `object: null` and its answer endpoint returns 404.
 
 For a current `dashboard_ready` notice, `object` identifies the dashboard and `detail.view` contains the saved preset query. Append a question mark and the nonempty query to the dashboard address. When the delivery is unavailable, `object` is null and `detail` is absent.
+
+If `summaryAvailable` is true, `GET /api/inbox/:id/answer` returns the latest dashboard summary as `answer` and `answeredAt`. Use the notice ID. The list omits the text. A changed report version, missing chart access or expired summary returns 404 on read. The dashboard link has its own access check.
 
 For a current `alert_fired` notice, `object` names the live report and `detail` includes `measure`, `rule` and the crossing `numbers`. If the current account, report, schedule and recent check no longer match, `object` is null and `detail` is absent. A `job_failed` notice carries only `kind`, `runId` and `reason` in `detail`.
 

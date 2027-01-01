@@ -2,6 +2,7 @@ import { navigationChecks, startupChecks } from './startup.mjs';
 import { releaseDashboard } from './releaseDashboard.mjs';
 import { chartFit } from './chartFit.mjs';
 import { dashboardOutput } from './dashboardOutput.mjs';
+import { scheduledDashboard, summaryFixture } from './dashboardSummary.mjs';
 import { questionFixture, scheduledQuestion } from './chatSchedule.mjs';
 import { chatFixture, chatJourney, chatActionsJourney } from './chat.mjs';
 import { createServer } from 'node:http';
@@ -105,6 +106,7 @@ const server = createServer((req, res) => {
       }));
     });
   }
+  if (summaryFixture(req,res,path)) return;
   if (path === '/api/dashboards/1/delivery' || path === '/api/dashboards/1/delivery/now') {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
@@ -958,6 +960,7 @@ async function journey() {
     if (width === 'desktop') await dashboardOutput(page, api);
     await chatJourney(page, api);
     await scheduledQuestion(page,api);
+    await scheduledDashboard(page,api,dashboard,dashboardStamp,deliveryView);
     await chatActionsJourney(page, api, copies);
     console.log(theme, width, 'passed');
   }

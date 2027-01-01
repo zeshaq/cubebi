@@ -82,3 +82,29 @@
     white-space: normal;
   }
 }
+
+.dashboard-summary {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border);
+  line-height: 1.4;
+}
+
+.dashboard-summary summary {
+  cursor: pointer;
+}
+
+.dashboard-summary-preview {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-summary-preview ol {
+  margin: 0.5rem 0;
+  padding-inline-start: 1.5rem;
+}
+
+.dashboard-summary-preview li {
+  margin-bottom: 0.375rem;
+}
