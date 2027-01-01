@@ -11609,3 +11609,7 @@ The result meets the proposed standalone threshold on the measured build. Keep R
 ## 2027-01-01 · Clarify standalone AI release evidence
 
 The [limitations register](/guide/limitations#ai-agent), [roadmap](/roadmap/#decisions-needed-before-a-phase-starts) and [standalone assessment](/runbooks/standalone-v1-assessment#the-21-roadmap-decisions) now distinguish the lab’s [R18 result on `5471333`](/history/evals/2027-01-01-calendar) from the shared pass threshold and final candidate acceptance. The lab confirmed prompt cache reads for DeepSeek Flash. No new provider calls were made. Keep AI disabled and production on hold pending R19.
+
+## 2027-01-01 · Resume standalone development
+
+The owner lifted the feature freeze and deferred [R19](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) to release preparation. [Task 6.1.7](/roadmap/phase-6-hardening-packaging#_6-1-security) stays open for the final source and images. The earlier results still describe the builds tested. Production remains on hold and AI stays off in the pilot.
