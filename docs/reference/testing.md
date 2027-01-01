@@ -718,6 +718,18 @@ For each new alias the checker requests up to five groups per sample user. It ch
 
 After building both `platform` and `agent`, run `node --test 'tests/model-draft/*.test.mjs'` to repeat the CI checks. They compile exports from both Sales and Orders, each with a renamed date, dimension and measure. With Git on the path, `node --test tests/model-draft/review-patch.test.mjs` applies and reverses both [view patches](/guide/semantic-model#download-a-git-patch) in temporary repositories and checks that a changed base is refused. Use `node --test tests/model-draft/local-examples.test.mjs` for the [offline check of local certified queries](/guide/semantic-model#check-local-certified-queries). This uses temporary configuration copies and checks privacy, aliases, missing members and unsupported queries. The narrower `node --test tests/model-draft/draft.test.mjs` exercises the validator and result comparisons without Docker. Keep the full API access matrix for malformed identities, proxy and SQL coverage.
 
+## Preview the cost of a Chat evaluation
+
+From the repository root, run the offline rehearsal without a key or a running stack.
+
+```sh
+scripts/run-evals.sh --provider deepseek --json
+```
+
+The terminal shows two estimates. **Full set** includes Flash answers for every question and V4 Pro reviews for questions that need a judge. At three repetitions that allows up to 624 answer calls and 66 reviews. **Offline self-test** covers only the 24 fixture questions. The JSON report records zero actual spend. The fixture scores tell you whether the test software works.
+
+To exercise the budget stop, run `scripts/run-evals.sh --provider deepseek --max-usd 1`. At three repetitions this exits with status 2 before printing a score. The simulated cap applies only to the fixtures. Neither command contacts a provider. Review the [assumptions for the full estimate](https://github.com/zeshaq/cubebi/blob/main/tests/evals/README.md) before budgeting for a separate measurement.
+
 ## Compare saved Chat evaluations
 
 Compare two complete DeepSeek runs already stored in `docs/history/evals/`. Choose **Actions → Compare saved standalone evaluations → Run workflow** on a reviewed branch. Enter each record name without `.json` and the full commit that produced the later results. The commit containing the documentation may be newer than the evaluated build.
