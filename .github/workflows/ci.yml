@@ -114,6 +114,7 @@ jobs:
       - name: Rehearse offline evaluation and check tool access without a provider
         working-directory: .
         run: |
+          node --test tests/operations/chat-copy.test.mjs
           ./scripts/run-evals.sh
           CUBEBI_URL=http://127.0.0.1:18600 ./scripts/run-evals.sh --preflight
 

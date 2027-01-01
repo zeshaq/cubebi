@@ -137,7 +137,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 | Answers are samples when truncated: results are capped per query and per question, and a converted chart is a conservative subset that cannot be proven equivalent for every expression. Cancellation at Cube is best effort. | Aggregate or use a smaller limit before concluding. Inspect converted fields. | [Agent tools](/guide/agent-tools). [AI and your data](/guide/ai-and-your-data) | Accepted, by design |
 | Spending limits use estimated costs and cannot guarantee a ceiling on the provider invoice. | Review provider billing separately. | [AI usage](/guide/ai-usage) | Accepted, by design |
 | Deleting a chat locally does not remove provider copies, and billing records are kept after deletion. | Treat provider retention as outside CubeBI's control. | [Chat and history](/guide/chat-history). [AI and your data](/guide/ai-and-your-data) | Accepted, by design |
-| The close-out proof is open: `verify.sh` does not yet prove AI-off mode and a governed answer with AI on. | Do not treat Phase 3 as fully verified. | [Phase 3](/roadmap/phase-3-ai-agent) | 3.10.2 |
+| The [Chat verification command](/guide/ai-check#check-chat-on-a-rehearsal-copy) uses a scripted model and synthetic sessions. It cannot measure live answer quality. | Keep live model evaluations separate and use an approved destination and budget. | [Phase 3](/roadmap/phase-3-ai-agent) | 3.6.2 |
 
 ## Scheduling, deliveries, alerts and downloads
 
