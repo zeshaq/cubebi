@@ -32,13 +32,21 @@ export function can(permission) {
 }
 
 let currentUser = null;
+// Initial requests may redirect. Sign-out disables automatic redirects until a new session starts.
+// A CSRF refresh within the same session leaves this marker alone.
+let redirectSession = Symbol();
 let dashboardReads = dashboardNavigation();
 
 export function currentMe() {
   return currentUser;
 }
 
+export function sessionMarker() {
+  return redirectSession;
+}
+
 export function setSession(user) {
+  redirectSession = Symbol();
   dashboardReads = dashboardNavigation();
   metaPromise = undefined;
   currentUser = user ? { governed: user.governed === true, downloads: user.downloads === true, scheduledCsv: user.scheduledCsv === true, sub: user.sub, email: user.email, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
@@ -55,6 +63,7 @@ export function keepCsrfToken(me) {
 
 export function clearSession() {
   try { sessionStorage.removeItem(RETURN_KEY); } catch { /* Storage may be unavailable. */ }
+  redirectSession = null;
   currentUser = null;
   csrfToken = '';
   permissions = new Set();
@@ -174,7 +183,7 @@ export function retrySessionRequests() {
   for (const entry of [...pending]) entry.run();
 }
 
-async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false }) {
+async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false, origin: redirectSession }) {
   const retry = () => fetchWithAuth(url, init, options, state);
   const session = currentUser;
   const token = csrfToken;
@@ -193,7 +202,9 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   } else {
     res = await read();
   }
-  if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
+  if (res.status === 401 && options.redirect401 !== false && state.origin && state.origin === redirectSession) {
+    redirectToSignIn();
+  }
   if (res.status === 403) {
     // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).
     res.clone().json().then((body) => { if (body?.error === ROLE_REFUSAL) emit('cubebi-role-refused'); }, () => {});
@@ -241,7 +252,8 @@ class SessionTransport {
       body: requestMethod === 'POST' ? JSON.stringify(params) : null,
       signal: signal || (fetchTimeout ? AbortSignal.timeout(fetchTimeout) : undefined),
     };
-    const subscribe = (callback) => fetchWithAuth(url, init)
+    const origin = redirectSession;
+    const subscribe = (callback) => fetchWithAuth(url, init, {}, { automaticDone: false, origin })
       .then((response) => callback(response, () => subscribe(callback)));
     return { subscribe };
   }

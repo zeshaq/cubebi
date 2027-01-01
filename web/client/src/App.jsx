@@ -10,6 +10,7 @@ import ErrorState from './ui/ErrorState.jsx';
 import Shell from './ui/Shell.jsx';
 import ViewAsBanner, { ViewChangedNotice } from './ui/ViewAsBanner.jsx';
 import Skeleton from './ui/Skeleton.jsx';
+import { sessionMarker } from './api.js';
 
 // A tab open through a deployment may request an old hashed file. Leave the
 // navigation and session controls available if that page cannot be loaded.
@@ -128,14 +129,16 @@ function useSessionInStep(drawn, unsaved) {
       if (event?.type === 'message') missed.current = true;
       return;
     }
-    if ((!asksAgain(l) && !asksAgain(d)) || sentToSignIn()) return;
+    // The API session can change before React updates the drawn user.
+    const session = sessionMarker();
+    if (!session || (!asksAgain(l) && !asksAgain(d)) || sentToSignIn()) return;
     if (asking.current) {
       asking.current.again = true;
       return;
     }
     const run = { again: false };
     asking.current = run;
-    const stillHere = () => now.current.drawn === d;
+    const stillHere = () => now.current.drawn === d && sessionMarker() === session;
     try {
       const me = await api.get('/api/me', { redirect401: false });
       if (stillHere()) {
@@ -251,13 +254,14 @@ export default function App() {
   useEffect(() => {
     if (user || signedOut || unsupported || path === '#/sign-in' || path === '#/signed-out') return;
     let live = true;
+    const session = sessionMarker();
     setStartupError('');
     api.get('/api/me', { redirect401: false }).then((me) => {
-      if (!live) return;
+      if (!live || sessionMarker() !== session) return;
       setSession(me);
       setUser(me);
     }).catch((e) => {
-      if (!live) return;
+      if (!live || sessionMarker() !== session) return;
       if (e.message === 'Not signed in') redirectToSignIn();
       else setStartupError(e.message);
     });
