@@ -11635,3 +11635,11 @@ A clean rebuild found the Inbox catalogue check still expected three partial uni
 [The optional verification command](/guide/ai-check#check-chat-on-a-rehearsal-copy) first checks disabled Chat and administrator routes for refusals, writes and agent calls. A second process on the disposable platform runs the normal Chat routes with synthetic sessions. The agent uses a scripted model and executes its query against the sample Cube.
 
 Five identities exercised country filtering, finance access, a masked measure, an empty result, a Viewer without query tools and another user's thread. The first successful answer check exposed a cleanup race while Docker released the test image. The check now waits for its own container. A repeat passed and left no test container or image. The normal platform remained AI-off.
+
+## 2027-01-01 · Preview affected certified queries in standalone view drafts
+
+Changing a member alias could leave a certified example referring to the old name. The [draft editor](/guide/semantic-model#check-certified-queries) now lists the example and its lost members on validation and save. A generated index keeps prompts, filters and restricted examples out of the platform build. The offline model check also verifies that the index matches the shipped examples.
+
+Admins can also browse every affected content reference in pages of 101. The PostgreSQL test changed aliases on each shipped view, checked up to 203 matches across reports, alerts and dashboards, restored the original members and verified refusal for non-admins and stale revisions. SQL, runtime configuration changes and compilation still require separate review.
+
+The core API suite also runs the shipped orders by channel and revenue by city queries. On the disposable sample stack all 388 access checks passed, including comparisons with PostgreSQL under each test identity and its matching administrator preview. The sample content hash was unchanged.

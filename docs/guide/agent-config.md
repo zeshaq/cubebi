@@ -46,6 +46,21 @@ Each header may include a `conditions` list. An entry can specify `group: financ
 
 A skill named `compare-periods` is available as `/compare-periods` when its conditions match the session. The platform checks the selected name and the agent checks it again before each call. The agent adds the matching file body to its instructions for that question. Keep secrets out of skill files. Changing a skill never grants data access.
 
+## Update the editor index
+
+The [standalone view editor](/guide/semantic-model#check-certified-queries) checks dependencies of the public certified examples that shipped with the platform. Its index is part of the build. Local changes to the agent’s configuration do not update it.
+
+After changing shipped examples in a reviewed source checkout, use Node 22 from the repository root.
+
+```sh
+npm --prefix agent ci
+npm --prefix agent run index:certified
+git diff -- platform/src/shipped-examples.json
+npm --prefix agent test
+```
+
+Review and commit the index with the example changes. It contains only eligible public example names, qualified member names and a flag for additional manual review. It omits requests, descriptions, filter values and examples with conditions. The offline tests still check eligible restricted examples against the model and flag a stale index.
+
 ## Check a change
 
 Run `npm ci && npm test` in `agent/` to validate the repository configuration before deployment. Use regular UTF-8 files up to 16 KiB each, 100 files including settings, and 40 KiB total text for always rules. Avoid symlinks, aliases, custom tags and duplicate YAML keys.

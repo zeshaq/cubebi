@@ -201,7 +201,7 @@ audit: audit.mjs
 view-as: view-as.mjs
 content: content.mjs content-data.mjs'
 # The modules the programs import; never run.
-API_LIBRARIES='lib.mjs access-lib.mjs access-identities.mjs'
+API_LIBRARIES='lib.mjs access-lib.mjs access-identities.mjs certified.mjs'
 SET_NAMES=()          # the sets, in the table's order
 PROGRAMS=()           # every program of the table
 declare -A SET_OF=()  # program -> its set
@@ -648,8 +648,10 @@ if selected eval-truth; then
     "$NODE_IMAGE" node operations/evals/run.mjs || rc=$?
   RAN+=(eval-truth)
 fi
-if selected '*.test.mjs'; then
+if selected '*.test.mjs' || selected access-matrix.mjs; then
   certified="$(realpath -e -- "$(dirname "$0")/../agents/certified_queries")" || refuse 'Missing certified query directory'
+fi
+if selected '*.test.mjs'; then
   docker run --rm --name "$CONTAINER" --network host --read-only --user node \
     -v "$tests_dir:/tests/api:ro" -v "$certified:/agents/certified_queries:ro" -w /tests \
     -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
@@ -1116,7 +1118,7 @@ if selected access-matrix.mjs; then
   m_start=$SECONDS
   run_coprocess 'cube|truth' \
     -i --rm --name "$MATRIX_CONTAINER" --network host --read-only --user node \
-    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
+    -v "$tests_dir:/tests/api:ro" -v "$certified:/agents/certified_queries:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
     -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
     -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
     -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { editableChart } from '../src/chart.js';
+import { dependencies, publicIndex } from './certified-dependencies.js';
 import { loadAgentConfig, type Config } from '../src/config.js';
 
 function identifier(value: unknown): value is string {
@@ -47,20 +47,10 @@ function missingMembers(items: Config['certified_queries'], members: string[]) {
   let eligible = 0;
   // Conditions affect who sees an example. Check it for every potential audience.
   for (const item of items) {
-    if (typeof item.header.user_request !== 'string') continue;
-    const json = /^```json\n([\s\S]+)\n```$/.exec(item.body)?.[1];
-    if (!json) continue;
-    // loadAgentConfig already validated the JSON. editableChart requires filter
-    // and order members to occur in the projection.
-    const chart = editableChart(JSON.parse(json));
-    if (!chart) continue;
+    const used = dependencies(item);
+    if (!used) continue;
     eligible++;
-    const { measures = [], dimensions = [], timeDimensions = [] } = chart.query as {
-      measures?: string[];
-      dimensions?: string[];
-      timeDimensions?: { dimension: string }[];
-    };
-    for (const member of [...measures, ...dimensions, ...timeDimensions.map(t => t.dimension)]) {
+    for (const member of used) {
       if (!available.has(member)) errors.push(item.name + ': missing ' + member);
     }
   }
@@ -75,6 +65,9 @@ test('eligible certified examples use public members of the shipped PostgreSQL v
   const members = ['sales.yml', 'orders_overview.yml'].flatMap(file =>
     publicMembers(readFileSync(new URL('cube/model/views/' + file, root), 'utf8'), file));
   assert.deepEqual(missingMembers(config.certified_queries, members), []);
+  const saved = readFileSync(new URL('platform/src/shipped-examples.json',root), 'utf8');
+  assert.deepEqual(JSON.parse(saved), publicIndex(config.certified_queries),
+    'Run npm --prefix agent run index:certified and review the public dependency changes');
 });
 
 function example(name: string, query: unknown) {
@@ -123,4 +116,23 @@ test('unsupported includes cannot silently change the public member list', () =>
   for (const includes of ['"*"', '["*"]', '[{alias: city}]', '[{name: city, alias: null}]']) {
     assert.throws(() => sales(includes), /sales\.yml: cubes\[0\].*include/);
   }
+});
+
+
+test('the editor index excludes private names, request text, filters and unsupported examples', () => {
+  const item = example('regional-totals', {
+    measures: ['sales.revenue'], dimensions: ['sales.city'],
+    timeDimensions: [{ dimension:'sales.ordered_at',granularity:'month' }],
+    filters: [{member:'sales.city',operator:'equals',values:['private-value']}],
+  });
+  const index = publicIndex([
+    { ...item, header:{user_request:'Private display text',description:'Not in the index'} },
+    { ...item, name:'private-audience' },
+    { ...example('unsupported',{measures:['sales.revenue'],unrecognized:true}),header:{user_request:'Question'} },
+  ]);
+  assert.deepEqual(index, {
+    examples:[{name:'regional-totals',members:['sales.city','sales.ordered_at','sales.revenue']}],
+    reviewRequired:true,
+  });
+  assert.deepEqual(publicIndex([]), {examples:[],reviewRequired:false});
 });

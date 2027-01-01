@@ -84,7 +84,12 @@ describe('standalone model drafts', () => {
       status: 200,
       body: { removed: ['sales.revenue'], added: [], affected, revision: 0, sqlReviewRequired: true },
     });
-    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([['sales.revenue'], 102]);
+    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([
+      ['sales.revenue'],
+      102,
+      null,
+      null,
+    ]);
     const saved = await app.send(admin, 'PUT', route, first);
     expect(saved).toMatchObject({ status: 200, body: { revision: 1, affected } });
     expect(app.seen.find((q) => q.text.includes('INSERT INTO model_drafts'))?.values).toEqual([
@@ -106,8 +111,34 @@ describe('standalone model drafts', () => {
     for (const method of ['POST', 'PUT']) {
       const result = await app.send(admin, method, path + 'sales', { yaml, revision: 0 });
       expect(result.status).toBe(200);
-      expect(result.body).toMatchObject({ affected: rows.slice(0, 101), affectedTruncated: count > 101 });
+      expect(result.body).toMatchObject({
+        affected: rows.slice(0, 101),
+        affectedTruncated: count > 101,
+        affectedNext: count > 101 ? rows[100] : null,
+      });
     }
+  });
+
+  it('only accepts a bounded cursor on impact previews', async () => {
+    const admin = await app.session('admin');
+    const yaml = (await source('sales')).replace('ordered_at, revenue, units', 'ordered_at, units');
+    const route = path + 'sales';
+    const after = { kind: 'report', id: 101 };
+    const page = { yaml, revision: 0, after };
+    expect((await app.send(admin, 'PUT', route, page)).status).toBe(400);
+    for (const cursor of [null, { ...after, id: 0 }, { ...after, kind: 'other' }, { ...after, limit: 100 }]) {
+      expect((await app.send(admin, 'POST', route, { ...page, after: cursor })).status).toBe(400);
+    }
+    expect(app.texts().some((q) => q.includes('WITH affected_reports') || q.includes('INSERT INTO model_drafts'))).toBe(
+      false,
+    );
+    expect((await app.send(admin, 'POST', route, page)).status).toBe(200);
+    expect(app.seen.find((q) => q.text.includes('WITH affected_reports'))?.values).toEqual([
+      ['sales.revenue'],
+      102,
+      'report',
+      101,
+    ]);
   });
 
   it('rejects unauthorized roles and view-as before reading drafts', async () => {

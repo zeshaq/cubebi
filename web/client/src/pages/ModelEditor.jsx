@@ -21,31 +21,57 @@ function downloadYaml(name, yaml) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function Impact({ result }) {
+function Impact({ result, starts, busy, onPage }) {
+  const { certified, affected, affectedNext, affectedTruncated } = result;
+  const page = starts.length + 1;
   const groups = [
-    ['Removed members', result.removed, false],
-    ['Added members', result.added, false],
-    ['Affected content', result.affected.map(({ kind, id }) => `${kind} #${id}`), result.affectedTruncated],
+    ['Removed members', result.removed],
+    ['Added members', result.added],
   ];
   return (
     <section className="card">
       <h2>Change impact</h2>
       {result.removed.length > 0 && <p>
-        Matches include published dashboards, drafts and controls. Review Semantic SQL separately.
+        Content matches include published dashboards, drafts and controls.
         Entries marked sql-review need manual checks because SQL dependencies are unknown.
-        Also check formulas, certified queries and external uses.
       </p>}
-      {result.affectedTruncated && <p role="status">
-        Only the first {result.affected.length} matches are shown. Review the remaining content before deploying.
+      <section className="model-editor-certified" aria-labelledby="certified-heading">
+        <h3 id="certified-heading">Certified queries</h3>
+        {certified ? <>
+          <p>Checked {certified.checked} public {certified.checked === 1 ? 'example' : 'examples'} across both shipped views.
+            {certified.checked > 0 && !certified.affected.length && ' None of the checked examples would lose members.'}</p>
+          {certified.affected.length > 0 && <ul>
+            {certified.affected.map(({ name, members }) => (
+              <li key={name}><code>{name}</code> would lose <code>{members.join(', ')}</code>.</li>
+            ))}
+          </ul>}
+          {certified.reviewRequired && <p>Other shipped examples need offline review.</p>}
+        </> : <p>Results are unavailable. Review the shipped examples manually.</p>}
+        <p>Only shipped examples are indexed. Review local edits, formulas, external uses and Semantic SQL separately.</p>
+      </section>
+      {affectedTruncated && !affectedNext && page === 1 && <p role="status">
+        Only the first {affected.length} matches are shown. Review the remaining content before deploying.
       </p>}
       <div className="model-editor-impact">
-        {groups.map(([title, items, partial]) => (
+        {groups.map(([title, items]) => (
           <div key={title}>
-            <h3>{title} ({items.length}{partial ? '+' : ''})</h3>
+            <h3>{title} ({items.length})</h3>
             {items.length ? <ul>{items.map(item => <li key={item}><code>{item}</code></li>)}</ul>
               : <span className="muted">None</span>}
           </div>
         ))}
+        <section aria-labelledby="affected-heading">
+          <h3 id="affected-heading">Affected content ({affected.length}{affectedTruncated ? '+' : ''})</h3>
+          {(page > 1 || affectedNext) && <nav className="model-editor-pages" aria-label="Affected content">
+            <Button disabled={busy || page === 1} onClick={() => onPage(starts.slice(0, -1))}>Previous</Button>
+            <span role="status">Page {page}</span>
+            {affectedNext && <Button disabled={busy} onClick={() => onPage([...starts, affectedNext])}>Next</Button>}
+          </nav>}
+          {affected.length ? <ul key={page} className="model-editor-affected" tabIndex={0} aria-labelledby="affected-heading">
+            {affected.map(({ kind, id }) => <li key={`${kind}-${id}`}><code>{kind} #{id}</code></li>)}
+          </ul> : page > 1 ? <p role="status">No matches remain on this page. Use Previous to review earlier matches.</p>
+            : <span className="muted">None</span>}
+        </section>
       </div>
     </section>
   );
@@ -57,6 +83,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
   const [draft, setDraft] = useState(null);
   const [yaml, setYaml] = useState('');
   const [result, setResult] = useState(null);
+  const [starts, setStarts] = useState([]);
   const [busy, setBusy] = useState('Loading draft…');
   const [message, setMessage] = useState('');
   const [error, setError] = useState(null);
@@ -106,6 +133,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
 
   function clearFeedback() {
     setResult(null);
+    setStarts([]);
     setMessage('');
     setError(null);
   }
@@ -125,12 +153,18 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     }
   }
 
-  async function submit(action) {
+  async function submit(action, nextStarts = []) {
     if (busy || stale || !draft || (action === 'download' && !saved)) return;
     const { signal } = controller.current;
     const body = { yaml, revision: draft.revision };
-    clearFeedback();
-    setBusy(action === 'save' ? 'Saving draft…' : 'Validating YAML…');
+    if (action === 'page') {
+      if (nextStarts.length) body.after = nextStarts.at(-1);
+      setError(null);
+      setBusy('Loading affected content…');
+    } else {
+      clearFeedback();
+      setBusy(action === 'save' ? 'Saving draft…' : 'Validating YAML…');
+    }
     try {
       const data = action === 'save'
         ? await api.put(path, body, { signal })
@@ -141,8 +175,11 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         setYaml(data.yaml);
         setMessage('Shared draft saved and validated.');
       } else if (data.revision !== draft.revision) {
+        clearFeedback();
         setStale(true);
         return;
+      } else if (action === 'page') {
+        setStarts(nextStarts);
       } else if (action === 'download') {
         // Check the saved revision again even after a successful save in this tab.
         if (data.yaml !== draft.yaml) {
@@ -161,6 +198,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       setResult(data);
     } catch (e) {
       if (signal.aborted) return;
+      if (e.status === 409 || e.status === 401 || e.status === 403 || e.status === 404 || isRoleRefusal(e.message)) clearFeedback();
       if (e.status === 409) setStale(true);
       else setError(e.message);
     } finally {
@@ -211,7 +249,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         {error && (isRoleRefusal(error) ? <NoAccess compact /> : <p role="alert">{error}</p>)}
       </section>}
       <div role="status">{busy || message}</div>
-      {result && <Impact result={result} />}
+      {result && <Impact result={result} starts={starts} busy={!!busy} onPage={next => submit('page', next)} />}
     </div>
   );
 }
