@@ -145,7 +145,8 @@ test('viewer calls run locally and replay by call_id without private provider fi
   assert.doesNotMatch(JSON.stringify([bodies, events]), /private-|fc_private|fixture/);
 });
 
-test('a final turn omits definitions and rejects calls even when accompanied by text', async () => {
+test('a final turn omits definitions and rejects calls even when accompanied by text', async t => {
+  const local = t.mock.method(globalThis, 'fetch', async () => Response.json({ cubes:[] }));
   const messages = [...turn.messages];
   for (const id of ['a','b','c']) {
     messages.push({ role:'assistant', content:[{ type:'tool_use', id, name:'list_views', input:{} }] },
@@ -160,11 +161,13 @@ test('a final turn omits definitions and rejects calls even when accompanied by 
   await handler({ ...turn, messages }, AbortSignal.timeout(3000), event => events.push(event));
   assert.match(JSON.parse(body).instructions, /Final turn/);
   assert.equal(Object.hasOwn(JSON.parse(body), 'tools'), false);
+  assert.equal(local.mock.callCount(), 0);
   assert.deepEqual(events.map(event => event.t), ['usage','error']);
   assert.deepEqual(events.at(-1), { t:'error', code:'invalid_tool' });
 });
 
-test('a malformed or unauthorized batch cannot emit earlier text or execute any call', async () => {
+test('a malformed or unauthorized batch cannot emit earlier text or execute any call', async t => {
+  const local = t.mock.method(globalThis, 'fetch', async () => Response.json({ cubes:[] }));
   for (const calls of [
     [call, { ...call, name:'query', call_id:'other' }], [call, call], [{ ...call, call_id:'' }],
     ...['{private-input', '[]', 'null', '{}{}', {}].map(value => [{ ...call, arguments:value }]),
@@ -176,6 +179,7 @@ test('a malformed or unauthorized batch cannot emit earlier text or execute any 
     assert.deepEqual(events.map(event => event.t), ['usage','error']);
     assert.deepEqual(events.at(-1), { t:'error', code:calls.length > 4 ? 'max_tools' : 'invalid_tool' });
   }
+  assert.equal(local.mock.callCount(), 0);
 });
 
 test('chat rejects private tool syntax across output blocks', async () => {
@@ -267,4 +271,25 @@ test('caller abort applies before dispatch and to the in-flight fetch', async ()
   await assert.rejects(run(), { message:'Model request aborted' });
   assert.ok(cancelled);
   assert.equal(calls, 1);
+});
+
+test('the provider deadline cancels a request independently of the caller', async t => {
+  const caller = new AbortController();
+  const timer = new AbortController();
+  let timeout = 0;
+  t.mock.method(AbortSignal, 'timeout', (ms:number) => {
+    timeout = ms;
+    return timer.signal;
+  });
+  let cancelled = false;
+  const client = clientFor(env, async (_, init) => {
+    timer.abort();
+    cancelled = init?.signal?.aborted === true;
+    throw new Error('private-transport-error');
+  });
+  await assert.rejects(requestModel(client, 'chat', prompt, caller.signal, () => assert.fail('unexpected usage')),
+    { message:'Model request aborted' });
+  assert.equal(timeout, 40_000);
+  assert.ok(cancelled);
+  assert.equal(caller.signal.aborted, false);
 });
