@@ -107,6 +107,10 @@ function projection(query: Record<string, unknown>, dimensions: string[], measur
 
 export function findExamples(config: Config, identity: Identity, question: string, visible: string[]) {
   const words = tokens(question);
+  // A matching metric alone can encourage a wrong breakdown. When the
+  // question explicitly names the grain, omit examples grouped elsewhere.
+  const by = /\bby\s+([^?!.;]+)/iu.exec(question)?.[1];
+  const breakdown = by && tokens(by);
   const allowed = new Set(visible);
   if (!words.size || !allowed.size) return [];
   const candidates = applicableItems(config.certified_queries, identity).flatMap((item) => {
@@ -132,6 +136,8 @@ export function findExamples(config: Config, identity: Identity, question: strin
     const measures = (query.measures ?? []) as string[];
     const time = (query.timeDimensions ?? []) as { dimension: string }[];
     if ([...dimensions, ...measures, ...time.map((t) => t.dimension)].some((member) => !allowed.has(member))) return [];
+    if (breakdown && breakdown.size && dimensions.some(name =>
+      !overlap(breakdown, tokens(name.split('.')[1]!)))) return [];
     const sql = projection(query, dimensions, measures);
     const example = { name: item.name, userRequest, query, ...(sql && { sql }) };
     return [{ score, descriptionScore, example }];

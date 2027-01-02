@@ -77,3 +77,14 @@ test('typed UTC dates and timestamps still require exact half-open midnight boun
     assert.equal(check(sql.replace(type, 'timestamp date')), 'unsupported');
   }
 });
+
+test('explicit UTC midnight offsets are exact, nonzero offsets and fractions remain unsupported', () => {
+  for (const suffix of ['+00', '+00:00', ' UTC', '.000Z', '+0000']) {
+    const sql = select + bounds.replace('03-01', '03-01 00:00:00' + suffix);
+    assert.equal(check(sql), 'match');
+    assert.equal(check(sql.replace('03-01', '03-02')), 'different');
+  }
+  for (const suffix of ['+01', '+00:30', ' GMT+1', '.001Z', ' UTC UTC', 'Z+00', ' UTC\n']) {
+    assert.equal(check(select + bounds.replace('03-01', '03-01 00:00:00' + suffix)), 'unsupported');
+  }
+});

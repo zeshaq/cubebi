@@ -4,7 +4,7 @@ AI is off by default. With the [development overlay](/guide/ai-check), the signe
 
 ## What the selected provider receives
 
-The local agent sends requests over HTTPS to one [configured provider](/guide/ai-check#development-setup). Anthropic is the default. Administrators can opt in to DeepSeek. Changing providers affects future requests, including any earlier text sent when you continue a chat. Start a new chat to keep that history out of the request.
+The local agent sends requests over HTTPS to one [configured provider](/guide/ai-check#development-setup). Anthropic is the default. Administrators can opt in to OpenAI or DeepSeek. Changing providers affects future requests, including any earlier text sent when you continue a chat. Start a new chat to keep that history out of the request.
 
 The API key authenticates the request in a header. The agent excludes the Cube token, platform secret and sign-in cookies from the prompt. It uses role, groups and country locally to select authorized tools and guidance. Never enter secrets in questions, examples, descriptions or instructions. Any data in those fields can reach the provider.
 
@@ -37,7 +37,7 @@ A question allows up to four model calls with up to four tools each. With 16 que
 
 ## Request fields
 
-The table lists the top-level JSON fields in requests from the agent. The data above travels in `messages`, `system` and `tools`. The remaining fields select the model, response limits, thinking and fallback behavior, streaming or tool selection.
+The table lists the top-level JSON fields in requests from the agent. The data above travels in the instructions, messages or input items, and tool definitions. The remaining fields select the model, response limits, thinking and fallback behavior, streaming or tool selection.
 
 | Request | Fields |
 |---|---|
@@ -45,8 +45,10 @@ The table lists the top-level JSON fields in requests from the agent. The data a
 | `check` | `fallbacks`, `max_tokens`, `messages`, `model`, `output_config`, `system`, `thinking`, `tool_choice`, `tools` |
 | `deepseek-chat` | `max_tokens`, `messages`, `model`, `stream`, `system`, `thinking`, `tools` |
 | `deepseek-check` | `max_tokens`, `messages`, `model`, `system`, `thinking`, `tool_choice`, `tools` |
+| `openai-chat` | `input`, `instructions`, `max_output_tokens`, `model`, `reasoning`, `service_tier`, `store`, `tools` |
+| `openai-check` | `input`, `instructions`, `max_output_tokens`, `model`, `reasoning`, `service_tier`, `store` |
 
-The first two rows describe Anthropic. The last two describe Chat and Check AI requests to `deepseek-flash` with thinking disabled. CubeBI never switches providers for a fallback.
+The first two rows describe Anthropic. DeepSeek uses `deepseek-flash` with thinking disabled. On OpenAI, each request sets `store: false`. Chat omits `tools` on a text-only turn. The agent sends prior tool calls and outputs as input items as needed. It excludes internal reasoning items. CubeBI never switches providers for a fallback.
 
 ## Storage and deletion
 

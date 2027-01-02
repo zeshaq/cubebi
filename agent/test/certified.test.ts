@@ -161,3 +161,13 @@ test('findExamples does not mutate the config', () => {
   findExamples(config, identity(), 'revenue city', salesVisible);
   assert.equal(JSON.stringify(config), before);
 });
+
+test('omit certified queries grouped differently from the explicit breakdown', () => {
+  const config = configWith([makeCertified('revenue-by-city', 'Revenue by city', salesQuery)]);
+  for (const question of ['Revenue for two cities by region?', 'Revenue by category']) {
+    assert.deepEqual(findExamples(config, identity(), question, salesVisible), []);
+  }
+  for (const question of ['Revenue by cities?', 'Revenue by city and region', 'Show revenue']) {
+    assert.equal(findExamples(config, identity(), question, salesVisible).length, 1);
+  }
+});

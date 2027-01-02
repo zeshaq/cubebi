@@ -96,7 +96,8 @@ function readWindow(sql, dimension) {
     if (!dateOnly) take('timestamp');
     const literal = string();
     if (dateOnly && literal?.length !== 10) return false;
-    bounds[op] = midnight(literal?.replace(/(?:T00:00:00Z| 00:00:00)$/, ''));
+    const value = literal?.replace(/[T ]00:00:00(?:[.]0+)?(?:Z| UTC|[+]00(?::?00)?)?$/, '');
+    bounds[op] = midnight(value);
     return Number.isFinite(bounds[op]);
   }
   // GROUP BY 1 and ORDER BY 2 refer to positions in the SELECT list.
