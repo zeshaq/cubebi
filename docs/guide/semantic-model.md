@@ -70,20 +70,25 @@ The link disappears when you edit the text. A failed save leaves your edits in t
 
 After **Save draft**, choose **Download review patch**. CubeBI revalidates the saved revision and checks that the platform still has the same original view. An unsaved change disables the download. If the view matches the original, there is nothing to download.
 
-The file contains the entire original view as context, including its policy definitions. Share it only with authorized reviewers. For example, for revision 7 of `sales`, use a clean review branch from the matching checkout and run
+The patch includes the full original view and its policies. Share it only with authorized reviewers. In a checkout matching the installed image, build the platform and start Docker. For revision 7 of Sales, run
 
 ```sh
-git apply --check "$HOME/Downloads/sales-r7.patch"
+node scripts/check-model-patch.mjs "$HOME/Downloads/sales-r7.patch"
 ```
 
-The check leaves the files untouched. If it fails, compare the checkout with **Original YAML** and reconcile the changes before trying again. If it passes, apply the patch on the review branch and inspect the result.
+This command leaves Git untouched. It verifies the exact patch against the checkout, compiles the change and compares the shipped query results with [synthetic PostgreSQL data](/reference/testing#check-a-downloaded-model-view). It prints a fingerprint on success. If the original has changed, reload the editor, reconcile the YAML with the new original and save a new revision. Git alone can check the context with `git apply --check`, but that skips the model checks.
 
-```sh
-git apply "$HOME/Downloads/sales-r7.patch"
-git diff -- cube/model/views/sales.yml
-```
+### Review and publish a model change
 
-Use the actual filename from the editor. The patch targets only the selected file in `cube/model/views/`. CubeBI has no access to your Git credentials. It leaves commits, review and deployment to your team. Use [Download saved YAML](#compile-a-downloaded-view) for the isolated compilation check.
+1. Save a change and choose **Validate**. Expand **Compare with the installed view** to see the exact patch. Choose **Submit for review**. The author and submitter cannot approve or reject this revision.
+2. A different Admin opens the same view, chooses **Validate** and reviews **Change impact**. Review every page, including unconfirmed matches and SQL. Check [local and restricted examples](#check-local-certified-queries), external consumers and any required manual evaluations separately. Download the patch, run the command above and compare its fingerprint with the one in the editor.
+3. Choose **Request changes** if the model needs work. Edit and save a new revision to start again. Otherwise confirm the checks and choose **Approve revision**. Confirmation is a human decision. The server cannot observe the reviewer's terminal.
+4. An Admin chooses **Validate** to refresh the decision and then **Publish candidate**. Approval and publication both recheck all pages for confirmed dependencies and the shipped public examples. A known break blocks the action. A new save supersedes the review. A change to the original or exported bytes invalidates it. [Audit log](/guide/audit-log#model-draft-saves) records each decision.
+5. Download the patch for the published revision. Run the displayed command with `--branch` and the full fingerprint from the editor on a clean matching checkout with a configured Git identity. The command checks the file again, scans for secrets and creates a commit on a new local `model/<view>-<fingerprint prefix>` branch. Your current branch, index and files stay in place. An existing branch is never overwritten.
+
+Inspect the commit and compare its fingerprint with the current published candidate in CubeBI. The fingerprint identifies the bytes. Anyone with a local checkout can compute it, so use the editor and audit log to verify approval. Push the reviewed branch through your usual Git access and open a pull request. CI checks the proposed view against the merge base and repeats the scoped data comparisons. Review changes to consumers and require passing checks before merging.
+
+Publishing records a candidate for Git review. CubeBI has no Git credentials and does not deploy it. Follow [Changing the model](#changing-the-model) under separate deployment approval. Rebuild the platform and Cube together to keep their originals in sync.
 
 ### Review earlier drafts
 
@@ -108,7 +113,7 @@ Choosing **Validate** sends your edited YAML to the local platform for checking 
 
 ### Review affected content
 
-**Matched** lists removed fields found in a report or dashboard. The check covers measures, dimensions, time dimensions, segments, sort keys and filters, including nested filters and arrays of queries. A dashboard can match through a linked report, filter or field switcher in its published version or draft, including within tabs and groups. Alerts inherit the matches of their linked JSON report.
+**Matched** lists removed fields found in a report or dashboard. The check covers measures, dimensions, time dimensions, segments, sort keys and filters, including nested filters and arrays of queries. A dashboard can match through a linked report, filter or field switcher in its published version or draft, including within tabs and groups. Alerts inherit the matches of their linked JSON report. They also match their own saved measure if the report has since changed. Published and draft dashboard widgets are checked even when the report link index is incomplete.
 
 On a report, **Used in formulas** and **Used in Top N** identify the calculated fields’ inputs and ranking settings to review. For example, removing `sales.units` affects a calculation of `sales.revenue / sales.units` even if the saved query no longer selects units. The check recognizes qualified names in formulas. It cannot validate the calculation or its results.
 

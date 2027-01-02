@@ -1,17 +1,24 @@
 import { readFileSync, mkdirSync, writeFileSync, chmodSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { readDraft } from './view.mjs';
 import { validateModelDraft } from '../../platform/dist/modelDraft.js';
 import { certifiedQueries } from '../api/certified.mjs';
 
-const [view, path, work] = process.argv.slice(2);
+const [view, path, work, base] = process.argv.slice(2);
 
 function prepare() {
   if (!['sales', 'orders_overview'].includes(view)) throw Error();
-  const original = readFileSync('cube/model/views/' + view + '.yml', 'utf8');
+  const installed = 'cube/model/views/' + view + '.yml';
+  if (base && !/^[a-f0-9]{40}$/.test(base)) throw Error();
+  const original = base
+    ? execFileSync('git', ['show', base + ':' + installed], { encoding: 'utf8', maxBuffer: 65536 })
+    : readFileSync(installed, 'utf8');
   const proposed = readDraft(path);
   let draft;
   try {
     draft = validateModelDraft(original, proposed);
+    if (base && (draft.exportYaml !== proposed || !readFileSync(installed).equals(Buffer.from(proposed))))
+      throw Error();
   } catch {
     console.error(
       'The file does not match this checkout’s editable view. Validate the draft in the editor and download it again.',

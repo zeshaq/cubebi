@@ -29,7 +29,7 @@ const limit = 101;
 // Walk each JSON document once, independently of the number of removed
 // fields. Only recognized paths promote a string to a field. Keep walking
 // unknown shapes for exact string/key hints, but prune literal content.
-const query = String.raw`
+const impactMatches = String.raw`
   WITH RECURSIVE removed(member) AS (SELECT DISTINCT unnest($1::text[]) COLLATE "C"),
   nodes(kind,id,place,body,key) AS (
     SELECT 'report',id,'query',query,NULL::text FROM reports WHERE query_kind='json'
@@ -111,19 +111,32 @@ const query = String.raw`
     SELECT 'dashboard',i.dashboard_id,r.member,r.source,NULL,r.sql_id
       FROM dashboard_items i JOIN affected_reports r ON r.id=i.report_id
     UNION ALL
-    SELECT 'dashboard',d.id,r.member,r.source,NULL,r.sql_id FROM dashboards d
-      CROSS JOIN LATERAL jsonb_path_query(d.draft, '$.widgets.**.report') AS ref
-      JOIN affected_reports r ON ref = to_jsonb(r.uid)
+    -- The link index can lag either published or draft widgets.
+    SELECT 'dashboard',n.id,r.member,r.source,NULL,r.sql_id
+      FROM nodes n JOIN affected_reports r ON n.body=to_jsonb(r.uid)
+      WHERE n.kind='dashboard' AND n.place='widget' AND n.key='report'
     UNION ALL
     SELECT kind,id,member,source,NULL,NULL FROM fields WHERE kind='dashboard'
     UNION ALL
     SELECT 'alert',a.id,r.member,r.source,r.id,NULL FROM report_alerts a JOIN affected_reports r ON r.id=a.report_id
       WHERE r.sql_id IS NULL
-  ), combined AS (
+    UNION ALL
+    -- A saved measure can outlive its use in the linked report.
+    SELECT 'alert',a.id,m.member,'field',a.report_id,NULL
+      FROM report_alerts a JOIN removed m ON m.member=a.measure
+  ), classified AS (
+    -- SQL review rows have a NULL source and never confirm a field use.
+    SELECT *,source<>'possible' AS confirmed FROM matches
+  )`;
+
+const blockingQuery = `${impactMatches}
+  SELECT EXISTS (SELECT 1 FROM classified WHERE confirmed) AS blocking`;
+
+const query = `${impactMatches}, combined AS (
     -- A direct or linked field wins over any hint for the same member.
-    SELECT kind,id,member,report_id,sql_id,bool_or(source<>'possible') AS confirmed,
+    SELECT kind,id,member,report_id,sql_id,bool_or(confirmed) AS confirmed,
       bool_or(source='formula') AS formula,bool_or(source='topN') AS top_n
-    FROM matches
+    FROM classified
     WHERE $3::text IS NULL OR (kind COLLATE "C",id)>($3::text,$4::int)
     GROUP BY kind,id,member,report_id,sql_id
   ), page AS (
@@ -147,19 +160,32 @@ const query = String.raw`
   FROM page p LEFT JOIN reports r ON p.kind='sql-review' AND r.id=p.id AND r.query_kind='sql'
   ORDER BY p.kind COLLATE "C",p.id`;
 
+async function impactRows<T extends pg.QueryResultRow>(
+  db: pg.PoolClient,
+  removed: readonly string[],
+  sql: string,
+  ...params: unknown[]
+) {
+  if (!removed.length) return [];
+  // This is always called inside the model draft transaction. PostgreSQL's
+  // recursive JSON cardinality estimates trigger expensive JIT compilation
+  // even for an empty catalogue. Keep the setting local to this transaction.
+  await db.query('SET LOCAL jit = off');
+  return (await db.query<T>(sql, [removed, ...params])).rows;
+}
+
+export async function hasBlockingImpact(db: pg.PoolClient, removed: readonly string[]): Promise<boolean> {
+  const rows = await impactRows<{ blocking: boolean }>(db, removed, blockingQuery);
+  return rows[0]?.blocking ?? false;
+}
+
 export async function contentImpact(
   db: pg.PoolClient,
   removed: readonly string[],
   after: Reference | null,
   issuer: string,
 ) {
-  // This is always called inside the model draft transaction. PostgreSQL's
-  // recursive JSON cardinality estimates trigger expensive JIT compilation
-  // even for an empty catalogue. Keep the setting local to this transaction.
-  if (removed.length) await db.query('SET LOCAL jit = off');
-  const rows = removed.length
-    ? (await db.query<Match>(query, [removed, limit + 1, after?.kind ?? null, after?.id ?? null, issuer])).rows
-    : [];
+  const rows = await impactRows<Match>(db, removed, query, limit + 1, after?.kind ?? null, after?.id ?? null, issuer);
   const affected: Reference[] = [];
   // Project only the approved fields. Never return a SQL statement, parameter
   // value, subscriber, prompt or saved view. Keep cursors to kind and ID.

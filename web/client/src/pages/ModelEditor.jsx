@@ -6,6 +6,7 @@ import Field from '../ui/Field.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import ModelReview from './ModelReview.jsx';
 import ModelHistory from './ModelHistory.jsx';
 import ModelConflict from './ModelConflict.jsx';
 import DraftQueryPreview from './DraftQueryPreview.jsx';
@@ -301,11 +302,12 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
     editor.current?.focus();
   }
 
-  async function submit(action, nextStarts = []) {
+  async function submit(action, nextStarts = [], review) {
     const exporting = action === 'download' || action === 'patch';
     if (busy || stale || !draft || (exporting && !saved)) return;
     const { signal } = controller.current;
     const body = { yaml, revision: draft.revision };
+    if (review) body.review = review;
     if (action === 'page') {
       setDownloaded(null);
       if (nextStarts.length) body.after = nextStarts.at(-1);
@@ -314,7 +316,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       setBusy('Loading affected content…');
     } else {
       clearFeedback();
-      setBusy(action === 'save' ? 'Saving draft…' : 'Validating YAML…');
+      setBusy(review ? 'Updating review…' : action === 'save' ? 'Saving draft…' : 'Validating YAML…');
     }
     try {
       const data = action === 'save'
@@ -329,6 +331,13 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         clearFeedback();
         setStale(true);
         return;
+      } else if (review) {
+        if (!data.review || data.original !== draft.original || data.yaml !== draft.yaml ||
+            data.review.fingerprint !== review.expected) {
+          setError('Reload and validate this revision to confirm its review status.');
+          return;
+        }
+        setMessage('Review updated.');
       } else if (action === 'page') {
         setStarts(nextStarts);
       } else if (exporting) {
@@ -392,7 +401,7 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
         </Field>
       } />
       <p className="muted">Saving updates a shared draft. The running model stays unchanged.
-        An operator reviews the downloaded YAML in Git, compiles the model and runs tests before deployment.</p>
+        Validate a saved change to submit it for review or check its status.</p>
       {!draft && error && (isRoleRefusal(error) ? <NoAccess compact /> :
         <ErrorState what="Could not load the draft" message={error} onRetry={() => load(name)} />)}
       {!draft && busy && <Skeleton lines={8} block />}
@@ -438,11 +447,11 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
       <div role="status">{busy || message}</div>
       {downloaded?.patch && saved && !stale && <section className="card model-editor-verify" aria-labelledby="patch-heading">
         <h2 id="patch-heading">Review the change in Git</h2>
-        <p>The patch changes only <code>cube/model/views/{name}.yml</code>. On a clean review branch
-          matching the original model, check that it applies before changing any files.</p>
+        <p>With Docker running and the platform built, verify the patch from the matching checkout.
+          The check compiles the view and compares queries with synthetic PostgreSQL data.</p>
+        <code>{`node scripts/check-model-patch.mjs "$HOME/Downloads/${downloaded.patch}"`}</code>
+        <p>To check the Git context alone, run</p>
         <code>{`git apply --check "$HOME/Downloads/${downloaded.patch}"`}</code>
-        <p>Replace the path if needed. If the check passes, use <code>git apply</code> with the same
-          file, inspect the diff and run the model checks. CubeBI does not commit or deploy this change.</p>
       </section>}
       {downloaded?.yaml && saved && !stale && <section className="card model-editor-verify" aria-labelledby="verify-heading">
         <h2 id="verify-heading">Verify the downloaded draft</h2>
@@ -459,6 +468,10 @@ export default function ModelEditor({ draftGuard, tellUnsaved }) {
             or contacting an AI provider.</p>
         </details>
       </section>}
+      {saved && !stale && result?.review && result.original === draft.original && result.yaml === draft.yaml &&
+        result.revision === draft.revision && result.exportYaml &&
+        <ModelReview key={result.review.status} name={name} result={result} busy={!!busy}
+          decide={review => submit('review', [], review)} />}
       {!stale && Array.isArray(result?.previewMembers) && result.previewMembers.length > 0 &&
         <DraftQueryPreview key={JSON.stringify([name, result.previewMembers])}
           view={name} members={result.previewMembers} />}

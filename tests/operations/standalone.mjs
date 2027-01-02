@@ -19,6 +19,7 @@ import { chatSchedule } from '../tests/operations/chat-schedule.mjs';
 import { registerDeliveries } from './dist/routes/deliveries.js';
 import { modelFieldUses } from '../tests/operations/model-field-uses.mjs';
 import { modelHistory } from '../tests/operations/model-history.mjs';
+import { modelReviews } from '../tests/operations/model-review.mjs';
 import { registerModelDrafts } from './dist/routes/modelDrafts.js';
 import { deliveryHandler } from './dist/jobs/delivery.js';
 import { makeQueue, recover, tick, dispatch } from './dist/jobs/runner.js';
@@ -310,6 +311,7 @@ try{
   }
   await pool.query("DELETE FROM reports WHERE owner_sub='impact'");
   await modelHistory({pool,request,owner});
+  await modelReviews({pool,request,owner});
   console.log('Both view aliases, SQL hints, bounded linked reports, nested drafts, published tiles, controls and paged impact passed.');
   const body={form:{every:'day',time:'09:15',timeZone:'Asia/Dhaka'},email:true,prompt:'What changed?'};
   const run=async()=>{

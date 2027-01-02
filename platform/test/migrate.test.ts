@@ -163,6 +163,7 @@ describe('readMigrations', () => {
       '0042_dashboard_csv.sql',
       '0043_dashboard_readers.sql',
       '0044_model_draft_audit.sql',
+      '0045_model_reviews.sql',
     ]);
   });
 

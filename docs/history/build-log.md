@@ -11804,3 +11804,9 @@ The [downloaded view check](/guide/semantic-model#compile-a-downloaded-view) pre
 The [standalone upgrade instructions](/runbooks/standalone#enable-scheduled-ai-on-a-development-copy) stopped at migration 0042. The worker needs the reader list from 0043 and model draft saves need the audit action from 0044. The [recovery query](/runbooks/version-upgrade#reconcile-delivery-receipts) previously checked only the report email flag, which is always off for dashboard reminders and attachments.
 
 On disposable PostgreSQL 16, the query ran on schemas 0032, 0033 and 0044 and stopped on 0042. Twelve synthetic cases covered report links, Inbox reminders, PDF, PNG, CSV and deliveries without email. No schedules were created or messages sent. Confirm actual receipts separately before resuming dispatch.
+
+## 2027-01-02 · Standalone model review and Git candidates
+
+[Standalone Phase 5B](/roadmap/standalone#phase-5b-model-editing) adds a second administrator’s decision, an audit record for each transition and an operator command to compile an exact patch and create a local branch. Migration 0045 stores reviews by saved revision. A confirmed dependency blocks approval and publication across all pages. The impact check now catches saved alert measures after report edits and published widgets missing from the link index.
+
+On `82d33ee`, a disposable Git checkout produced a candidate with a renamed Sales member. The patch command and changed-view check both compiled it and checked seven identities against synthetic PostgreSQL. The worker copy covered simultaneous approvals, stale revisions, failed audit writes and dependencies added after approval. Both browser layouts passed. Review identified a possible mismatch between a pull request event and its test merge. CI uses the first parent of the checked-out merge. Deployment and R19 remain separate.

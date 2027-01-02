@@ -4,6 +4,7 @@ import type { Express } from 'express';
 import type pg from 'pg';
 import type { Config } from '../config.js';
 import { actorOf, writeRecord } from '../audit.js';
+import { modelReview } from '../modelReview.js';
 import { readModelHistory } from '../modelHistory.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
@@ -55,17 +56,24 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
     }
     const original = await readFile(new URL(base + name + '.yml', import.meta.url), 'utf8');
     const result = await inTransaction(pool, async (db) => {
-      if (req.method === 'PUT') await db.query('SELECT pg_advisory_xact_lock(73201,hashtext($1))', [name]);
+      const body = req.body as { yaml?: unknown; revision?: unknown; after?: unknown; review?: unknown } | undefined;
+      const decision = body?.review;
+      if (
+        decision !== undefined &&
+        (req.method !== 'POST' || body?.after !== undefined || Object.keys(body ?? {}).length !== 3)
+      )
+        throw new HttpError(400, 'Review a saved draft separately');
+      if (req.method === 'PUT' || decision !== undefined)
+        await db.query('SELECT pg_advisory_xact_lock(73201,hashtext($1))', [name]);
       const current = (
-        await db.query<{ source: string; revision: number }>(
-          'SELECT source,revision FROM model_drafts WHERE name=$1 ORDER BY revision DESC LIMIT 1',
+        await db.query<{ source: string; revision: number; author_sub: string }>(
+          'SELECT source,revision,author_sub FROM model_drafts WHERE name=$1 ORDER BY revision DESC LIMIT 1',
           [name],
         )
       ).rows[0];
       let revision = current?.revision ?? 0;
       if (req.method === 'GET' || req.method === 'HEAD')
         return { original, yaml: current?.source ?? original, revision };
-      const body = req.body as { yaml?: unknown; revision?: unknown; after?: unknown } | undefined;
       if (!body || typeof body.yaml !== 'string' || !Number.isSafeInteger(body.revision))
         throw new HttpError(400, 'Expected YAML and revision');
       if (body.revision !== revision) throw new HttpError(409, 'Reload the newer draft before continuing');
@@ -76,6 +84,12 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
       } catch (e) {
         throw new HttpError(400, e instanceof Error ? e.message : 'Invalid view');
       }
+      const canExport = req.method === 'POST' && !after && current?.source === body.yaml && draft.yaml === body.yaml;
+      const reviewable = canExport && current && draft.exportYaml !== original;
+      if (decision !== undefined && !reviewable) throw new HttpError(400, 'Review a saved change to this view');
+      const review = reviewable
+        ? await modelReview(db, actorOf(res), name, current, original, draft, decision)
+        : undefined;
       const impact = await contentImpact(db, draft.removed, after, config.provider.issuer);
       if (req.method === 'PUT') {
         const inserted = await db.query(
@@ -87,8 +101,8 @@ export function registerModelDrafts(app: Express, pool: pg.Pool, config: Config)
       }
       // Return both sides of a review patch from the same validation. A
       // continued page, unsaved edit or PUT is never an export operation.
-      const canExport = req.method === 'POST' && !after && current?.source === body.yaml && draft.yaml === body.yaml;
       return {
+        review,
         yaml: draft.yaml,
         added: draft.added,
         previewMembers: draft.previewMembers,
