@@ -1,5 +1,6 @@
 import Button from '../ui/Button.jsx';
 import { useEffect, useState } from 'react';
+import { aiProviderName } from '../components/aiProvider.js';
 import { api } from '../api.js';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
@@ -59,6 +60,27 @@ function Row({ row }) {
   );
 }
 
+function AiStatus() {
+  const [status, setStatus] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/api/admin/ai', { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setStatus(data ?? {}); })
+      .catch(() => { if (!controller.signal.aborted) setStatus({}); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <div role="status" className="card">
+      {!status ? 'Checking AI settings…'
+        : status.enabled === false ? <><strong>AI is disabled.</strong> Chat is unavailable. You can still review past usage.</>
+        : status.enabled === true ? <><strong>AI is enabled.</strong> CubeBI is configured to use {aiProviderName(status.aiProvider)}. Connection not tested.</>
+        : <>AI status unavailable. <Button onClick={() => { setStatus(null); setAttempt(n => n + 1); }}>Retry status</Button></>}
+    </div>
+  );
+}
+
 export default function AiUsage() {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -87,6 +109,7 @@ export default function AiUsage() {
   return (
     <div className="page wide">
       <PageHeader title={strings.title} />
+      <AiStatus />
       <p className="muted">{strings.intro}</p>
       {error && <ErrorState what={strings.failed} message={error} onRetry={() => setAttempt((n) => n + 1)} />}
       {loading && <Skeleton lines={6} block />}

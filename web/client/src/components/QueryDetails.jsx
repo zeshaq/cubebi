@@ -48,6 +48,7 @@ export default function QueryDetails({ row, onClose }) {
 
   return (
     <SidePanel
+      modalOnPhone
       open
       focusKey={row.id}
       title={strings.title}

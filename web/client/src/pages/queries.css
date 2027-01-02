@@ -1,0 +1,13 @@
+#query-filters[hidden] { display: none; }
+.query-filter-summary, .query-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.query-filter-summary button, .query-list button { flex: none; min-height: 40px; }
+.query-list { margin: 0; padding: 0; list-style: none; }
+.query-list li { justify-content: space-between; line-height: 1.5; padding: var(--space-3) 0; }
+.query-list li + li { border-top: 1px solid var(--hairline); }
+.query-list li:first-child { padding-top: 0; }
+.query-list li:last-child { padding-bottom: 0; }
