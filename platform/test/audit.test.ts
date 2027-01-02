@@ -52,6 +52,14 @@ const TYPES_MIGRATION = new URL('../migrations/0008_folders.sql', import.meta.ur
 /** A valid detail of a move, and of a grant. */
 const MOVED = { from_folder_id: null, to_folder_id: 4 };
 const GRANTED = { principal_type: 'group', principal: 'made-up group', level: 'full', previous_level: null };
+const MODEL_REVISION = { view: 'sales', revision: 17 };
+const MODEL_ACTIONS = [
+  'model.draft.save',
+  'model.review.submit',
+  'model.review.approve',
+  'model.review.reject',
+  'model.review.publish',
+] as const;
 
 /** A valid input for each action. */
 const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
@@ -83,7 +91,11 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'chat.schedule.save': { actor: ACTOR, action: 'chat.schedule.save' },
   'chat.schedule.delete': { actor: ACTOR, action: 'chat.schedule.delete' },
   'chat.schedule.now': { actor: ACTOR, action: 'chat.schedule.now' },
-  'model.draft.save': { actor: ACTOR, action: 'model.draft.save', detail: { view: 'sales', revision: 17 } },
+  'model.draft.save': { actor: ACTOR, action: 'model.draft.save', detail: MODEL_REVISION },
+  'model.review.submit': { actor: ACTOR, action: 'model.review.submit', detail: MODEL_REVISION },
+  'model.review.approve': { actor: ACTOR, action: 'model.review.approve', detail: MODEL_REVISION },
+  'model.review.reject': { actor: ACTOR, action: 'model.review.reject', detail: MODEL_REVISION },
+  'model.review.publish': { actor: ACTOR, action: 'model.review.publish', detail: MODEL_REVISION },
   'chat.delete-all': { actor: ACTOR, action: 'chat.delete-all', detail: { count: 0 } },
   'ai.check': { actor: ACTOR, action: 'ai.check', detail: {} },
   'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
@@ -145,8 +157,9 @@ const refusedFor = (input: AuditInput): string => {
   }
 };
 
-it('records the view and revision of a draft save, refusing YAML, private text and invalid identities', () => {
-  const input = VALID['model.draft.save'];
+it.each(MODEL_ACTIONS)('%s records only the view and revision', (action) => {
+  const input = VALID[action];
+  expect(() => auditRecord({ ...input, objectId: 1 })).toThrow(AuditRecordRefused);
   for (const view of ['sales', 'orders_overview'])
     expect(auditRecord({ ...input, detail: { view, revision: 1 } }).detail).toEqual({ view, revision: 1 });
   for (const detail of [
@@ -154,6 +167,8 @@ it('records the view and revision of a draft save, refusing YAML, private text a
     { view: 'sales', revision: 0 },
     { view: 'sales', revision: '1' },
     { view: 'sales', revision: 1, yaml: 'private text' },
+    { view: 'sales', revision: 1, fingerprint: 'a'.repeat(64) },
+    { view: 'sales', revision: 1, reviewed_by: 'made-up-sub' },
     { view: 'sales' },
     { revision: 1 },
   ]) {
@@ -162,15 +177,21 @@ it('records the view and revision of a draft save, refusing YAML, private text a
 });
 
 describe('the lists', () => {
-  it('the actions and object types match 0044 and retain those of earlier migrations', async () => {
+  it('the actions and object types match 0045 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    const latest = await readFile(new URL('../migrations/0044_model_draft_audit.sql', import.meta.url), 'utf8');
+    const latest = await readFile(new URL('../migrations/0045_model_reviews.sql', import.meta.url), 'utf8');
+    const draftIndex = AUDIT_ACTIONS.indexOf('model.draft.save');
+    expect(AUDIT_ACTIONS.slice(draftIndex, draftIndex + MODEL_ACTIONS.length)).toEqual(MODEL_ACTIONS);
+    const drafts = await readFile(new URL('../migrations/0044_model_draft_audit.sql', import.meta.url), 'utf8');
+    const draftActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(drafts)?.[1] ?? '';
+    const beforeReviews = AUDIT_ACTIONS.filter((a) => !a.startsWith('model.review.'));
+    expect([...draftActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeReviews);
     const readers = await readFile(new URL('../migrations/0043_dashboard_readers.sql', import.meta.url), 'utf8');
     const readerActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(readers)?.[1] ?? '';
-    const beforeHistory = AUDIT_ACTIONS.filter((a) => a !== 'model.draft.save');
+    const beforeHistory = beforeReviews.filter((a) => a !== 'model.draft.save');
     expect([...readerActions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(beforeHistory);
     const chat = await readFile(new URL('../migrations/0039_chat_schedule.sql', import.meta.url), 'utf8');
     const chatActions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(chat)?.[1] ?? '';
@@ -317,6 +338,10 @@ describe('auditRecord: every action and its detail keys', () => {
       'chat.schedule.delete': 'ok - ',
       'chat.schedule.now': 'ok - ',
       'model.draft.save': 'ok - view,revision',
+      'model.review.submit': 'ok - view,revision',
+      'model.review.approve': 'ok - view,revision',
+      'model.review.reject': 'ok - view,revision',
+      'model.review.publish': 'ok - view,revision',
       'chat.delete-all': 'ok - count',
       'folder.create': 'ok folder ',
       'folder.update': 'ok folder ',

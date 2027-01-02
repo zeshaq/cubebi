@@ -94,6 +94,10 @@ export const AUDIT_ACTIONS = [
   'chat.schedule.delete',
   'chat.schedule.now',
   'model.draft.save',
+  'model.review.submit',
+  'model.review.approve',
+  'model.review.reject',
+  'model.review.publish',
   'refused',
   'view-as.start',
   'view-as.stop',
@@ -186,6 +190,7 @@ const GRANT: ActionSpec['detail'] = {
   level: 'level-or-null',
   previous_level: 'level-or-null',
 };
+const MODEL_REVISION: ActionSpec['detail'] = { view: 'model-view', revision: 'id' };
 
 /** Per action: its fixed outcome and object type, and its detail keys (plan 1.7 package 1, step 2). */
 export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
@@ -239,7 +244,11 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'chat.schedule.save': { outcome: 'ok', objectType: null, detail: {} },
   'chat.schedule.delete': { outcome: 'ok', objectType: null, detail: {} },
   'chat.schedule.now': { outcome: 'ok', objectType: null, detail: {} },
-  'model.draft.save': { outcome: 'ok', objectType: null, detail: { view: 'model-view', revision: 'id' } },
+  'model.draft.save': { outcome: 'ok', objectType: null, detail: MODEL_REVISION },
+  'model.review.submit': { outcome: 'ok', objectType: null, detail: MODEL_REVISION },
+  'model.review.approve': { outcome: 'ok', objectType: null, detail: MODEL_REVISION },
+  'model.review.reject': { outcome: 'ok', objectType: null, detail: MODEL_REVISION },
+  'model.review.publish': { outcome: 'ok', objectType: null, detail: MODEL_REVISION },
   refused: { outcome: 'refused', objectType: 'route', detail: { role: 'role' } },
   'view-as.start': {
     outcome: 'ok',
