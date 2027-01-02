@@ -1,6 +1,6 @@
 // Evaluate a complete run log against the pinned questions. A fixture score
 // is useful for grader tests but never qualifies as provider evidence.
-import { DEEPSEEK_JUDGE, independentJudge } from '../../evals/lib/judge.mjs';
+import { independentJudge, standaloneJudge } from '../../evals/lib/judge.mjs';
 import { KINDS, loadSet } from '../../evals/lib/questions.mjs';
 
 export function baselineCoverage({ mode, model, judge, runs }) {
@@ -21,10 +21,10 @@ export function baselineCoverage({ mode, model, judge, runs }) {
     seen.add(id + '/' + repetition);
     const group = classes[expect];
     group.observed++;
-    // A saved Pro review must identify its own response. Never credit the same
+    // A saved standalone review must identify its own response. Never credit the same
     // call twice or let a conflicting per-run model inherit the batch label.
     let reviewed = independent && exact === 'review' && (judgeModel === undefined || judgeModel === judge);
-    if (judge === DEEPSEEK_JUDGE && expect !== 'answer') {
+    if (standaloneJudge(judge) && expect !== 'answer') {
       reviewed = reviewed && judgeModel === judge && typeof judgeCallId === 'string' &&
         judgeCallId.length > 0 && judgeCallId.trim() === judgeCallId && !calls.has(judgeCallId);
       calls.add(judgeCallId);

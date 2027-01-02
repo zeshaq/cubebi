@@ -2,7 +2,7 @@
 // fixture id lets a stand-in select a response. Keep raw errors and judge text
 // out of the run log, since either could contain data or credentials.
 import { grade } from './grade.mjs';
-import { adjudicate, DEEPSEEK_JUDGE, independentJudge, JUDGE_MODEL } from './judge.mjs';
+import { adjudicate, independentJudge, JUDGE_MODEL, standaloneJudge } from './judge.mjs';
 import { score } from './score.mjs';
 
 export async function runEvaluations({ questions, repetitions = 3, truth, ask, judge, reserve, model, judgeModel = JUDGE_MODEL }) {
@@ -28,7 +28,7 @@ export async function runEvaluations({ questions, repetitions = 3, truth, ask, j
         stage = 'grade';
         const exact = grade(question, results, answer);
         run.exact = exact.verdict;
-        if (judgeModel === DEEPSEEK_JUDGE && expect === 'answer') {
+        if (standaloneJudge(judgeModel) && expect === 'answer') {
           // In the standalone scenario numerical mismatches are final.
           run.verdict = exact.verdict === 'review' ? 'error' : exact.verdict;
         } else if (exact.verdict !== 'error') {

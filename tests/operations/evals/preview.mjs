@@ -1,9 +1,10 @@
 // Both CLI paths use the same scenario. A numerical mismatch can reach
-// Sonnet under the original rubric but never the standalone Pro judge.
+// Sonnet under the original rubric but never a standalone judge.
 import { estimateBreakdown } from '../../evals/lib/cost.mjs';
 
 export function plan(questions, repetitions, provider) {
-  const reviewQuestions = questions.filter(q => provider !== 'deepseek' || q.expect !== 'answer').length;
+  const standalone = provider === 'deepseek' || provider === 'openai';
+  const reviewQuestions = questions.filter(q => !standalone || q.expect !== 'answer').length;
   return estimateBreakdown({ questions: questions.length, reviewQuestions, repetitions, provider });
 }
 
