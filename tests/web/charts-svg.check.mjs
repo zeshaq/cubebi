@@ -45,7 +45,10 @@ const longTeam = 'North central region including all overseas territories and di
 const grouped = example(1, 2, [[longCategory, longTeam, 3650], ['Business', 'West', 4750]]);
 const titled = { category: { title: 'Full name of the business division' }, value: { title: 'Sales over the whole financial year' } };
 
+const channels = ['Web', 'Mobile app', 'Marketplace', 'Store'];
+const orders = example(1, 1, channels.map((name, i) => [name, [7454, 5058, 1987, 1125][i]]));
 const cases = [
+  ['bar', orders],
   ['hbar', grouped, titled],
   ['bar', grouped, titled],
   ['pie', example(1, 1, [['East', 4], ['West', 3]])],
@@ -69,6 +72,14 @@ for (const [id, sample, options = {}] of cases) {
     const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: theme === 'light' ? 800 : 360, height: 300 });
     try {
       chart.setOption({ ...fitDrawing(option, 300), animation: false });
+      if (sample === orders) {
+        for (const width of [800, 260, 320, 360, 800]) {
+          chart.resize({ width, height: 300 });
+          const svg = chart.renderToSVGString();
+          for (const label of channels) assert.ok(svg.includes(label), label + ' at ' + width);
+          assert.equal(chart.getOption().xAxis[0].axisLabel.rotate, width === 800 ? 0 : 40);
+        }
+      }
       if (sample === grouped) {
         const horizontal = id === 'hbar';
         for (const width of [800, 260, 360, 800]) {

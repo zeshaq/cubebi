@@ -24,13 +24,20 @@ export default async function explore(t) {
     t.equal([await page.text('h1'), await page.text('.explore-result .empty-state')], ['New report', EMPTY], 'the title and the empty result');
     const names = await page.tabOrder();
     const shell = shellNames(t, USER);
-    t.names(names.slice(0, shell.length + 2), [...shell, 'View', 'Search fields'], 'the Tab order up to the search');
-    // The fields stand between the search and the page's header; each says its kind.
-    const fields = names.slice(shell.length + 2, names.indexOf('Reports', shell.length + 2));
-    t.ok(fields.length > 5 && fields.every((n) => /\((number|text|time|yes or no)\)$/.test(n)), `the fields of the Tab order: ${fields.join(', ')}`);
-    t.names(names.slice(shell.length + 2 + fields.length), [
-      'Reports', 'Save report', 'Results', 'Design', 'Fields', '+ Add filter', 'Sort by', 'Row limit',
-    ], 'the Tab order after the fields');
+    if (t.narrow) {
+      t.names(names.slice(0, shell.length + 9), [...shell, 'Fields', 'Design', 'Preview', 'Reports', 'Save report',
+        'Results', 'Hide fields', 'View', 'Search fields'], 'mobile shortcuts and preview precede fields');
+      t.ok(await page.eval(() => document.querySelector('.page-actions button').getBoundingClientRect().bottom < innerHeight),
+        'save is in the initial viewport');
+    } else {
+      t.names(names.slice(0, shell.length + 2), [...shell, 'View', 'Search fields'], 'the Tab order up to the search');
+      // The fields stand between the search and the page's header; each says its kind.
+      const fields = names.slice(shell.length + 2, names.indexOf('Reports', shell.length + 2));
+      t.ok(fields.length > 5 && fields.every((n) => /\((number|text|time|yes or no)\)$/.test(n)), `the fields of the Tab order: ${fields.join(', ')}`);
+      t.names(names.slice(shell.length + 2 + fields.length), [
+        'Reports', 'Save report', 'Results', 'Design', 'Fields', '+ Add filter', 'Sort by', 'Row limit',
+      ], 'the Tab order after the fields');
+    }
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'new');

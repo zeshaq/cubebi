@@ -5,8 +5,16 @@ function cartesianLayout(option, height, horizontal) {
   const { grid, xAxis, yAxis } = option;
   const plot = height - grid.top - grid.bottom - 24 - (xAxis.name ? 24 : 0);
   const ticks = plot < 40 ? 1 : Math.max(2, Math.min(5, Math.floor(plot / 24)));
+  // Keep short sets of column labels readable when ECharts would skip alternate ticks.
+  // Reset interval and angle explicitly because media overrides merge on resize.
+  const smallSet = !horizontal && height >= 220 && xAxis.data?.length <= 4 &&
+    option.series?.some(s => s.type === 'bar') && xAxis.data.every(label => String(label).length <= 12);
   function layout(labelWidth, legendWidth, splits, titleWidth) {
-    const category = { axisLabel: { width: labelWidth, overflow: 'truncate' } };
+    const tilt = smallSet && labelWidth < 100 && xAxis.data.some(label => String(label).length > 5);
+    const category = { axisLabel: {
+      width: tilt ? 90 : labelWidth, overflow: 'truncate',
+      ...(smallSet && { interval: 0, rotate: tilt ? 40 : 0 }),
+    } };
     return {
       xAxis: {
         ...(horizontal ? { splitNumber: splits } : category),

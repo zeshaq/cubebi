@@ -84,6 +84,16 @@ function Settings({ kind, id, onClose, onChanged, unpublished }) {
   const [results, setResults] = useState([]);
   const active = useRef(null);
   const path = grantsPath(kind, id);
+  const addControls = useRef(null);
+
+  // Disabling the fieldset during a request can leave focus on the body.
+  // Restore it only if the person has not moved to another control.
+  useEffect(() => {
+    const fields = addControls.current;
+    if (busy || document.activeElement !== document.body || !fields?.closest('dialog[open]')) return;
+    const next = fields.querySelector('select') || fields.querySelector('input:not([type=radio])');
+    next?.focus();
+  }, [busy, found]);
 
   // Serialize lookups and changes. Only the current panel may display an answer.
   const run = async (key, work) => {
@@ -202,7 +212,7 @@ function Settings({ kind, id, onClose, onChanged, unpublished }) {
   const runWaiting = () => waiting?.run();
 
   return (
-    <SidePanel open title={strings.title} onClose={() => { if (!busy || waiting || busy === 'load') onClose(); }}>
+    <SidePanel open modalOnPhone title={strings.title} onClose={() => { if (!busy || waiting || busy === 'load') onClose(); }}>
       {unpublished && <p role="note">People with view access can open this dashboard after the first publication.</p>}
       <p className="muted small">{strings.dataNote}</p>
       {kind === 'folder' && <p className="muted small">{strings.folderNote}</p>}
@@ -240,7 +250,7 @@ function Settings({ kind, id, onClose, onChanged, unpublished }) {
           )}
           {data.grants?.map(renderReportsNotShared)}
           {data.inherited?.filter((g) => !data.grants.some((entry) => entry.principal_type === g.principal_type && entry.principal === g.principal)).map(renderReportsNotShared)}
-          <fieldset className="share-add" disabled={Boolean(busy)}>
+          <fieldset ref={addControls} className="share-add" disabled={Boolean(busy)}>
             <legend>{strings.add}</legend>
             <div className="row" role="group" aria-label={strings.type}>
               {[['person', strings.person], ['group', strings.group], ['everyone', strings.everyone]].map(([value, label]) => (

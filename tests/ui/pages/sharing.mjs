@@ -52,8 +52,26 @@ export default async function sharing(t) {
       t.equal((await ask(reader, 'GET', path)).status, 403, 'the private dashboard');
       await owner.goto(address);
       await share(owner);
+      if (t.narrow) {
+        t.equal(await owner.active(), 'Close panel', 'initial Share focus');
+        await owner.press('Tab', { shift: true });
+        t.ok(await owner.eval(() => document.activeElement.matches('.share-add input:not([type=radio])')), 'wrap to username');
+        await owner.press('Tab');
+        t.equal(await owner.active(), 'Close panel', 'skip disabled Find and wrap');
+        await owner.press('Escape');
+        await owner.waitFor(() => !document.querySelector('.side-panel'), 'close Share');
+        t.equal(await owner.active(), 'Share', 'return to opener');
+        await share(owner);
+      }
       await owner.fill('.share-add input:not([type="radio"])', 'demo-viewer');
       await owner.press('Enter');
+      if (t.narrow) {
+        await owner.waitFor(() => document.activeElement.matches('.share-add select'), 'focus on the access choice');
+        await owner.press('Tab');
+        t.equal(await owner.active(), 'Share', 'lookup result action');
+        await owner.press('Tab');
+        t.equal(await owner.active(), 'Close panel', 'wrap after a lookup');
+      }
       await panelButton(owner, 'Share');
       await contains(owner, 'Let them view these 2 reports');
       await owner.settled();

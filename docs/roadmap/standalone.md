@@ -18,7 +18,9 @@ The [shared Phase 1](phase-1-identity-content#phase-1-verification) still requir
 
 The first post-RC1 batch updates [Number comparisons](/reference/charts/recommendation#number-comparisons).
 Tiles explain unavailable measures and excluded dates, and omit changes across partial periods.
-Mobile sharing and chart labels remain follow-ups.
+The second batch adds [mobile report shortcuts](/guide/getting-started#edit-a-saved-query-in-explore),
+keeps keyboard focus in full-screen Share and fits small sets of column labels on narrow screens.
+Query history, model search and administration remain follow-ups.
 
 ## Phase 3 Chat
 
