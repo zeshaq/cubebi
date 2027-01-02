@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { contentImpact } from '../src/modelImpact.js';
+import { contentImpact, hasBlockingImpact } from '../src/modelImpact.js';
 
 function client(rows: object[]) {
   const calls: unknown[] = [];
@@ -81,8 +81,18 @@ test('impact keeps the lookahead row and its details off the page', async () => 
   assert.equal(result.affectedDetails['report:109'], undefined);
 });
 
+test('blocking impact returns only a boolean from one scan with just the removed fields', async () => {
+  const removed = ['sales.city', 'sales.revenue'] as const;
+  for (const blocking of [false, true]) {
+    const { db, calls } = client([{ blocking, id: 12, issuer: 'private issuer', statement: 'private SQL' }]);
+    assert.equal(await hasBlockingImpact(db, removed), blocking);
+    assert.deepEqual(calls, ['SET LOCAL jit = off', [removed]]);
+  }
+});
+
 test('impact skips the scan when no fields were removed', async () => {
   const { db, calls } = client([]);
+  assert.equal(await hasBlockingImpact(db, []), false);
   assert.deepEqual(await contentImpact(db, [], null, 'site'), {
     affected: [],
     affectedDetails: {},
