@@ -181,7 +181,7 @@ async function trial(question,repetition,results) {
       }});
     if (run.verdict !== 'pass') console.error('Review miss',id,repetition,run.exact,run.verdict);
   }
-  send({evidence:{run,started,received,answer,review,exact,usage,
+  send({evidence:{run,started,received,answer,review,exact,usage,results,
     queries:frames.filter(f=>f.t==='result' && f.name==='query').map(f=>({sql:f.input.sql,result:f.result,isError:f.isError}))}});
   return run;
 }
