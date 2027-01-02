@@ -33,6 +33,11 @@ who sees which of its rows and which measures are masked. The two view files are
 ## Data model page
 
 Developers and Admins can open **Data model** (`#/model`) to search for a view or member by name or description.
+Search for `revenue` to see matching members first. The count includes direct matches in member names,
+titles and descriptions. If the view itself matches, expand **View matches** to browse its remaining members.
+Use a qualified name such as `sales.revenue` to narrow the search to a specific member.
+Member type and **Used in reports** apply to both groups.
+
 Choose a member type to narrow the results. Expand a member's usage to open a saved report or a published
 dashboard that includes it. You need access to both the report and the dashboard for a dashboard link to appear.
 

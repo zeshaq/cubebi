@@ -5,6 +5,10 @@ This requires `query-log.read`. It covers queries across users, including querie
 
 ## Find a query
 
+On a phone, each entry shows the local time, status, duration, user and API. Open **Details** for queue
+wait, cache hit and other recorded information. Open **Filters** to change the search. Applying a valid
+search closes the filters and leaves the applied values visible above the results.
+
 Choose **Apply** to see up to 100 matching records, newest first. All filters must match. **Refresh** repeats the
 last search. **Reset** clears the filters. Narrow the time window to find an older record.
 

@@ -17,3 +17,6 @@
   .model-view .data-table td { display: block; border: 0; padding: 3px 0; }
   .model-view .data-table td:first-child { font-weight: 600; }
 }
+.model-view mark { background: var(--wash); color: var(--ink); font-weight: 600; }
+.model-related { margin-top: var(--space-3); }
+.model-related > summary { padding: var(--space-2) 0; }

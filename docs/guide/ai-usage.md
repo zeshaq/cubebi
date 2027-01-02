@@ -2,6 +2,13 @@
 
 Administrators can open **AI usage** to review recorded model use, the [row cap](/guide/ai-and-your-data#row-limits) and chat retention. The page groups calls by UTC calendar date and by the caller's subject. It includes the last 30 UTC calendar days, 50 rows per page. It does not show prompts, answers, query data or authentication tokens.
 
+## AI status
+
+The status at the top reports whether AI is enabled and which provider is configured.
+Opening this page reads local settings without contacting a provider. **Retry status** repeats that read
+if the settings are unavailable. Historical usage remains visible even when AI is disabled.
+For a separate connection test, see [AI check](/guide/ai-check) and review the data and cost before running it.
+
 ## Reading the figures
 
 Each row covers one subject on one UTC date. The daily boundary is midnight UTC, and the monthly boundary is the first day of a UTC calendar month.

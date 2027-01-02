@@ -20,7 +20,9 @@ The first post-RC1 batch updates [Number comparisons](/reference/charts/recommen
 Tiles explain unavailable measures and excluded dates, and omit changes across partial periods.
 The second batch adds [mobile report shortcuts](/guide/getting-started#edit-a-saved-query-in-explore),
 keeps keyboard focus in full-screen Share and fits small sets of column labels on narrow screens.
-Query history, model search and administration remain follow-ups.
+The third batch separates [member and view matches](/guide/semantic-model#data-model-page),
+puts [query details](/guide/query-history#find-a-query) within reach on phones and shows
+[AI configuration status](/guide/ai-usage#ai-status) alongside usage. First-time schedule wording remains a follow-up.
 
 ## Phase 3 Chat
 

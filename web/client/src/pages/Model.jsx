@@ -1,6 +1,7 @@
 import AiCheck from '../components/AiCheck.jsx';
 import { useEffect, useState } from 'react';
 import { api, can, currentMe, loadMeta } from '../api.js';
+import { kinds, searchModel } from '../components/modelSearch.js';
 import { usageIndex } from '../components/modelUsage.js';
 import { catalogueUrl } from '../components/catalogue.js';
 import ModelUses from '../components/ModelUses.jsx';
@@ -14,9 +15,16 @@ import Skeleton from '../ui/Skeleton.jsx';
 import './model.css';
 
 const catalogue = catalogueUrl(import.meta.env.VITE_DATAMESH_CATALOGUE_URL);
-const kinds = { measures: 'Measures', dimensions: 'Dimensions', segments: 'Segments' };
 
-function Members({ title, list, uses }) {
+function Match({ text, needle }) {
+  if (!text || !needle) return text;
+  const start = text.toLowerCase().indexOf(needle);
+  if (start < 0) return text;
+  const end = start + needle.length;
+  return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>;
+}
+
+function Members({ title, list, uses, needle }) {
   return (
     <>
       <h3>{title}</h3>
@@ -26,10 +34,10 @@ function Members({ title, list, uses }) {
         <tbody>
           {list.map(m => (
             <tr key={m.name}>
-              <td>{m.shortTitle || m.title || m.name}</td>
-              <td><code>{m.name}</code></td>
+              <td><Match text={m.shortTitle || m.title || m.name} needle={needle} /></td>
+              <td><code><Match text={m.name} needle={needle} /></code></td>
               <td>{m.aggType || m.type}{m.format ? ` · ${m.format}` : ''}</td>
-              <td className="muted">{m.description || ''}</td>
+              <td className="muted"><Match text={m.description} needle={needle} /></td>
               <td>{uses ? <ModelUses member={m.name} {...uses.get(m.name)} /> : 'Unavailable'}</td>
             </tr>
           ))}
@@ -58,17 +66,7 @@ export default function Model({ admin }) {
     return () => controller.abort();
   }, [attempt]);
 
-  const needle = search.trim().toLowerCase();
-  const matches = row => [row.name, row.shortTitle, row.title, row.description].some(s => String(s ?? '').toLowerCase().includes(needle));
-  const views = (data?.views || []).map(view => {
-    const byView = matches(view);
-    const groups = Object.keys(kinds).filter(key => !kind || key === kind).map(key => ({
-      title: kinds[key],
-      list: (view[key] || []).filter(m => (byView || matches(m)) && (!usedOnly || !data.uses || data.uses.has(m.name))),
-    })).filter(g => g.list.length);
-    return { view, groups };
-  }).filter(v => v.groups.length);
-  const count = views.flatMap(v => v.groups).reduce((n, g) => n + g.list.length, 0);
+  const { results, count, needle } = searchModel(data?.views || [], { search, kind, usedOnly, uses: data?.uses });
 
   return (
     <div className="page wide">
@@ -98,14 +96,18 @@ export default function Model({ admin }) {
             <input type="checkbox" disabled={!data.uses} checked={Boolean(data.uses && usedOnly)} onChange={e => setUsedOnly(e.target.checked)} />
           </Field>
         </div>
-        <div role="status" className="muted small">{count} {count === 1 ? 'member' : 'members'} · {views.length} {views.length === 1 ? 'view' : 'views'}</div>
-        {!count && <EmptyState message={data.views.length ? 'No members match the current search and filters.' : 'No published views.'} action={(kind || search || usedOnly) &&
+        <div role="status" className="muted small">{count} {needle && 'matching '}{count === 1 ? 'member' : 'members'} · {results.length} {results.length === 1 ? 'view' : 'views'}</div>
+        {!results.length && <EmptyState message={data.views.length ? 'No members match the current search and filters.' : 'No published views.'} action={(kind || search || usedOnly) &&
           <Button onClick={() => { setSearch(''); setKind(''); setUsedOnly(false); }}>Clear filters</Button>} />}
-        {views.map(({ view, groups }) => (
+        {results.map(({ view, groups, related, extra }) => (
           <section key={view.name} className="card model-view">
-            <h2>{view.title} <code className="muted small">{view.name}</code></h2>
-            {view.description && <p className="muted">{view.description}</p>}
-            {groups.map(g => <Members key={g.title} {...g} uses={data.uses} />)}
+            <h2><Match text={view.title} needle={needle} /> <code className="muted small"><Match text={view.name} needle={needle} /></code></h2>
+            {view.description && <p className="muted"><Match text={view.description} needle={needle} /></p>}
+            {groups.map(g => <Members key={g.title} {...g} uses={data.uses} needle={needle} />)}
+            {extra > 0 && <details className="model-related" key={JSON.stringify([needle, kind, usedOnly])}>
+              <summary>View matches · Show {extra} {groups.length ? 'other ' : ''}{extra === 1 ? 'member' : 'members'}</summary>
+              {related.map(g => <Members key={g.title} {...g} uses={data.uses} />)}
+            </details>}
           </section>
         ))}
       </>}

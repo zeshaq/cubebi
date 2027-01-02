@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import useNarrow from '../ui/useNarrow.js';
+import './queries.css';
 import { api } from '../api.js';
 import QueryDetails from '../components/QueryDetails.jsx';
 import Button from '../ui/Button.jsx';
@@ -68,12 +70,33 @@ function address(filters) {
 const ms = (value) => (value == null || Number.isNaN(Number(value)) ? strings.none : `${value} ms`);
 const cache = (value) => (value === true ? strings.yes : value === false ? strings.no : strings.none);
 
+function QueryTime({ at }) {
+  return at && !Number.isNaN(new Date(at).getTime())
+    ? <time dateTime={at}>{new Date(at).toLocaleString()}</time>
+    : strings.none;
+}
+
+function CompactResults({ rows, onSelect }) {
+  return (
+    <ul className="query-list" aria-label={strings.title}>
+      {rows.map(row => (
+        <li key={row.id ?? row.request_id ?? row.at}>
+          <div>
+            <span className="small muted"><QueryTime at={row.at} /></span>
+            <div><strong>{row.status || strings.none}</strong> · {ms(row.duration_ms)}</div>
+            <span className="small muted">{row.username || row.user_sub || strings.none} · {row.api_type || strings.none}</span>
+          </div>
+          <Button aria-label={`${strings.details} ${row.id ?? ''}`.trim()} onClick={() => onSelect(row)}>{strings.details}</Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Row({ row, onSelect }) {
   return (
     <tr onClick={() => onSelect(row)}>
-      <td>{row.at && !Number.isNaN(new Date(row.at).getTime())
-        ? <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time>
-        : strings.none}</td>
+      <td><QueryTime at={row.at} /></td>
       <td>{row.username || row.user_sub || strings.none}</td>
       <td>{row.api_type || strings.none}</td>
       <td>{row.status || strings.none}</td>
@@ -86,25 +109,31 @@ function Row({ row, onSelect }) {
 }
 
 export default function Queries({ id }) {
+  const narrow = useNarrow();
+  const toggle = useRef(null);
+  const [expanded, setExpanded] = useState(false);
   const [filters, setFilters] = useState(START);
+  const [inputError, setInputError] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState(null);
   const [request, setRequest] = useState({ filters: START });
-  function search(wanted) {
+  const applied = Object.entries(request.filters).filter(([, value]) => value);
+  function search(wanted, collapse = false) {
+    const problem = validate(wanted);
+    setInputError(problem);
+    if (problem) return;
+    if (collapse && narrow) {
+      setExpanded(false);
+      toggle.current?.focus();
+    }
     setSelected(null);
     setRequest({ filters: wanted });
   }
 
   useEffect(() => {
     setResult(null);
-    const problem = id ? null : validate(request.filters);
-    if (problem) {
-      setError(problem);
-      setLoading(false);
-      return;
-    }
     const controller = new AbortController();
     const { signal } = controller;
     setError(null);
@@ -129,10 +158,19 @@ export default function Queries({ id }) {
         ? <Button href="#/queries">All queries</Button>
         : <Button onClick={() => search(request.filters)}>{strings.refresh}</Button>} />
       <p className="muted">{strings.intro}</p>
-      {!id && <form
+      {!id && narrow && (
+        <div className="query-filter-summary">
+          <Button ref={toggle} aria-expanded={expanded} aria-controls="query-filters"
+            onClick={() => setExpanded(!expanded)}>{strings.filters}{applied.length ? ` (${applied.length})` : ''}</Button>
+          {applied.length > 0 && <span className="small">
+            {applied.map(([key, value]) => `${strings[key]} ${value}`).join(' · ')}
+          </span>}
+        </div>
+      )}
+      {!id && <form id="query-filters" hidden={narrow && !expanded}
         className="card audit-filters"
         aria-label={strings.filters}
-        onSubmit={(e) => { e.preventDefault(); search(filters); }}
+        onSubmit={(e) => { e.preventDefault(); search(filters, true); }}
       >
         <Field label={strings.user}><input type="text" maxLength={255} {...bind('user')} /></Field>
         <Field label={strings.api}><input type="text" list="query-apis" maxLength={64} {...bind('api')} /></Field>
@@ -150,7 +188,8 @@ export default function Queries({ id }) {
         <Field label={strings.from}><input type="datetime-local" max={LATEST} {...bind('from')} /></Field>
         <Field label={strings.to}><input type="datetime-local" max={LATEST} {...bind('to')} /></Field>
         <Button type="submit" variant="primary">{strings.apply}</Button>
-        <Button type="button" onClick={() => { setFilters(START); search(START); }}>{strings.reset}</Button>
+        <Button type="button" onClick={() => { setFilters(START); search(START, true); }}>{strings.reset}</Button>
+        {inputError && <p role="alert" className="error">{inputError}</p>}
       </form>}
       {error && (isRoleRefusal(error)
         ? <NoAccess compact />
@@ -160,7 +199,7 @@ export default function Queries({ id }) {
         <div className="card">
           {result.length === 0
             ? <EmptyState message={id ? 'Query record unavailable.' : strings.empty} />
-            : (
+            : narrow ? <CompactResults rows={result} onSelect={setSelected} /> : (
               <div className="table-wrap">
                 <table className="data-table">
                   <caption className="visually-hidden">{strings.title}</caption>
