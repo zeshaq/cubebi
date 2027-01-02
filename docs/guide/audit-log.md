@@ -37,6 +37,8 @@ Every action and its details are in the [reference](/reference/configuration#aud
 
 On standalone installations, filter **Action** to `model.draft.save` to find the administrator, time, view and revision of a shared model draft save. The record excludes YAML and query results. Use [Revision history](/guide/semantic-model#review-earlier-drafts) in the model editor to see the changes. Earlier saves made before this action was added still appear in revision history.
 
+For [model review](/guide/semantic-model#review-and-publish-a-model-change), filter on `model.review.submit`, `model.review.approve`, `model.review.reject` or `model.review.publish`. Compare the actor, view and revision across records. Publication means an administrator released the candidate for Git review. Git commits, merges and deployments have their own histories.
+
 Viewing, validating or loading a revision into the editor leaves the shared draft unchanged. Only a successful **Save draft** records this action.
 
 ## What it does not say

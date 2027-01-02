@@ -209,9 +209,7 @@ jobs:
       - name: Compile changed standalone views and compare their scoped results with PostgreSQL
         if: github.event_name == 'pull_request'
         working-directory: .
-        env:
-          MODEL_BASE: ${{ github.event.pull_request.base.sha }}
-        run: bash tests/model-draft/changed.sh "$MODEL_BASE"
+        run: bash tests/model-draft/changed.sh "$(git rev-parse HEAD^1)"
 
       - name: Exercise job recovery, alerts and dashboard downloads delivered to disposable Mailpit
         working-directory: .
