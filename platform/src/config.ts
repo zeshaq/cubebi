@@ -854,10 +854,10 @@ function checkHttpsProvider(provider: ProviderSettings, localTls: boolean): void
   }
 }
 
-export type AiProvider = 'anthropic' | 'deepseek';
+export type AiProvider = 'anthropic' | 'deepseek' | 'openai';
 
 export function parseAiProvider(value: string | undefined): AiProvider {
   if (value === undefined || value === 'anthropic') return 'anthropic';
-  if (value === 'deepseek') return value;
-  throw new ConfigError('CUBEBI_AI_PROVIDER must be anthropic or deepseek');
+  if (value === 'deepseek' || value === 'openai') return value;
+  throw new ConfigError('CUBEBI_AI_PROVIDER must be anthropic, deepseek or openai');
 }

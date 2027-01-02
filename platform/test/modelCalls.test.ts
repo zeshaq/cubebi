@@ -42,3 +42,51 @@ it('prices DeepSeek Flash cache misses, hits and output separately at peak rates
   expect(parseUsage(record, 'anthropic')).toBeNull();
   expect(parseUsage(usage, 'deepseek')).toBeNull();
 });
+
+const mini = {
+  model: 'gpt-5.4-mini-2026-03-17',
+  inputTokens: 3,
+  outputTokens: 2,
+  cacheReadTokens: 15,
+  cacheWriteTokens: 0,
+  hourWriteTokens: 0,
+};
+
+it('prices OpenAI uncached input, cached input and output separately', () => {
+  const record = { ...usage, attempts: [{ ...mini, prompt: 'private', nanoUsd: 0 }] };
+  expect(parseUsage(record, 'openai')).toEqual({
+    attempts: [{ ...mini, nanoUsd: 12375 }],
+    model: mini.model,
+    input: 3,
+    output: 2,
+    read: 15,
+    write: 0,
+    duration: 20,
+    cost: '0.000012375',
+    reason: 'end_turn',
+  });
+  expect(parseUsage(record)).toBeNull();
+  expect(parseUsage(record, 'deepseek')).toBeNull();
+});
+
+it('accepts only one attempt with the pinned OpenAI model', () => {
+  for (const model of ['gpt-5.4-mini', 'gpt-5.4-mini-2026-03-18', 'deepseek-flash', row.model])
+    expect(parseUsage({ ...usage, attempts: [{ ...mini, model }] }, 'openai')).toBeNull();
+  expect(parseUsage({ ...usage, attempts: [] }, 'openai')).toBeNull();
+  expect(parseUsage({ ...usage, attempts: [mini, mini] }, 'openai')).toBeNull();
+});
+
+it('rejects OpenAI cache writes and missing or invalid counters', () => {
+  for (const change of [
+    { cacheWriteTokens: 1 },
+    { hourWriteTokens: 1 },
+    { cacheWriteTokens: 1, hourWriteTokens: 1 },
+    { inputTokens: -1 },
+    { outputTokens: 1.5 },
+    { cacheReadTokens: 10000001 },
+    { cacheReadTokens: undefined },
+    { cacheWriteTokens: '0' },
+    { hourWriteTokens: null },
+  ])
+    expect(parseUsage({ ...usage, attempts: [{ ...mini, ...change }] }, 'openai')).toBeNull();
+});
