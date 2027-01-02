@@ -11816,3 +11816,18 @@ On `82d33ee`, a disposable Git checkout produced a candidate with a renamed Sale
 [Build `b4a52e7`](https://github.com/zeshaq/cubebi/commit/b4a52e76072c2d066634398560d9e9cf80031045) passed [all 156 trials](/history/evals/2027-01-02-openai) after a first complete run missed seven numerical cases and two masked explanations. The agent now checks grouping fields when choosing examples. The runner verifies displayed rows, date windows, separate reviews and usage on a disposable warehouse. [ADR 0087](/decisions/0087-openai-evaluations) records the standalone threshold and the decision to keep local suggestions.
 
 OpenAI is opt-in. Migration 0046 keeps each schedule’s previous provider. The upgrade and worker tests checked that a switch requires fresh consent. Hosted CI checks the committed observations against the measured inputs. Live release testing remains separate.
+
+## 2027-01-02 · Standalone access and scheduled delivery checks {#standalone-access-and-delivery}
+
+The [tested build](https://github.com/zeshaq/cubebi/commit/b00559989d72c38c393daf4951f5f5ef10b68e11) from [PR 223](https://github.com/zeshaq/cubebi/pull/223) passed 211 startup checks on a disposable PostgreSQL installation. The first export used a private umask that prevented the database from reading its initialization scripts. [PR 224](https://github.com/zeshaq/cubebi/pull/224) corrected tracked file permissions inside the private copy. A second attempt ended during the API tests. A fresh copy on another worker completed the following checks.
+
+| Area | Results on `b005599` |
+|---|---|
+| API and sessions | 171 Node tests and 78 session cases passed. The server rejected requests without a current session. |
+| Data access | 388 authorization checks and 500 role checks passed. The 116 sharing and access checks included a restricted reader whose results had to differ from the owner’s rows and unmasked totals. |
+| Content and administration | 144 content permission, 65 audit and 83 View as checks passed. |
+| Browser | 352 checks passed across 19 files, in light and dark themes at 1,280 and 390 pixels. The content hash was unchanged after both API and browser tests. |
+
+The [CI run](https://github.com/zeshaq/cubebi/actions/runs/53281945291) also passed the application and Keycloak restore jobs and the upgrade from before migration 0007. The local worker tests covered owner disablement, revoked access, provider changes, failed notifications and daily alert recovery. In a separate network-isolated delivery check, Mailpit received the requested PDF, PNG and seven chart CSVs. Both rendered formats exercised seven chart queries and 19 masked margins. CSV country and return rate matched the database, and restricted gross margins stayed blank. No external address received mail.
+
+See [standalone verification](/roadmap/standalone) for the design decisions and remaining scope. The results apply to the local sample and its test identities. Deployment acceptance remains open.

@@ -132,7 +132,8 @@ providers. See the [backlog](backlog).
 
 ## Phase 1 verification
 
-For 1.8.3, check the [security evidence](/guide/security) against the exit criteria on this page.
+For the local part of 1.8.3, see the [standalone results](standalone#phase-1-identity-and-content).
+For the shared phase, check the [security evidence](/guide/security) against the exit criteria on this page.
 Record the rebuild, API and browser results for the same commit in the build log. Review the decision records
 for identity, row access, masking, sharing and audit. Confirm the private record for 1.8.11 with DataMesh
 before closing the phase. Keep environment details in that private record.

@@ -9,7 +9,7 @@ import RoadmapProgress from './RoadmapProgress.vue'
 
 # Roadmap progress
 
-These totals include DataMesh and the broader platform. See [standalone PostgreSQL progress](standalone) for local model editing and release preparation.
+These totals include DataMesh and the broader platform. See [standalone PostgreSQL progress](standalone) for local identity, Chat, schedules, model editing and release preparation.
 
 How much of the [roadmap](/roadmap/) is done: by the number of tasks, and by effort, with each task weighted by its
 size. The figures are generated from the phase pages every time the site is built, so they always show what those
