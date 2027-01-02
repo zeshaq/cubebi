@@ -46,7 +46,7 @@ test('messages.stream assembles text, end_turn and final usage from synthetic SS
 test('central model policy covers route effort, fallback and terminal states', () => {
   for (const route of ['chat','analysis','check'] as const) {
     const config = settings(route);
-    assert.equal(config.thinking.type, 'adaptive');
+    assert.equal(config.thinking?.type, 'adaptive');
     assert.equal(config.output_config?.effort, route === 'analysis' ? 'high' : 'medium');
     assert.equal(config.fallbacks, 'default');
   }

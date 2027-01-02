@@ -2,6 +2,7 @@ import type { ModelClient } from './provider.js';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages';
 import type { Config } from './config.js';
 import { requestModel, type Usage } from './model.js';
+import { OpenAIToolError } from './openai.js';
 import { guidanceTool, readRule, selectRules, systemRules, withGuidance } from './rules.js';
 import { groundedMessages } from './examples.js';
 import { dashboardTool, proposeDashboardChange } from './dashboardTool.js';
@@ -212,16 +213,22 @@ export function createTurn(client: ModelClient, config: Config, clock: () => Dat
     if (Buffer.byteLength(JSON.stringify(prompt)) > budget) {
       return send({ t:'error', code:'guidance_too_large' });
     }
-    const output = client.provider === 'deepseek' ? chatText(send) : undefined;
-    const content = await requestModel(client, 'chat', prompt, signal, usage => {
-      send({ t:'usage', usage });
-      stop = usage.stopReason;
-    }, event => {
-      if (!output) return send(event.type === 'text' ? { t:'delta', text:event.text } : { t:'discard' });
-      if (event.type === 'text') output.push(event.text);
-      else output.reset();
-    });
-    // Finish reading the stream first so even a rejected response records usage.
+    const output = client.provider === 'deepseek' || client.provider === 'openai' ? chatText(send) : undefined;
+    let content: BetaContentBlock[];
+    try {
+      content = await requestModel(client, 'chat', prompt, signal, usage => {
+        send({ t:'usage', usage });
+        stop = usage.stopReason;
+      }, event => {
+        if (!output) return send(event.type === 'text' ? { t:'delta', text:event.text } : { t:'discard' });
+        if (event.type === 'text') output.push(event.text);
+        else output.reset();
+      });
+    } catch (error) {
+      if (error instanceof OpenAIToolError) return send({ t:'error', code:error.code });
+      throw error;
+    }
+    // Finish reading the response first so even a rejected response records usage.
     if (output && !output.finish(content.flatMap(block => block.type === 'text' ? [block.text] : []).join(''))) {
       return send({ t:'error', code:'invalid_tool' });
     }
