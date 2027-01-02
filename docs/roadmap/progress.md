@@ -9,16 +9,19 @@ import RoadmapProgress from './RoadmapProgress.vue'
 
 # Roadmap progress
 
-These totals include DataMesh and the broader platform. See [standalone PostgreSQL progress](standalone) for local identity, Chat, schedules, model editing and release preparation.
+Shared milestone totals include DataMesh and the broader platform. [Standalone PostgreSQL progress](standalone) covers local identity, Chat, schedules, model editing and release preparation. [Standalone UI](#standalone-ui) has its own totals.
 
-How much of the [roadmap](/roadmap/) is done: by the number of tasks, and by effort, with each task weighted by its
-size. The figures are generated from the phase pages every time the site is built, so they always show what those
-pages say; to change a figure, edit the phase page. The [roadmap as a tree](/roadmap/tree) shows the same tasks one by
-one.
+Each docs build counts completed tasks and weights effort by size. Update the task on its phase page or the [standalone UI roadmap](standalone-ui) to change the figures. The [roadmap tree](tree) lists the same tasks individually.
 
 ## Summary
 
 <RoadmapProgress part="summary" />
+
+## Standalone UI
+
+These counts come from [Batches 4–10](standalone-ui). They use the same sizes and weights as the shared phases. The completed [first three batches](standalone#phase-2-dashboard-usability) predate this plan.
+
+<RoadmapProgress part="standalone" />
 
 ## By phase
 
@@ -32,7 +35,7 @@ Each phase by tasks done and by weight (<RoadmapProgress part="weights" />; see 
 
 ## How it is counted
 
-- **Done** means ticked (✅) on the task's phase page. There is no partial credit: a task that is partly built
+- **Done** means ticked (✅) on the task’s phase page or the [standalone UI roadmap](standalone-ui). There is no partial credit: a task that is partly built
   counts as not done, so an epic that has started can show 0 %. A task is often built over several work packages;
   how far each package got is in the [build log](/history/build-log), not here.
 - **By tasks** counts every task the same.

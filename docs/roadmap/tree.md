@@ -9,10 +9,8 @@ import RoadmapTree from './RoadmapTree.vue'
 
 # Roadmap as a tree
 
-The whole [roadmap](/roadmap/) on one page: each phase, its epics and their tasks, with what is done. The tree is
-generated from the roadmap pages every time the site is built, so it always shows what those pages say; to change
-it, edit the phase page. How much is done, by tasks and by size-weighted effort, is counted on
-[Roadmap progress](/roadmap/progress).
+The tree shows the seven shared phases and a separate [standalone UI roadmap](standalone-ui) for Batches 4–10.
+Update the task on its source page to refresh the tree and [progress totals](progress) at the next docs build.
 
 ## How the levels fit together
 
@@ -36,7 +34,7 @@ and not published on this site; the story of each package, including what went w
 
 ## The tree
 
-Counts are done tasks of all tasks; a phase shows the status written on its page. The first epic with an unfinished
-task is open, and its phase; open any other node to see its tasks.
+The first unfinished shared epic and its phase open by default. Expand **Standalone UI** below the phases to see
+the first unfinished batch. The [standalone totals](progress#standalone-ui) stay separate from the shared milestones.
 
 <RoadmapTree />

@@ -3,6 +3,8 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
+**Next for standalone PostgreSQL** is [Batch 4 · Home and global search](standalone-ui#batch-4). Start with task 2.12.1 so readers can find permitted content across folders and content types. The [standalone UI roadmap](standalone-ui) sets priorities and checks for Batches 4–10 after the [first three usability batches](standalone#phase-2-dashboard-usability). [Standalone UI progress](progress#standalone-ui) is counted separately from the shared milestones below.
+
 **Standalone PostgreSQL.** [Phase 3 Chat](standalone#phase-3-chat) passed all 156 trials on the sample warehouse. [Standalone Phase 5B](standalone#phase-5b-model-editing) is complete through reviewed Git candidates. [Review and publish a model change](/guide/semantic-model#review-and-publish-a-model-change) covers the workflow. The owner selected a separate local release on 2026-12-26. Start with [the guide for your role](/guide/getting-started#start-with-your-role). The [standalone runbook](/runbooks/standalone) covers the local warehouse, daily report schedules, SMTP links, optional private AI summaries and in-app view drafts. Operators can [trace report requests](/runbooks/monitoring) and [compare the pilot profile](/runbooks/sizing). The [earlier standalone assessment](/runbooks/standalone-v1-assessment) record covers all 25 review findings on `9758788`. Twenty-one passed. The [follow-up on two builds](/runbooks/standalone-v1-assessment#follow-up-on-the-four-blockers) closes browser acceptance on `705ecb3` for [three Linux profiles only](/runbooks/standalone-v1-assessment#browser-checks-with-the-private-pilot-certificate). [Publisher verification](/runbooks/standalone-v1-assessment#signed-cube-images) passed for the replacement v1.8.36 images. The [independent review of `d3b8fbb`](/runbooks/standalone-v1-assessment#independent-review-of-the-merged-build) recommended a hold. The owner approved [separate tagged content and worker recovery tests](/runbooks/standalone-v1-assessment#first-release-recovery-baseline). The [private 1.0.0-rc.1 results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-1) cover installation, recovery, accuracy, browsers, Chat and the paced sample. The owner deferred the eight-hour workload. The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. The owner [removed the independent security clearance requirement](/runbooks/standalone-v1-assessment#decisions-required-before-production) for standalone v1.0. Production remains on hold. The shared milestone totals still include DataMesh work. This local release does not require a DataMesh account or lab.
 
 **Last updated:** 2027-01-02 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done. The engineering baseline includes the nine-slot infrastructure, API fault handling and the lightweight Codex workflow. Built-in roles, reports, folders, architecture and model guides, and the developer guide are complete. Sharing, access proofs and the read-only admin directory complete epics 1.5 and 1.6. Engineering and documentation work remains in Phase 1. Phase 2's interface foundations (2.0) are complete; mapped dashboard filters, drill-through, conditional table formatting, saved views, cross-highlighting, value actions, chart styles, pivot tables, number formats, presentation, automatic refresh, drill-down, paper-sized print views, draft publication and restore, field and time switchers, Top N and period comparisons are integrated. Explore supports [Semantic SQL](/guide/getting-started) and [calculated fields](/reference/charts/#calculated-fields). The [dashboard guide](/guide/dashboards) covers time zones and controls. The [offline documentation service](/guide/getting-started#offline-documentation) is optional. The AI grader and alert rules are available for offline tests.
@@ -43,8 +45,7 @@ Readers can [schedule a dashboard view](/guide/jobs#schedule-a-dashboard) for th
   out, not renumbered.
 - The [roadmap as a tree](tree) shows every phase, epic and task on one page with its progress, and explains how
   the levels and work packages fit together.
-- [Roadmap progress](progress) counts how much is done, by tasks and by size-weighted effort, for the whole
-  roadmap, each phase and each epic.
+- [Roadmap progress](progress) counts completed tasks and size-weighted effort for the shared milestones and the standalone UI batches separately.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
 - Each phase page ends with **exit criteria**. A phase is done only when all of them are demonstrated and
   `scripts/verify.sh` covers the new behaviour.
@@ -65,7 +66,7 @@ Readers can [schedule a dashboard view](/guide/jobs#schedule-a-dashboard) for th
 not commitments. They assume the scope on the phase pages and no rework from open decisions. Re-estimate each
 phase when it starts.
 
-Everything deliberately left out of 1.0 is listed in the [post-1.0 backlog](backlog).
+The [standalone UI roadmap](standalone-ui) sets the next local priorities outside these estimates. The [post-1.0 backlog](backlog) lists unscheduled ideas.
 
 ## Order of work
 
@@ -137,7 +138,7 @@ O9 in task 6.1.5).
 | Risk | Effect | Mitigation |
 |---|---|---|
 | We rely on Core behaviour Cube does not document (`/v1/meta?extended`, `/cubejs-system` endpoints, the `cubeCloud` claim rewrite) | A Cube upgrade could silently break a feature | Cube is pinned by digest. Each such dependency gets a check in `scripts/verify.sh`. Upgrades follow the runbook: bump, verify, then merge |
-| Scope: 153 Cloud-only features exist | The project never finishes | 1.0 scope is fixed on these pages; everything else is in the backlog with a reason |
+| Scope: 153 Cloud-only features exist | The project never finishes | Keep 1.0 scope fixed and track standalone improvements and unscheduled ideas separately |
 | AI answer quality | Users stop trusting the agent | Evals gate every prompt or model change (epic 3.6); certified queries; the agent can only query governed views |
 | One host, one Compose project | No high availability; capacity limits | Accepted for 1.0 (ADR 0009). [Load test and sizing guide](/runbooks/sizing) |
 | Data leaves the host through the Claude API | Compliance concern for some customers | Row caps, audit of every call, a single off switch, an egress allow-list (epics 3.1, 3.8) |
@@ -157,8 +158,7 @@ orchestrator reserves a number here, by a pull request, before the package is bu
 
 ## Keeping this roadmap honest
 
-- The roadmap lives in git next to the code. **The pull request that finishes a task ticks it on its phase
-  page** (the builder does this in the package); the orchestrator keeps the status tables on this page current.
+- The roadmap lives in git next to the code. **The pull request that finishes a task ticks it on its phase page or the [standalone UI roadmap](standalone-ui).** Keep the current priority and status tables up to date.
 - Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
 - When scope changes, edit the phase page and add a line to its change log at the bottom.
 - Work passes [independent review gates](/guide/workflow#independent-review-gates), run by a separate reviewer on

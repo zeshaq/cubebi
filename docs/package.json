@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vitepress dev --port 18455",
     "build": "vitepress build",
+    "test": "node --experimental-strip-types --test roadmap/roadmap.test.mjs",
     "preview": "vitepress preview --port 18455"
   },
   "devDependencies": {

@@ -5,11 +5,21 @@ import { onMounted, reactive, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { data, type Epic } from './roadmap.data.mts'
 
-// One entry per <details>: "p<N>" for a phase, "e<N.M>" for an epic. Each element's own toggle event keeps its
+const sections = [
+  ...data.phases.map((p) => ({
+    ...p,
+    name: `Phase ${p.n}: ${p.title}`,
+    milestone: `${p.milestoneId} ${p.milestoneName}`,
+    link: `Phase ${p.n} page: ${p.title}`,
+  })),
+  { ...data.standaloneUI, name: 'Standalone UI', milestone: '', status: '', link: 'Standalone UI roadmap' },
+]
+
+// One entry per <details>: a page slug or "e<N.M>" for an epic. Each element's own toggle event keeps its
 // entry current, so a click is never undone by a bound value; the two buttons set every entry.
 const open = reactive<Record<string, boolean>>({})
-for (const p of data.phases) {
-  open[`p${p.n}`] = p.open
+for (const p of sections) {
+  open[p.slug] = p.open
   for (const e of p.epics) open[`e${e.id}`] = e.open
 }
 
@@ -27,7 +37,7 @@ onMounted(() => {
   mounted.value = true
 })
 
-// Epics under the same "Track …" heading (phase 5) are drawn in one labelled group; other epics in a plain one.
+// Group epics under the same track or priority heading.
 function groups(epics: Epic[]) {
   const out: { label: string; epics: Epic[] }[] = []
   for (const e of epics) {
@@ -44,30 +54,37 @@ const words: Record<string, string> = { done: 'done', open: 'not done', retired:
 
 <template>
   <div class="rt">
-    <p class="rt-total">{{ data.done }} of {{ data.total }} tasks done in {{ data.phases.length }} phases.</p>
+    <p class="rt-total">
+      {{ data.done }} of {{ data.total }} tasks complete across {{ data.phases.length }} shared phases.
+      {{ data.standaloneUI.done }} of {{ data.standaloneUI.total }} tasks complete in the standalone UI plan.
+    </p>
     <div v-if="mounted" class="rt-buttons">
       <button type="button" @click="setAll(true)">Expand all</button>
       <button type="button" @click="setAll(false)">Collapse all</button>
     </div>
     <details
-      v-for="p in data.phases"
+      v-for="p in sections"
       :key="p.slug"
       class="rt-phase"
-      :open="open[`p${p.n}`]"
-      @toggle="onToggle(`p${p.n}`, $event)"
+      :open="open[p.slug]"
+      @toggle="onToggle(p.slug, $event)"
     >
       <summary>
-        <span class="rt-ms">{{ p.milestoneId }} {{ p.milestoneName }}</span>
-        <span class="rt-sep"> · </span>
-        <span class="rt-name">Phase {{ p.n }}: {{ p.title }}</span>
+        <template v-if="p.milestone">
+          <span class="rt-ms">{{ p.milestone }}</span>
+          <span class="rt-sep"> · </span>
+        </template>
+        <span class="rt-name">{{ p.name }}</span>
         <span class="rt-sep"> · </span>
         <span class="rt-count">{{ p.done }} of {{ p.total }} tasks done</span>
-        <span class="rt-sep"> · </span>
-        <span class="rt-status">{{ p.status }}</span>
+        <template v-if="p.status">
+          <span class="rt-sep"> · </span>
+          <span class="rt-status">{{ p.status }}</span>
+        </template>
       </summary>
       <div class="rt-body">
         <p class="rt-link">
-          <a :href="withBase(`/roadmap/${p.slug}`)">Phase {{ p.n }} page: {{ p.title }}</a>
+          <a :href="withBase(`/roadmap/${p.slug}`)">{{ p.link }}</a>
         </p>
         <div
           v-for="g in groups(p.epics)"

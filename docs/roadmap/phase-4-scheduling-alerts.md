@@ -11,6 +11,8 @@ anything on screen can be downloaded as an image or PDF.
 
 ## Standalone PostgreSQL
 
+The [standalone UI roadmap](standalone-ui) tracks [first-time schedule wording](standalone-ui#batch-5), [Inbox mentions](standalone-ui#batch-9) and [KPI following, personal digests and Jobs status](standalone-ui#batch-10) separately from the shared channels.
+
 The [local release](/runbooks/standalone) supports daily, weekly and monthly saved-report schedules and immediate runs, verified-address SMTP links, and budgeted private summaries. The worker resolves the subscriber through the local directory before each run. A confirmed disabled account stops the schedule until its owner saves it again. A temporary directory error fails the run and counts toward the failure limit. This covers the standalone report subset of 4.1.4, 4.3, 4.4 and 4.7. The dashboard options are described below. DataMesh channels remain separate.
 
 The standalone fixes for R02–R06 keep the acceptance time and outcome of each manual run through queueing, restart and cancellation. The [schedule dialog](/guide/jobs#schedule-a-report) distinguishes a missed scheduled run from a successful manual one. Inactive schedules show their reason and those stopped for lost access release quota.
@@ -130,3 +132,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
 - 2027-01-02 · Completed the standalone render ticket and mail catcher checks for 4.2.3 and 4.8.2. [Personal file delivery](/decisions/0085-dashboard-attachments) adds an optional PDF or PNG to 4.4.1. Tested the saved view, masking, report revisions, revoked access, a changed address and opting out after the operator disables files.
 - 2027-01-02 · For standalone 4.4.1, added a CSV per visible tile in one email. The schedule shows the chart names and filenames. The isolated mail test compares the delivered country and return rate with PostgreSQL and checks both masked columns. Additional recipients remain open.
 - 2027-01-02 · Completed the standalone path for 4.4.1 and 4.4.2. Only owners receive private views and files. Other recipients get the published link with independent access checks and can [leave permanently](/guide/inbox#dashboard-links).
+- 2027-01-02 · Linked standalone delivery improvements to 2.13.4, 2.17.2 and 2.18.1–2.18.3. The shared Phase 4 scope is unchanged.
