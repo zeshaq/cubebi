@@ -2,62 +2,110 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { validateModelDraft } from '../../platform/dist/modelDraft.js';
+import { modelPatch } from '../../web/client/src/pages/modelPatch.js';
 
-function checkExport(t, view, edit, expectedNames) {
+const { parse, stringify } = createRequire(new URL('../../platform/package.json', import.meta.url))('yaml');
+
+function editView(original, candidates, certified) {
+  const model = parse(original);
+  const [view] = model.views;
+  const policy = JSON.stringify(view.access_policy ?? []);
+  const locked = new Set([...certified, ...(policy.match(/[a-zA-Z_][a-zA-Z0-9_]*/g) ?? [])]);
+  const reserved = new Set(locked);
+  for (const cube of view.cubes) {
+    for (const member of cube.includes) {
+      reserved.add(member.name ?? member);
+      if (member.alias) reserved.add(member.alias);
+    }
+  }
+
+  // Prefer the shipped examples, matching by cube and underlying name even after a rename.
+  const expected = [];
+  for (const [path, name, preferred] of candidates) {
+    const cube = view.cubes.find((entry) => entry.join_path === path);
+    if (!cube) continue;
+    const index = cube.includes.findIndex((member) => (member.name ?? member) === name);
+    if (index < 0 || locked.has(name) || locked.has(cube.includes[index].alias)) continue;
+    let alias = preferred;
+    for (let suffix = 2; reserved.has(alias); suffix++) alias = preferred + '_' + suffix;
+    reserved.add(alias);
+    cube.includes[index] = { name, alias };
+    expected.push(view.name + '.' + alias);
+    if (expected.length === 3) break;
+  }
+  if (!expected.length) view.title = view.title === 'Draft preview' ? 'Model preview' : 'Draft preview';
+  return { proposed: stringify(model, { lineWidth: 0 }), expected };
+}
+
+function checkExport(t, view, candidates, certified) {
   const dir = mkdtempSync(join(tmpdir(), 'compile-draft-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, view + ' draft.yml');
+  const file = join(dir, view + ' draft.patch');
   const installed = 'cube/model/views/' + view + '.yml';
   const original = readFileSync(installed, 'utf8');
-  const { exportYaml, added } = validateModelDraft(original, edit(original));
-  assert.deepEqual(
-    added,
-    expectedNames.map((name) => view + '.' + name),
-  );
-  writeFileSync(file, exportYaml);
-  const result = spawnSync('scripts/check-model-draft.sh', [view, file], { encoding: 'utf8' });
+  const { proposed, expected } = editView(original, candidates, certified);
+  const { exportYaml, added } = validateModelDraft(original, proposed);
+  assert.deepEqual([...added].sort(), expected.sort());
+  const patch = modelPatch(view, original, exportYaml);
+  assert.ok(patch);
+  writeFileSync(file, patch);
+  const result = spawnSync(process.execPath, ['scripts/check-model-patch.mjs', file], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr + result.stdout);
   for (const name of added) {
     assert.ok(result.stdout.includes('Queried ' + name + '.'), 'Missing check for ' + name);
   }
-  assert.match(result.stdout, /Verified 3 aliases for 7 sample identities\./);
+  if (added.length) {
+    const noun = added.length === 1 ? 'alias' : 'aliases';
+    assert.ok(result.stdout.includes(`Verified ${added.length} ${noun} for 7 sample identities.`));
+  }
   assert.match(result.stdout, /Verified orders-by-channel\.md for 7 sample identities/);
   assert.match(result.stdout, /Verified revenue-by-city\.md for 7 sample identities/);
   assert.match(result.stdout, /restricted rows and cost masking/);
-  assert.equal(readFileSync(file, 'utf8'), exportYaml);
+  assert.equal(readFileSync(file, 'utf8'), patch);
   assert.equal(readFileSync(installed, 'utf8'), original);
 }
 
-test('compile a Sales export with renamed date, measure and product against the sample warehouse', (t) => {
+test('compile a downloaded Sales patch against the sample warehouse', (t) => {
   checkExport(
     t,
     'sales',
-    (original) =>
-      original
-        .replace(
-          'includes: [ordered_at, revenue, units,',
-          'includes: [{name: ordered_at, alias: order_time}, revenue, {name: units, alias: volume},',
-        )
-        .replace('alias: product', 'alias: item'),
-    ['order_time', 'volume', 'item'],
+    [
+      ['line_items', 'ordered_at', 'order_time'],
+      ['line_items', 'units', 'volume'],
+      ['line_items.products', 'name', 'item'],
+      ['line_items.products', 'category', 'item_category'],
+      ['line_items.products', 'brand', 'item_brand'],
+      ['line_items', 'line_count', 'lines'],
+      ['line_items', 'discount_rate', 'discount'],
+      ['line_items.orders', 'status', 'order_status'],
+      ['line_items.orders', 'channel', 'order_channel'],
+      ['line_items.orders', 'id', 'order_key'],
+      ['line_items.orders.customers', 'segment', 'customer_segment'],
+    ],
+    ['revenue', 'city', 'country', 'cost', 'gross_profit', 'gross_margin'],
   );
 });
 
-test('compile an Orders export with renamed date, status and measure against the sample warehouse', (t) => {
+test('compile a downloaded Orders patch against the sample warehouse', (t) => {
   checkExport(
     t,
     'orders_overview',
-    (original) =>
-      original
-        .replace(
-          'created_at, status, channel',
-          '{name: created_at, alias: placed_at}, {name: status, alias: order_status}, channel',
-        )
-        .replace('count, completed_count,', 'count, {name: completed_count, alias: completions},'),
-    ['placed_at', 'order_status', 'completions'],
+    [
+      ['orders', 'created_at', 'placed_at'],
+      ['orders', 'status', 'order_status'],
+      ['orders', 'completed_count', 'completions'],
+      ['orders', 'returned_count', 'returns'],
+      ['orders', 'return_rate', 'return_ratio'],
+      ['orders', 'customers_count', 'buyers'],
+      ['orders', 'id', 'order_key'],
+      ['orders.customers', 'segment', 'customer_segment'],
+      ['orders.customers', 'city', 'customer_city'],
+    ],
+    ['count', 'channel', 'country'],
   );
 });
