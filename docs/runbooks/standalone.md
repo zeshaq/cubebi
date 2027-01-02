@@ -6,7 +6,7 @@ The base stack includes PostgreSQL, Cube, Keycloak and the app. You can build an
 
 **Production hold.** See the [current standalone acceptance record](standalone-v1-assessment) for the tested commit, remaining decisions and rollback limits. Keep the existing pilot unchanged.
 
-**Supported browsers for standalone v1.0.** Use first-party HTTPS with default settings on Linux Chromium 161.0.8219.4, Firefox 162.0.1 or WebKit 27.2. The [browser acceptance record](standalone-v1-assessment#browser-checks-with-the-private-pilot-certificate) covers these profiles on `705ecb3`. Native Safari and embedded sign-in are outside scope.
+**Supported browsers for standalone v1.0.** Use first-party HTTPS with default settings on Linux Chromium 161.0.8219.4, Firefox 162.0.1 or WebKit 27.2. The [candidate checks](standalone-v1-assessment#standalone-1-0-0-rc-1) covered these profiles on `f6e0907`. Native Safari and embedded sign-in are outside scope.
 
 ### Earlier transfer rehearsal
 
