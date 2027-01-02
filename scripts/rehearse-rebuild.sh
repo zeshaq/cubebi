@@ -547,7 +547,14 @@ worktree_list() {
   wait "$!" || return 1
 }
 
-export_commit() { git -C "$ROOT" archive "$1" | tar -x -C "$2"; }
+# PostgreSQL reads the committed db/init bind mount as its own UID. A private
+# caller umask would make the exported scripts unreadable. Limit the modes
+# below to tracked source inside the private scratch directory. The caller
+# creates .env separately, after extraction, with its original umask.
+export_commit() (
+  umask 022
+  git -C "$ROOT" -c tar.umask=0022 archive "$1" | tar -x -C "$2"
+)
 export_worktree() { worktree_list "$ROOT" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
 # export_checked <dir>: the quick form's export of the working tree: the list quick_check read, not a second one.
 export_checked() { printf '%s\0' "${QUICK_LIST[@]}" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
@@ -2083,6 +2090,23 @@ self_test() {
   { [ -e "$tmp/copy/.env" ] || [ -e "$tmp/copy/backups" ] || [ -e "$tmp/copy/node_modules" ] ||
     [ -e "$tmp/copy/to-delete.txt" ] || [ -e "$tmp/copy/ignored.txt" ]; } && rc=1 || rc=0
   expect "the copy holds no .env, backups/, node_modules, deleted or ignored file" 0 "$rc"
+
+  echo "Committed sources under a private caller umask"
+  mkdir -p "$tmp/repo/db/init"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/repo/db/init/start.sh"
+  chmod 755 "$tmp/repo/db/init/start.sh"
+  "${g[@]}" add db/init/start.sh
+  "${g[@]}" commit -q -m mounted-source
+  out="$(
+    umask 077
+    mkdir "$tmp/committed"
+    ROOT="$tmp/repo" export_commit HEAD "$tmp/committed"
+    touch "$tmp/committed/private-after"
+    stat -c %a "$tmp/committed" "$tmp/committed/db/init" "$tmp/committed/db/init/start.sh" \
+      "$tmp/committed/tracked.txt" "$tmp/committed/private-after" | paste -sd' ' -
+  )"
+  expect "the mounted source is readable and executable, the root and subsequent files stay private" \
+    "700 755 755 644 600" "$out"
 
   echo "The list of containers an upgrade recreated (made-up container records)"
   local before after rep
