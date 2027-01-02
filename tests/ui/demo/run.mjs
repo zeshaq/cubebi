@@ -69,6 +69,8 @@ let modelRevision = 0;
 let validatedYaml = modelYaml;
 let bundledView = modelYaml;
 let formattedView = exportYaml;
+let review;
+const fingerprint = 'a'.repeat(64);
 let startupReply;
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -84,6 +86,16 @@ const server = createServer((req, res) => {
       if (req.method === 'PUT') modelRevision++;
       const paged = req.method === 'POST' && body.yaml === editedModelYaml;
       const last = paged && body.after;
+      if (body.review) {
+        const status = { submit: 'submitted', approve: 'approved', publish: 'published' }[body.review.action];
+        review = { status, canReview: false, fingerprint };
+      }
+      if (review && req.method === 'POST') {
+        return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
+          original: bundledView, yaml: validatedYaml, revision: modelRevision, exportYaml: formattedView,
+          review, added: [], removed: [], affected: [], affectedDetails: {}, certified: { checked: 2, affected: [] },
+        }));
+      }
       return res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
         original: bundledView, yaml: modelYaml, revision: modelRevision, removed: ['sales.revenue', 'sales.city'], added: [],
         ...(req.method !== 'GET' && { previewMembers: [
@@ -963,7 +975,30 @@ async function journey() {
       assert.ok(await page.eval(() => [...document.querySelectorAll('button')]
         .find(b => b.textContent === 'Download review patch').disabled));
       await toggleModelEdit();
+      review = { status: 'draft', canReview: false, fingerprint };
+      const checkReview = async (button, expected) => {
+        await page.click('button', button);
+        await page.waitFor(text => document.querySelector('.model-review')?.innerText.includes(text),
+          'review shows ' + expected, { args: [expected] });
+      };
+      await checkReview('Validate', 'Ready to submit');
+      await checkReview('Submit for review', 'The author and submitter cannot decide');
+      assert.equal(await page.count('.model-review button'), 0);
+      review.canReview = true;
+      await checkReview('Validate', 'Approve revision');
+      assert.equal(await page.eval(() => [...document.querySelectorAll('.model-review button')].at(-1).disabled), true);
+      await page.click('.model-review input[type=checkbox]');
+      await checkReview('Approve revision', 'Publish candidate');
+      assert.deepEqual(modelRequests.at(-1).body.review, { action: 'approve', expected: fingerprint, checked: true });
+      await checkReview('Publish candidate', 'Published for Git review');
+      assert.ok((await page.eval(() => document.querySelector('.model-review code').textContent))
+        .endsWith('--branch ' + fingerprint));
+      await page.noOverflow();
+      await toggleModelEdit();
+      assert.equal(await page.count('.model-review'), 0);
+      await toggleModelEdit();
     } finally {
+      review = undefined;
       validatedYaml = bundledView = modelYaml;
       formattedView = exportYaml;
       await page.eval(() => window.modelDownloads.restore());

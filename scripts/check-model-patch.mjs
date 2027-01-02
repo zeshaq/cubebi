@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateModelDraft } from '../platform/dist/modelDraft.js';
+import { cleanHead, createModelBranch } from './model-branch.mjs';
+import { modelFingerprint } from '../platform/dist/modelReview.js';
 import { modelPatch } from '../web/client/src/pages/modelPatch.js';
 
 const maxYaml = 64 * 1024;
@@ -79,8 +81,7 @@ export function readReviewPatch(path) {
   }
 }
 
-async function check(path) {
-  const { view, exportYaml } = readReviewPatch(path);
+async function check({ view, exportYaml }) {
   const dir = mkdtempSync(join(tmpdir(), 'model-patch-'));
   const handlers = new Map();
   try {
@@ -102,19 +103,32 @@ async function check(path) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const usage = 'Usage: node scripts/check-model-patch.mjs FILE.patch';
-  if (process.argv.length !== 3) {
+  const usage = 'Usage: node scripts/check-model-patch.mjs FILE.patch [--branch PUBLISHED_FINGERPRINT]';
+  const branch = process.argv.length === 5 && process.argv[3] === '--branch';
+  if (process.argv.length !== 3 && !branch) {
     console.error(usage);
     process.exitCode = 2;
   } else if (process.argv[2] === '--help') {
     console.log(usage);
   } else {
     try {
-      process.exitCode = await check(process.argv[2]);
+      const root = fileURLToPath(new URL('../', import.meta.url));
+      const patch = readReviewPatch(process.argv[2]);
+      const fingerprint = modelFingerprint(patch.view, patch.original, patch.exportYaml);
+      if (branch && fingerprint !== process.argv[4]) throw Error();
+      const base = branch && cleanHead(root);
+      process.exitCode = await check(patch);
       if (process.exitCode) console.error('Model draft check failed.');
-      else console.log('Model patch verified.');
+      else {
+        console.log('Verified model fingerprint ' + fingerprint);
+        if (branch) {
+          const { branch: name, commit } = createModelBranch(root, base, patch, fingerprint);
+          console.log('Created local branch ' + name + ' at ' + commit + '. Inspect it before opening a pull request.');
+        }
+      }
     } catch {
-      console.error('Could not verify the model patch. Check the download and local checker setup.');
+      console.error('Check the patch, matching checkout and built platform.');
+      if (branch) console.error('Check the published fingerprint, clean Git status, identity, secret scan and existing branch names.');
       process.exitCode = 1;
     }
   }

@@ -5,9 +5,11 @@
 set -euo pipefail
 umask 077
 usage() {
-  echo 'Usage: scripts/check-model-draft.sh {sales|orders_overview} FILE.yml'
+  echo 'Usage: scripts/check-model-draft.sh {sales|orders_overview} FILE.yml [--against BASE_COMMIT]'
 }
 if [[ $# == 1 && $1 == --help ]]; then usage; exit 0; fi
+base=''
+if [[ $# == 4 && $3 == --against && $4 =~ ^[a-f0-9]{40}$ ]]; then base=$4; set -- "$1" "$2"; fi
 if [[ $# != 2 || ( $1 != sales && $1 != orders_overview ) ]]; then usage >&2; exit 2; fi
 view=$1
 file=$2
@@ -37,7 +39,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 # Prepare only the approved export. Never mount an operator's download directory.
-node tests/model-draft/prepare.mjs "$view" "$file" "$work"
+node tests/model-draft/prepare.mjs "$view" "$file" "$work" "$base"
 # shellcheck source=../tests/operations/sample-warehouse.sh
 source tests/operations/sample-warehouse.sh
 start_sample_warehouse "$work"
