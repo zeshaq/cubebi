@@ -11831,3 +11831,7 @@ The [tested build](https://github.com/zeshaq/cubebi/commit/b00559989d72c38c393da
 The [CI run](https://github.com/zeshaq/cubebi/actions/runs/53281945291) also passed the application and Keycloak restore jobs and the upgrade from before migration 0007. The local worker tests covered owner disablement, revoked access, provider changes, failed notifications and daily alert recovery. In a separate network-isolated delivery check, Mailpit received the requested PDF, PNG and seven chart CSVs. Both rendered formats exercised seven chart queries and 19 masked margins. CSV country and return rate matched the database, and restricted gross margins stayed blank. No external address received mail.
 
 See [standalone verification](/roadmap/standalone) for the design decisions and remaining scope. The results apply to the local sample and its test identities. Deployment acceptance remains open.
+
+## Standalone v1.0 release requirements
+
+On 2 January 2027 the owner removed independent security clearance (R19) for standalone PostgreSQL with local Keycloak. The [release assessment](/runbooks/standalone-v1-assessment#decisions-required-before-production) preserves the earlier review and separates the remaining candidate checks from the shared Phase 6 review. The decision leaves CI, product controls and owner approval for release and deployment unchanged.

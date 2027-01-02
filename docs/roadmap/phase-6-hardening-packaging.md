@@ -20,7 +20,7 @@ can proceed as soon as the affected features are available.
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ✅ |
 | 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test). The runbook names every key. A source test rejects secret environment values in console calls, and Cube proxy errors drop URL passwords. | S | | ✅ |
-| 6.1.7 | Independent security review of the finished code and release images. Resolve all high-severity findings before release. | M | 6.1.2 | ☐ |
+| 6.1.7 | Independent security review of the finished code and release images. [Standalone v1.0 is exempt from independent clearance](/runbooks/standalone-v1-assessment#decisions-required-before-production). Resolve all applicable high and critical findings before release. | M | 6.1.2 | ☐ |
 
 ### 6.2 Backup, restore and upgrades
 
@@ -103,7 +103,7 @@ The [candidate record](/history/datamesh-review) identifies the checks for all f
 Run `scripts/test-demo-ui.sh --release` after the web build to include metric and grain changes and late replies.
 
 The 6.1.2 matrix checks exact permission names across registered routes, CSRF on writes and Cube
-requests under simulated roles. The independent review in 6.1.7 remains open.
+requests under simulated roles. The independent review in 6.1.7 remains open for the shared release.
 For 6.1.4, Compose limits cover the platform, proxy, optional application services, database setup,
 migration and realm jobs, PostgreSQL, both Cube processes, Cube Store and Keycloak. Plan container recreation and verify existing volume ownership before upgrading. For 6.1.5, verify the release certificate,
 browser cookie behaviour and network boundaries on the deployment configuration.
@@ -113,7 +113,7 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 1. A fresh machine with no internet installs from the bundle and passes `scripts/verify.sh`.
 2. A restore from last night's backup onto a clean host passes `scripts/verify.sh` and shows the same content.
 3. An upgrade from the previous tagged version keeps all content and passes `scripts/verify.sh`.
-4. The security review has no open high-severity findings.
+4. Resolve and retest applicable high and critical findings. Standalone v1.0 requires no independent sign-off.
 5. The load test meets the target agreed at the start of the phase, and the sizing guide is published.
 6. The release candidate passes the dashboard regression checks for 6.7.1–6.7.4.
 
@@ -157,3 +157,4 @@ browser cookie behaviour and network boundaries on the deployment configuration.
 - 2027-01-01 · For 6.1.7, the owner approved [`phase-0` for content and archived `705ecb3` for worker rollback](/runbooks/standalone-v1-assessment#first-release-recovery-baseline). The tagged upgrade to `d3b8fbb` preserved the dashboard but failed eight browser checks. After correcting the test expectations, the fresh installation and clean tagged upgrade to `a9f08ca` passed. A separate [warehouse restore](/runbooks/standalone-v1-assessment#synthetic-warehouse-recovery) recovered all 74,484 synthetic orders. Repeat both baseline tests on the frozen candidate. R19 stays open for itemized image review, fixes and retests where applicable, and owner acceptance.
 - 2027-01-01 · The owner resumed standalone PostgreSQL development and deferred R19 to release preparation. Keep 6.1.7 open. Review the final source and images, repeat the applicable checks and obtain owner acceptance before release. The pilot and production hold remain unchanged.
 - 2027-01-02 · For 6.2.3, the [rollback ledger](/runbooks/version-upgrade#reconcile-delivery-receipts) now distinguishes report links, dashboard reminders and dashboard files. The read-only query passed on disposable schemas 0032, 0033 and 0044. Repeat receipt reconciliation on the frozen release candidate. R19 remains open.
+- 2027-01-02 · The owner [removed R19](/runbooks/standalone-v1-assessment#decisions-required-before-production) for standalone v1.0. The shared review task stays open. Recovery tests, publisher verification and owner approval still apply.

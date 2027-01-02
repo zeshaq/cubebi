@@ -45,4 +45,4 @@ The editor previews queries against the running model. The patch checker compile
 
 ## Release preparation
 
-The [R18 evaluation](/history/evals/2027-01-01-calendar) passed on its recorded build. R19 remains deferred to [release preparation](phase-6-hardening-packaging#_6-1-security). The [production hold](/runbooks/standalone-v1-assessment#decisions-required-before-production) remains in effect.
+The [R18 evaluation](/history/evals/2027-01-01-calendar) passed on its recorded build. On 2 January 2027 the owner removed independent security clearance (R19) for standalone v1.0. Candidate preparation can proceed. Repeat the [upgrade and worker rollback tests](/runbooks/standalone-v1-assessment#first-release-recovery-baseline) on the same candidate. The [production hold](/runbooks/standalone-v1-assessment#decisions-required-before-production) remains in effect.
