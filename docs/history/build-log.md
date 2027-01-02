@@ -11835,3 +11835,7 @@ See [standalone verification](/roadmap/standalone) for the design decisions and 
 ## Standalone v1.0 release requirements
 
 On 2 January 2027 the owner removed independent security clearance (R19) for standalone PostgreSQL with local Keycloak. The [release assessment](/runbooks/standalone-v1-assessment#decisions-required-before-production) preserves the earlier review and separates the remaining candidate checks from the shared Phase 6 review. The decision leaves CI, product controls and owner approval for release and deployment unchanged.
+
+## Private standalone candidate 1.0.0-rc.1
+
+On 2 January 2027 the [candidate checklist](https://github.com/zeshaq/cubebi/blob/main/CHANGELOG.md) recorded the version, package scope and upgrade path from schema 0033 to 0046. The content and worker baselines use different predecessors because the first tag predates scheduled delivery. Record results against the exact revision and image inventory before deciding whether to release.

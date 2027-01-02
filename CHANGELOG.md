@@ -4,6 +4,23 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ## Unreleased
 
+## 1.0.0-rc.1 — Standalone PostgreSQL candidate, 2027-01-02
+
+Private acceptance build for Linux amd64 with local Keycloak. The bundle's `REVISION` identifies the source commit. Release approval and deployment remain pending.
+
+### Operator checklist
+
+- Use the [offline installer](docs/runbooks/offline-bundle.md) on a clean host. The eleven-image profile includes the optional agent and relay. Keep AI and outbound mail off during installation. The renderer, scheduled file delivery overlay and Mailpit are outside the bundle.
+- Apply application migrations 0001–0046 and realm scripts 0001–0007. An installation at 0033 adds 0034–0046. These cover alerts, dashboard deliveries, scheduled answers, model review and OpenAI provider selection. Recheck the owner, recipient, provider and consent before enabling deliveries.
+- Back up the application, Keycloak, settings and warehouse before upgrading. Follow the [staged restart and rollback procedure](docs/runbooks/version-upgrade.md). Restore the prior version with matching backups on separate storage. Reconcile receipts before enabling the worker or reopening HTTPS.
+- For first-release testing, upgrade tagged `phase-0` content separately from the worker rollback using archived `705ecb3` images. The tag predates the worker. See the [acceptance record](docs/runbooks/standalone-v1-assessment.md).
+
+### Standalone changes
+
+- Review local model drafts, preview their impact, test queries and export a reviewed Git candidate.
+- Schedule dashboard reminders and conditional report answers. Recheck recipient access when delivering private results.
+- Select OpenAI for optional Chat and scheduled summaries. Changing providers requires fresh approval for affected AI schedules.
+
 ### Added
 
 - Isolate [standalone HTTPS](docs/guide/network-isolation.md) on a fresh copy with separate TCP forwarders for loopback access and optional SMTP. Existing installations keep their network settings.

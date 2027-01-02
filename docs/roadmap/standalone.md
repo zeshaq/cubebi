@@ -46,3 +46,7 @@ The editor previews queries against the running model. The patch checker compile
 ## Release preparation
 
 The [R18 evaluation](/history/evals/2027-01-01-calendar) passed on its recorded build. On 2 January 2027 the owner removed independent security clearance (R19) for standalone v1.0. Candidate preparation can proceed. Repeat the [upgrade and worker rollback tests](/runbooks/standalone-v1-assessment#first-release-recovery-baseline) on the same candidate. The [production hold](/runbooks/standalone-v1-assessment#decisions-required-before-production) remains in effect.
+
+### Candidate 1.0.0-rc.1
+
+The private Linux amd64 candidate uses local PostgreSQL and Keycloak. Its [operator checklist](https://github.com/zeshaq/cubebi/blob/main/CHANGELOG.md) covers migrations through 0046, realm scripts through 0007 and recovery. The eleven-image profile includes the optional agent and relay with AI off. Candidate preparation leaves release and deployment approval pending.
