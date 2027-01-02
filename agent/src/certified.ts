@@ -109,7 +109,9 @@ export function findExamples(config: Config, identity: Identity, question: strin
   const words = tokens(question);
   // A matching metric alone can encourage a wrong breakdown. When the
   // question explicitly names the grain, omit examples grouped elsewhere.
-  const by = /\bby\s+([^?!.;]+)/iu.exec(question)?.[1];
+  // Sorting and comparisons such as "increased by 10%" do not name a grain.
+  const clause = question.replace(/\b(?:sort(?:ed)?|order(?:ed)?|rank(?:ed)?|increased?|decreased?)\s+by\b/giu, ';');
+  const by = /\bby\s+([^?!.;]+)/iu.exec(clause)?.[1];
   const breakdown = by && tokens(by);
   const allowed = new Set(visible);
   if (!words.size || !allowed.size) return [];
@@ -134,10 +136,12 @@ export function findExamples(config: Config, identity: Identity, question: strin
     const query = chart.query;
     const dimensions = (query.dimensions ?? []) as string[];
     const measures = (query.measures ?? []) as string[];
-    const time = (query.timeDimensions ?? []) as { dimension: string }[];
+    const time = (query.timeDimensions ?? []) as { dimension: string; granularity: string }[];
     if ([...dimensions, ...measures, ...time.map((t) => t.dimension)].some((member) => !allowed.has(member))) return [];
-    if (breakdown && breakdown.size && dimensions.some(name =>
-      !overlap(breakdown, tokens(name.split('.')[1]!)))) return [];
+    if (breakdown && breakdown.size) {
+      if (dimensions.some(name => !overlap(breakdown, tokens(name.split('.')[1]!)))) return [];
+      if (time.some(({ granularity }) => !breakdown.has(granularity))) return [];
+    }
     const sql = projection(query, dimensions, measures);
     const example = { name: item.name, userRequest, query, ...(sql && { sql }) };
     return [{ score, descriptionScore, example }];

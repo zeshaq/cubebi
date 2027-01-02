@@ -2,7 +2,7 @@
 
 The files in `agents/` provide guidance. Cube policies and platform permissions still decide which data each person can access.
 
-The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Chat lists applicable workflows in the Skill menu. Developers and administrators can receive up to three relevant certified examples that match their conditions and visible model members. If the question includes an explicit “by” phrase, CubeBI skips examples whose grouping fields do not match words in that phrase. This helps prevent an example from adding an unwanted breakdown.
+The optional [AI overlay](/guide/ai-check) mounts this directory read-only at `/app/agents`. With AI enabled, the agent validates the files before listening. The current connection check does not send these files to the provider. Chat selects rules on each turn. Chat lists applicable workflows in the Skill menu. Developers and administrators can receive up to three relevant certified examples that match their conditions and visible model members. For phrases such as “by city” or “by month”, CubeBI checks the example’s grouping fields and time interval against the words in the phrase. It ignores common sorting phrases such as “ordered by revenue”. This helps prevent an example from adding an unwanted breakdown.
 
 ## Certify a query
 

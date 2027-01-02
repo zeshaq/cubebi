@@ -72,13 +72,35 @@ const client = clientFor({CUBEBI_AI_PROVIDER:'openai',OPENAI_API_KEY:'synthetic'
   assert.equal(init.redirect,'error');
   return Response.json(await model(JSON.parse(init.body)));
 });
-const agent = createServer(channel,async()=>{throw Error();},createTurn(client,settings),undefined,'openai');
+const turn = createTurn(client,settings);
+// Emit only fixed failure categories. Never print model text, tool arguments,
+// raw errors or the short-lived identity used by a trial.
+const agent = createServer(channel,async()=>{throw Error();},async (body,signal,sendFrame)=>{
+  try {
+    await turn(body,signal,event=>{
+      if (event.t==='error') console.error('Agent rejected the turn:',event.code);
+      sendFrame(event);
+    });
+  } catch (error) {
+    const category = ['Invalid model usage','Unexpected model response','Invalid model output',
+      'Incomplete model output','Invalid model text','Unsupported model output','Missing model output',
+      'Model request failed','Model request aborted','Incomplete model response',
+      'Incomplete model response: truncated','Incomplete model response: refused'].find(s=>error?.message===s);
+    console.error('Agent failure:',category ?? 'other');
+    throw error;
+  }
+},undefined,'openai');
 const server = app.listen(0,'127.0.0.1');
 agent.listen(0,'127.0.0.1');
 await Promise.all([once(server,'listening'),once(agent,'listening')]);
 const base = 'http://127.0.0.1:'+server.address().port;
 globalThis.fetch = (url,init) => {
-  if (String(url)==='http://agent:8080/turn') return network('http://127.0.0.1:'+agent.address().port+'/turn',init);
+  if (String(url)==='http://agent:8080/turn') {
+    return network('http://127.0.0.1:'+agent.address().port+'/turn',init).then(response=>{
+      if (!response.ok) console.error('Agent HTTP status',response.status);
+      return response;
+    });
+  }
   assert.equal(new URL(url).origin,'http://cube:4000');
   return network(url,init);
 };
@@ -135,7 +157,7 @@ async function trial(question,repetition,results) {
   const answer = await ask({persona:question.persona,question:question.question});
   const end = frames?.at(-1);
   if (answer.error || end?.outcome !== 'done') {
-    console.error('Incomplete Chat response',question.id,end?.outcome,end?.code);
+    console.error('Incomplete Chat response',question.id,repetition,end?.outcome,end?.code);
     throw Error('Chat did not finish');
   }
   const usage = end.usage;
