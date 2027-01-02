@@ -15,7 +15,7 @@ The private test candidate for [`664b109`](https://github.com/zeshaq/cubebi/comm
 | Area | Local evidence | Still needed before release |
 | --- | --- | --- |
 | HTTPS and delivery (6.1.5) | Local Keycloak and Firefox used a temporary trusted issuer with certificate checks enabled. Sign-in, directory lookup, CSRF refusal and sign-out passed. | Check the target hostname, certificate, network, supported browser profiles and approved SMTP relay. |
-| Controls (6.1.7) | Codex checked control regressions and a second Codex reviewer checked the evidence. | Obtain independent review of the finished release and resolve any high-severity findings. |
+| Controls (6.1.7) | Codex checked control regressions and a second Codex reviewer checked the evidence. | Resolve and retest applicable high and critical findings. Standalone v1.0 [requires no independent clearance](standalone-v1-assessment#decisions-required-before-production). |
 | Offline transfer (6.3.2) | A one-time test key signed the file list, bundle manifest and inventory covering nine images. Follow [offline verification](/runbooks/offline-bundle#verify-a-signed-test-candidate). | Establish the trusted upstream Cube image identity, verify its signatures and obtain approval for release signing and inventory publication. |
 | Dashboards (6.7) | The network-isolated Chromium release suite passed with synthetic data in light and dark themes at desktop and narrow widths. | Repeat the [four blocker checks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) on the final candidate, including permissions, concurrent edits and rendered output. |
 

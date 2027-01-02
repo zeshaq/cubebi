@@ -1,8 +1,8 @@
 # CubeBI Standalone v1.0 production assessment
 
-**1 January 2027 · NO-GO for production.** Standalone development has resumed. Return to R19 when preparing the next release candidate. Keep the pilot unchanged and AI off. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
+**2 January 2027 · NO-GO for production.** The owner removed independent security clearance (R19) from the standalone v1.0 release requirements. Candidate qualification and owner approval remain pending. Keep the pilot unchanged and AI off. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
-**The proposed AI quality target (R18) passed on `5471333`. Production clearance (R19) remains open.** The [independent technical review](#independent-review-of-the-merged-build) of `d3b8fbb` recommended a hold. [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
+**The proposed AI quality target (R18) passed on `5471333`.** The [independent technical review](#independent-review-of-the-merged-build) of `d3b8fbb` recommended a hold. [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
 
 **The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
@@ -13,12 +13,14 @@
 
 ## Decisions required before production
 
+**R19 removed on 2 January 2027.** Standalone v1.0 with local PostgreSQL and Keycloak can proceed to candidate preparation without an independent security report or sign-off. The [earlier review](#independent-review-of-the-merged-build) remains a historical hold on its build. No clearance was issued. Existing CI checks, fixes and retests for applicable high and critical findings, and the shared [Phase 6 requirements](/roadmap/phase-6-hardening-packaging#_6-1-security) remain unchanged.
+
 | Finding | Evidence still needed |
 | --- | --- |
 | **R18** · AI quality | The [January evaluation](/history/evals/2027-01-01-calendar) met all five targets on `5471333`. Recheck the final candidate under separate authorization. Keep AI disabled. |
-| **R19** · Independent review | Document each high and critical finding against the [reviewed images](#independent-review-of-the-merged-build). Resolve and retest all applicable findings. Use the [approved first-release baseline](#first-release-recovery-baseline) for recovery. Keep the [warehouse test](#synthetic-warehouse-recovery) separate from deployment acceptance. Obtain the owner’s decision on the completed evidence. |
+| Recovery | Repeat the [two approved first-release tests](#first-release-recovery-baseline) on the candidate. The earlier worker rollback used migration 0033 on both builds. The application has since reached 0046. Keep the [synthetic warehouse test](#synthetic-warehouse-recovery) separate from deployment acceptance. |
 
-After R19 clearance, freeze one source revision and image set. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
+Use one source revision and image set for qualification. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
 Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on a recovery point and replay source for any real warehouse. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
@@ -36,7 +38,7 @@ The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates
 
 The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. [PR 188](https://github.com/zeshaq/cubebi/pull/188) clarified calendar boundaries and listed the permitted rule names.
 
-The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. All three first-half order counts excluded 1 July. All 21 guidance lookups succeeded. This result uses one build and one set of references. It does not clear R19 or authorize AI use in the pilot.
+The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. All three first-half order counts excluded 1 July. All 21 guidance lookups succeeded. This result uses one build and one set of references. It does not authorize AI use in the pilot.
 
 ### Review packages and publisher identity
 
@@ -50,7 +52,7 @@ The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all
 
 All identifiers below the commit row are SHA-256 digests. Both development packages stayed private.
 
-**R19 remains open.** For each build, a separate Codex reviewer matched the Git tree, 1,079 source files, 1,083 bundle entries and 1,101 package entries. The reviewer checked all 91 archive blobs, the descriptors, configurations and layers of 11 Linux amd64 images, and 23,047 component entries in 11 CycloneDX reports. This establishes package identity and completeness. The [earlier signed review](/runbooks/standalone#private-standalone-candidate) covered controls for private testing. Independent production clearance must cover the finished code and images and document how each high-severity finding was resolved and retested.
+For each build, a separate Codex reviewer matched the Git tree, 1,079 source files, 1,083 bundle entries and 1,101 package entries. The reviewer checked all 91 archive blobs, the descriptors, configurations and layers of 11 Linux amd64 images, and 23,047 component entries in 11 CycloneDX reports. This establishes package identity and completeness. The [earlier signed review](/runbooks/standalone#private-standalone-candidate) covered controls for private testing.
 
 The private review request for `705ecb3` binds the source tree to all 11 image digests, configurations and inventory reports. The review below covers a later package. Both earlier packages stayed local.
 
@@ -67,7 +69,7 @@ The private review request for `705ecb3` binds the source tree to all 11 image d
 
 Cosign 3.1.3 verified the SLSA v1 statements using the [exact issuer and certificate subject](offline-bundle#verify-cube-images-before-a-release-build). It rejected the v1.8.37 identity for both digests. GitHub CLI independently verified the repository, signing workflow, tag and source commit for both indexes and the Linux amd64 manifests. It also verified both amd64 SPDX inventories. Cube notes that those inventories omit Rust crates compiled into the binaries.
 
-Repeat verification for each release build. The CubeBI image adds local configuration and models to the verified Cube base. R19 remains open for the finished package. Keep the package local. No release is approved.
+Repeat verification for each release build. The CubeBI image adds local configuration and models to the verified Cube base. Keep the package local. No release is approved.
 
 ### Independent review of the merged build
 
@@ -116,7 +118,7 @@ This exercise used a test journal outside CubeBI. It demonstrates exact [recover
 
 ### Rollback with a local mail receiver
 
-**R19 remains open.** The 1 January rehearsal used preserved development images from `705ecb3`, upgraded to `d3b8fbb` and restored the earlier version on separate clean volumes. Both packages already had application migration 0033 and realm script 0007. No compatible previous release was available. The isolated copy used synthetic data and a dedicated TLS mail receiver with no external route. Builds and pulls were disabled.
+The 1 January rehearsal used preserved development images from `705ecb3`, upgraded to `d3b8fbb` and restored the earlier version on separate clean volumes. Both packages already had application migration 0033 and realm script 0007. No compatible previous release was available. The isolated copy used synthetic data and a dedicated TLS mail receiver with no external route. Builds and pulls were disabled.
 
 | Checkpoint | Application state | Independent receiver |
 | --- | --- | --- |
@@ -241,7 +243,7 @@ In a separate delivery test, the worker and browser recorded 16 observations and
 | Finding | Decision | Evidence and outstanding work |
 | --- | --- | --- |
 | R18 · Model quality | Open | The [live evaluation](#live-evaluation) missed the threshold. On 88 of 90 numerical trials the rows matched. On 87 the dates matched too. Independent grading remains open. |
-| R19 · Runtime images | Partial | All 11 images match the verified inventory. Independent clearance of the finished code and images remains outstanding. |
+| R19 · Runtime images | Partial | All 11 images match the verified inventory. The review was incomplete on this build. The owner later [removed the clearance requirement](#decisions-required-before-production) for standalone v1.0. |
 | R20 · Publisher identity | Open | The private test signatures and [build records](#upstream-image-verification) matched. Both upstream images still require signature verification against a trusted publisher identity. |
 | R21 · Browser acceptance | Partial | Three Linux engines passed the [first-party checks](#browser-acceptance) under a test issuer. The [later pilot-chain checks](#browser-checks-with-the-private-pilot-certificate) cover the approved profiles on `705ecb3`. |
 | R22 · Candidate identity | Pass | The [recorded hashes](#candidate-identity) identify one source, archive and inventory. Verification rejected a different test key and a different revision. The [pilot](standalone#isolated-private-pilot-27-december-2026) stayed separate. |
@@ -429,7 +431,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 5.9.1 | The [operator runbook](/runbooks/standalone), [status guide](/runbooks/service-status) and [model guide](/guide/semantic-model) cover the local path. | Other integration guides depend on the corresponding tracks. |
 | 5.9.2 | Local verification includes status, retention, rebuilds, model checks and restoration. | Other tracks need their own acceptance. |
 | 6.1.5 | R21 passed for the three approved Linux profiles on `705ecb3`. | Verify HTTPS and network boundaries on the deployment configuration. |
-| 6.1.7 | The exact source, image list and software inventory are identified. | Obtain independent clearance for R19. |
+| 6.1.7 | The exact source, image list and software inventory are identified. | Independent clearance is outside the standalone v1.0 requirements. Resolve and retest applicable high and critical findings. |
 | 6.3.2 | The two v1.8.36 upstream digests passed R20. | Repeat verification during packaging. Release signing and inventory publication still need approval. |
 | 6.6.5 | Draft notes and this assessment record what changed. | Keep the release log, version tag and publication on hold. |
 

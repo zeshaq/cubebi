@@ -20,7 +20,7 @@ An entry in `tests/operations/audit-allowlist.json` under `critical` needs a rea
 
 ## Scope
 
-The workflow runs on a disposable hosted runner without repository secrets. It builds or pulls images and never starts or pushes them. Independent review of finished images remains open under [6.1.7](/roadmap/phase-6-hardening-packaging).
+The workflow runs on a disposable hosted runner without repository secrets. It builds or pulls images and never starts or pushes them. The shared review task [6.1.7](/roadmap/phase-6-hardening-packaging) remains open. The [standalone v1.0 decision](/runbooks/standalone-v1-assessment#decisions-required-before-production) removes independent sign-off for that release. The scan and merge rules still apply.
 
 ## Merge rule
 
