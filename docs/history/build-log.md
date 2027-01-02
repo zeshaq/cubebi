@@ -11810,3 +11810,9 @@ On disposable PostgreSQL 16, the query ran on schemas 0032, 0033 and 0044 and st
 [Standalone Phase 5B](/roadmap/standalone#phase-5b-model-editing) adds a second administrator’s decision, an audit record for each transition and an operator command to compile an exact patch and create a local branch. Migration 0045 stores reviews by saved revision. A confirmed dependency blocks approval and publication across all pages. The impact check now catches saved alert measures after report edits and published widgets missing from the link index.
 
 On `82d33ee`, a disposable Git checkout produced a candidate with a renamed Sales member. The patch command and changed-view check both compiled it and checked seven identities against synthetic PostgreSQL. The worker copy covered simultaneous approvals, stale revisions, failed audit writes and dependencies added after approval. Both browser layouts passed. Review identified a possible mismatch between a pull request event and its test merge. CI uses the first parent of the checked-out merge. Deployment and R19 remain separate.
+
+## 2027-01-02 · Standalone Chat and OpenAI
+
+[Build `b4a52e7`](https://github.com/zeshaq/cubebi/commit/b4a52e76072c2d066634398560d9e9cf80031045) passed [all 156 trials](/history/evals/2027-01-02-openai) after a first complete run missed seven numerical cases and two masked explanations. The agent now checks grouping fields when choosing examples. The runner verifies displayed rows, date windows, separate reviews and usage on a disposable warehouse. [ADR 0087](/decisions/0087-openai-evaluations) records the standalone threshold and the decision to keep local suggestions.
+
+OpenAI is opt-in. Migration 0046 keeps each schedule’s previous provider. The upgrade and worker tests checked that a switch requires fresh consent. Hosted CI checks the committed observations against the measured inputs. Live release testing remains separate.

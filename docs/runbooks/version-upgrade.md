@@ -147,7 +147,7 @@ and receiver log outside the restored databases.
 Run this read-only transaction as a script in an authorized `psql -X` session on
 `bi_app` with `ON_ERROR_STOP` enabled. Check the migration ledger against the chosen
 build first. Use this query only for the two recovery builds (0032 and 0033)
-and schemas 0044 and 0045. Keep the output private and record the source
+and schemas 0044 through 0046. Keep the output private and record the source
 revision and image IDs with it. If `\gset` reports no rows, stop and check the
 schema version before attempting reconciliation.
 
@@ -159,7 +159,7 @@ FROM public.schema_migrations;
 
 SELECT max(version) IN ('0032', '0033') AS report_only
 FROM public.schema_migrations
-HAVING max(version) IN ('0032', '0033', '0044', '0045') \gset
+HAVING max(version) IN ('0032', '0033', '0044', '0045', '0046') \gset
 \if :report_only
 SELECT d.id AS delivery_id, d.report_id, NULL::integer AS dashboard_id,
        CASE WHEN d.email THEN 'report link' ELSE 'none' END AS mail_route,

@@ -92,8 +92,8 @@ on `agent-local`. The agent publishes no port and holds no database credential.
 
 ### The provider
 
-The provider is Anthropic at `api.anthropic.com:443` by default or DeepSeek at
-`api.deepseek.com:443` when selected. The agent negotiates and verifies TLS
+The default provider is Anthropic at `api.anthropic.com:443`. Operators can select OpenAI at
+`api.openai.com:443` or DeepSeek at `api.deepseek.com:443`. The agent negotiates and verifies TLS
 end-to-end through the relay. The relay itself holds no key and sees no provider traffic as plaintext.
 Only the relay is intended to have a route off the host for provider traffic, and it allows only
 the selected endpoint (`egress/relay.mjs:7`). The provider key stays in the agent container and is

@@ -28,7 +28,7 @@ The isolated profile publishes only HTTPS on 18450. The default development stac
 
 The optional overlay attaches Cube, the platform, the agent and any scheduled AI worker to an internal `agent-local` network, and the agent and the egress relay to an internal `agent-link` network. Only the egress relay joins `uplink`. `uplink` is the only one of these networks that is not internal.
 
-The agent sends provider traffic to `http://egress:8080`. The keyless relay accepts `CONNECT` for exactly one destination selected by [`CUBEBI_AI_PROVIDER`](/guide/ai-check#development-setup), either `api.anthropic.com:443` (default) or `api.deepseek.com:443` (`egress/relay.mjs:7`). The relay uses a fixed outbound host and leaves TLS to the agent.
+The agent sends provider traffic to `http://egress:8080`. The keyless relay accepts `CONNECT` for exactly one destination selected by [`CUBEBI_AI_PROVIDER`](/guide/ai-check#development-setup), `api.anthropic.com:443` (default), `api.openai.com:443` or `api.deepseek.com:443` (`egress/relay.mjs:7`). The relay uses a fixed outbound host and leaves TLS to the agent.
 
 ## What the checks look at
 

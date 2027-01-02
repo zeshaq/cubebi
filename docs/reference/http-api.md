@@ -629,7 +629,7 @@ Before an AI check, chat run or AI delivery request, show the user the current `
 
 Both routes require an administrator outside view-as mode. See the [AI check guide](/guide/ai-check) for data sharing and cost.
 
-- `GET /api/admin/ai` returns `{"enabled":false}` or, for example, `{"enabled":true,"aiProvider":"deepseek"}`. The provider is `anthropic` or `deepseek`. This reports platform configuration. It does not contact the agent.
+- `GET /api/admin/ai` returns `{"enabled":false}` or, for example, `{"enabled":true,"aiProvider":"deepseek"}`. The provider is `anthropic`, `openai` or `deepseek`. This reports platform configuration. It does not contact the agent.
 - `POST /api/admin/ai/check` accepts an empty JSON object and no query parameters. Include the [provider header](#ai-provider-header). It records an `ai.check` audit event and returns `{"answer":"…"}` with a suggested question. Disabled checks and failures to finalize accounting return 503. Check provider usage before retrying. An agent or provider failure returns 502.
 
 ## Recurring Chat question

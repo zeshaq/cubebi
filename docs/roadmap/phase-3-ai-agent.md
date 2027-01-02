@@ -1,9 +1,9 @@
 # Phase 3: AI agent
 
-**Milestone M3: Ask your data · Status: In progress · Rough effort: 5–7 weeks**
+**Milestone M3: Ask your data · Status: Complete for standalone PostgreSQL · Rough effort: 5–7 weeks**
 
 A chat analyst that answers questions with governed numbers and charts, and an agent panel on every dashboard.
-The agent loop runs locally. Model calls go to [Anthropic or DeepSeek](/decisions/0077-ai-provider). The product must keep working with AI
+The agent loop runs locally. Model calls go to [Anthropic, OpenAI or DeepSeek](/guide/ai-check#development-setup). The product must keep working with AI
 switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR 0011](/decisions/0011-claude-api-self-hosted-agent).
 
 **Depends on:** Phase 1 (per-user tokens, reports). Epic 3.9 also needs Phase 2. **Research:**
@@ -70,11 +70,11 @@ See [Agent tools](/guide/agent-tools) for the implemented local functions. Data 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ✅ |
-| 3.6.2 | Runner with two graders (exact result match and an independent model judge), following Cube's documented method; cost shown before a run. The offline runner [estimates answers and reviews separately](/reference/testing#preview-the-cost-of-a-chat-evaluation) and tests exact grading and structured judge responses. An unpaid preflight refuses the live address and a paid run. A separate lab verified live chat. The lab graded saved Flash responses with DeepSeek V4 Pro. A [local date check](/reference/testing#verify-the-dates-in-saved-chat-queries) compares numerical queries with the recorded windows. The supported runner still lacks a paid mode. | M | 3.6.1 | ☐ |
-| 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
-| 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score. CI and manual dispatch run the offline rehearsal and tool preflight. A separate [manual comparison](/reference/testing#compare-saved-chat-evaluations) checks saved DeepSeek trials per question. Automatic measurement of changed builds is still open. | S | 3.6.3 | ☐ |
+| 3.6.2 | [Measure standalone Chat](/reference/testing#measure-standalone-chat-with-openai) with a cost preview, exact result and date checks, and a separate model for non-numerical reviews. Paid execution requires explicit selection on a trusted host. | M | 3.6.1 | ✅ |
+| 3.6.3 | [Standalone O5](/decisions/0087-openai-evaluations) requires 156 passes on one build. The [OpenAI baseline](/history/evals/2027-01-02-openai) meets all five class targets. | S | 3.6.2 | ✅ |
+| 3.6.4 | [Manual CI](/reference/testing#measure-standalone-chat-with-openai) runs the offline evaluation and verifies scoped reference results on a disposable warehouse. CI rejects stale or failing evidence on changed inputs. Paid calls run only on the trusted host. | S | 3.6.3 | ✅ |
 
-The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The proposed class criteria in `tests/evals/README.md` require three repetitions of every question (R18). The offline preview prices Anthropic and DeepSeek separately. The evaluation client sends the selected provider on chat runs. A separate check compares DeepSeek call and attempt counters and recalculates peak charges. The [live evaluation](/history/evals/2026-12-30) on `9758788` matched the rows in 88 of 90 numerical trials. In 87 of 90, both rows and time windows matched. The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. The [independent review](/history/evals/2027-01-01) passed 64 of 66 responses on the latter build. Stored attempts and token costs matched at peak rates. The lab checked the provider balance separately. The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. This build met all five proposed standalone class targets. The shared O5 decision remains open. Offline fixtures cannot establish model quality.
+The standalone evaluation uses ten temporary personas for 52 questions. The unpaid preflight checks each role’s tool inventory (R16). The grader reads the visible table and chart results using the chat display rules (R17). The [standalone O5 criteria](/decisions/0087-openai-evaluations) require three repetitions of every question (R18). The offline preview prices Anthropic, DeepSeek and OpenAI separately. The evaluation client sends the selected provider on chat runs. A separate check compares DeepSeek call and attempt counters and recalculates peak charges. The [live evaluation](/history/evals/2026-12-30) on `9758788` matched the rows in 88 of 90 numerical trials. In 87 of 90, both rows and time windows matched. The [follow-up evaluation](/history/evals/2026-12-31) matched the rows and dates in 87 of 90 numerical trials on `92ceb37` and 90 of 90 on `705ecb3`. The [independent review](/history/evals/2027-01-01) passed 64 of 66 responses on the latter build. Stored attempts and token costs matched at peak rates. The lab checked the provider balance separately. The [R18 retest](/history/evals/2027-01-01-repeat) on `be8d78a` passed 155 of 156 trials. All 18 refusals passed. One order count included an extra day. The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews. This build met all five proposed standalone class targets. The shared O5 decision remains open. Offline fixtures cannot establish model quality.
 
 ### 3.7 Cost and limits
 
@@ -82,7 +82,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 |---|---|---|---|---|
 | 3.7.1 | Per-user and global spend limits; a clear message when a limit is reached | S | 3.1.3 | ✅ |
 | 3.7.2 | Usage view for admins (tokens, cost, cache hit rate per user and per day) | S | 3.1.3 | ✅ |
-| 3.7.3 | Measure a cheaper model for small tasks (titles, suggested questions); decide with the eval and cost numbers | S | 3.6.3 | ☐ |
+| 3.7.3 | [Compare titles and suggested questions](/history/evals/2027-01-02-openai#short-tasks) on mini and nano. Keep local suggestions and prefer nano if a template needs a model. | S | 3.6.3 | ✅ |
 
 ### 3.8 Safety and governance
 
@@ -106,7 +106,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 |---|---|---|---|---|
 | 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update. [Chat](/guide/chat-history), [configuration](/guide/agent-config), [limits](/guide/ai-usage), [off switch](/guide/ai-check) and [architecture](/design/platform#ai-design) for the supported profile. | M | all | ✅ |
 | 3.10.2 | `scripts/verify.sh` checks disabled AI and a governed answer with Chat enabled. [Run the scripted question](/guide/ai-check#check-chat-on-a-rehearsal-copy) on a standalone sample copy with `--ai-copy`. Live model acceptance remains separate. | S | all | ✅ |
-| 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+| 3.10.3 | [Build log](/history/build-log) and [standalone Chat decision](/decisions/0087-openai-evaluations). Release checks remain separate. | S | all | ✅ |
 
 ## Exit criteria
 
@@ -118,7 +118,7 @@ The standalone evaluation uses ten temporary personas for 52 questions. The unpa
 
 ## Out of scope for this phase
 
-Memories (they need an embedding model), multiple agents and spaces, providers beyond Anthropic and DeepSeek, an MCP server,
+Memories (they need an embedding model), multiple agents and spaces, providers beyond Anthropic, OpenAI and DeepSeek, an MCP server,
 outbound MCP connectors, voice input, file attachments, the workbook authoring agent, AI-written model changes.
 See the [backlog](backlog).
 
@@ -141,3 +141,4 @@ See the [backlog](backlog).
 - 2027-01-01 · Completed 3.10.2 on an isolated sample installation. The [optional Chat check](/guide/ai-check#check-chat-on-a-rehearsal-copy) covered five synthetic identities, masked values, country filters, an empty answer and a Viewer without the query tool. No live provider was involved.
 - 2027-01-01 · For 3.6.4, the [offline comparison](/reference/testing#compare-saved-chat-evaluations) reproduced 155 and 156 passes. A simulated regression on another question failed even when the total stayed the same.
 - 2027-01-01 · For 3.6.2, the offline date check matched 89 of 90 numerical windows in the January repeat and all 90 in the calendar follow-up. Both results agree with the saved decisions.
+- 2027-01-02 · Standalone Phase 3 reached [156 passes](/history/evals/2027-01-02-openai) on `b4a52e7`. The runner checks every numerical window, keeps private evidence locally and uses a separate judge for explanations and refusals. Hosted CI verifies the saved baseline. The short-task comparison favors nano for fixed templates only.

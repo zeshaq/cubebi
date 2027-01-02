@@ -1,0 +1,48 @@
+{
+  "methods": {
+    "casesPerTask": 4,
+    "repetitions": 2,
+    "dataset": "Fixed synthetic sales and orders metadata for analyst and viewer roles",
+    "grading": "Case-insensitive exact template and labels, single line, title <=40 and follow-up <=60 characters",
+    "pricing": "USD estimate with cached tokens included in input and charged once at the cached rate"
+  },
+  "attempts": 32,
+  "models": {
+    "mini": {
+      "model": "gpt-5.4-mini-2026-03-17",
+      "tasks": {
+        "title": {
+          "attempts": 8,
+          "passes": 8
+        },
+        "followUp": {
+          "attempts": 8,
+          "passes": 8
+        }
+      },
+      "inputTokens": 1464,
+      "cachedTokens": 0,
+      "outputTokens": 162,
+      "estimatedUsd": 0.001827
+    },
+    "nano": {
+      "model": "gpt-5.4-nano-2026-03-17",
+      "tasks": {
+        "title": {
+          "attempts": 8,
+          "passes": 8
+        },
+        "followUp": {
+          "attempts": 8,
+          "passes": 8
+        }
+      },
+      "inputTokens": 1464,
+      "cachedTokens": 0,
+      "outputTokens": 162,
+      "estimatedUsd": 0.0004953
+    }
+  },
+  "estimatedUsd": 0.0023223,
+  "recommendation": "nano"
+}

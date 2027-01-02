@@ -42,7 +42,8 @@ on:
       - '**'
       - '!docs/**'
       - '!**.md'
-      - 'agents/certified_queries/**'
+      - 'agents/**'
+      - 'docs/history/evals/openai.json'
       - 'docs/runbooks/backup-restore.md'
       - 'AGENTS.md'
       - '**/AGENTS.override.md'
@@ -60,7 +61,8 @@ on:
       - '**'
       - '!docs/**'
       - '!**.md'
-      - 'agents/certified_queries/**'
+      - 'agents/**'
+      - 'docs/history/evals/openai.json'
       - 'docs/runbooks/backup-restore.md'
       - 'AGENTS.md'
       - '**/AGENTS.override.md'
@@ -84,6 +86,26 @@ permissions:
   contents: read
 
 jobs:
+  # A manual run checks live reference queries on a disposable copy and
+  # re-scores the matching observations. Provider credentials stay offline.
+  standalone-evaluation:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.23.5
+      - run: |
+          npm --prefix platform ci --no-audit --no-fund
+          npm --prefix agent ci --no-audit --no-fund
+          ./scripts/run-evals.sh --provider openai
+          ./scripts/run-evals.sh --openai --preflight
+          node tests/operations/evals/openai-record.mjs
+
   # The platform service's four static commands, on the Node version of the platform image (platform/Dockerfile).
   # The demo browser uses Docker. No step needs .env or repository secrets.
   static:
@@ -117,6 +139,8 @@ jobs:
         run: |
           node --test tests/operations/chat-copy.test.mjs
           ./scripts/run-evals.sh
+          ./scripts/run-evals.sh --provider openai
+          node tests/operations/evals/openai-record.mjs
           CUBEBI_URL=http://127.0.0.1:18600 ./scripts/run-evals.sh --preflight
 
       - name: Builder and test pool isolation
