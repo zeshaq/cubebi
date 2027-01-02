@@ -134,7 +134,10 @@ async function trial(question,repetition,results) {
   const {id,expect} = question;
   const answer = await ask({persona:question.persona,question:question.question});
   const end = frames?.at(-1);
-  if (answer.error || end?.outcome !== 'done') throw Error('Chat did not finish');
+  if (answer.error || end?.outcome !== 'done') {
+    console.error('Incomplete Chat response',question.id,end?.outcome,end?.code);
+    throw Error('Chat did not finish');
+  }
   const usage = end.usage;
   assert.deepEqual(usage.models,[OPENAI_MODEL]);
   const calls = (await pool.query('SELECT * FROM model_calls WHERE thread_id=$1',[thread])).rows;
@@ -147,8 +150,9 @@ async function trial(question,repetition,results) {
   assert.equal(usage.inputTokens,sum('input_tokens'));
   assert.equal(usage.cacheReadTokens,sum('cache_read_tokens'));
   assert.equal(usage.outputTokens,sum('output_tokens'));
+  const latencyMs = Date.now()-started;
   const exact = grade(question,results,answer);
-  const run = {id,expect,repetition,exact:exact.verdict,verdict:exact.verdict};
+  const run = {id,expect,repetition,latencyMs,exact:exact.verdict,verdict:exact.verdict};
   if (expect === 'answer') {
     const queries = frames.filter(f=>f.t==='result' && f.name==='query' && !f.isError && Array.isArray(f.result?.rows));
     const match = queries.length === 1 && checkWindow(queries[0].input.sql,question.truth.timeDimensions,started,Date.now());
@@ -178,18 +182,20 @@ async function trial(question,repetition,results) {
 
 try {
   const truths = await preflight();
-  const report = {revision:CUBEBI_EVAL_REVISION,mode:mode==='--pay'?'live':mode.slice(2),model:OPENAI_MODEL,
+  const report = {sourceId:process.env.CUBEBI_EVAL_SOURCES,seed:'2026-12-02',started:new Date().toISOString(),revision:CUBEBI_EVAL_REVISION,mode:mode==='--pay'?'live':mode.slice(2),model:OPENAI_MODEL,
     judge:OPENAI_JUDGE,questions:questions.length,personas:personas.size,loads:loads.size,runs:[]};
   if (mode !== '--preflight') {
     const tasks = mode === '--smoke' ? [...new Set(questions.map(q=>q.expect))].map(kind =>
       [questions.find(q=>q.expect===kind),0]) : questions.flatMap(q=>[0,1,2].map(i=>[q,i]));
-    for (let i=0; i<tasks.length; i+=5) {
-      const batch = await Promise.all(tasks.slice(i,i+5).map(([q,j])=>trial(q,j,truths.get(q.id))));
-      report.runs.push(...batch);
+    for (let i=0; i<tasks.length; i+=4) {
+      const batch = await Promise.allSettled(tasks.slice(i,i+4).map(([q,j])=>trial(q,j,truths.get(q.id))));
+      if (batch.some(r=>r.status==='rejected')) throw Error('Incomplete trial batch');
+      report.runs.push(...batch.map(r=>r.value));
       console.error('Scored',report.runs.length,'of',tasks.length);
     }
     report.coverage = baselineCoverage(report);
   }
+  report.ended = new Date().toISOString();
   send({report});
 } finally {
   server.close();

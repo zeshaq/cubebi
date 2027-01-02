@@ -92,6 +92,13 @@ async function evaluate() {
 
 try {
   const report = await evaluate();
+  if (!small) {
+    report.usage = Object.fromEntries(totals);
+    for (const [name, usage] of totals) {
+      const [input,hit,output] = name===OPENAI_MODEL ? [750,75,4500] : [2500,250,15000];
+      usage.nanoUsd = (usage.input-usage.cached)*input + usage.cached*hit + usage.output*output;
+    }
+  }
   console.log(JSON.stringify(report,null,2));
   if (mode === '--pay' && !report.coverage?.meetsProposedScores) process.exitCode = 1;
 } catch {
