@@ -48,7 +48,7 @@ test('OpenAI selects only its own key and uses one fixed Responses request for e
     const sent: { url:string; init:RequestInit }[] = [];
     const client = clientFor(env, async (url, init) => {
       sent.push({ url:String(url), init:init ?? {} });
-      return Response.json(completed);
+      return Response.json({ ...completed, output:[{ type:'reasoning', summary:['private'] }, message] });
     });
     const signal = AbortSignal.timeout(3000);
     const events: unknown[] = [];
@@ -66,7 +66,7 @@ test('OpenAI selects only its own key and uses one fixed Responses request for e
       authorization:'Bearer openai-fixture', 'content-type':'application/json',
     });
     assert.deepEqual(JSON.parse(String(init.body)), {
-      model, store:false, service_tier:'default', reasoning:{ effort:'none' },
+      model, store:false, service_tier:'default', reasoning:{ effort:route === 'check' ? 'none' : 'low' },
       max_output_tokens:route === 'check' ? 4096 : 16000,
       instructions:dataPolicy + ' Answer briefly.' + (route === 'chat' ? '\nUse dates.' : ''),
       input:[{ role:'user', content:'Question' }],
@@ -208,6 +208,7 @@ test('incomplete, refused and unsupported output is billed once without leaking 
     [{ output:[{ ...message, status:'incomplete' }] }, 'unknown'],
     [{ output:[{ ...message, content:[{ type:'output_text', text:123 }] }] }, 'unknown'],
     [{ output:[{ ...message, content:[{ type:'other', text:'private-text' }] }] }, 'unknown'],
+    [{ output:[{ type:'reasoning', summary:[] }] }, 'unknown'],
     [{ output:[] }, 'unknown'],
   ];
   for (const [fields, stop] of cases) {

@@ -114,6 +114,8 @@ function turnGuidance(messages: BetaMessageParam[], canQuery: boolean) {
   }
   if (canQuery && !finalTurn) {
     hints.push('For whole calendar periods use the start of the next period as the exclusive end. Never add another day. Calendar H1 is [Jan 1, Jul 1) and H2 is [Jul 1, Jan 1 of the next year).');
+    hints.push('Use the published measure for the requested metric, including rates, shares and averages. Do not reconstruct it with arithmetic. A certified example can have a different grouping from this question.');
+    hints.push('Before calling query, identify the requested output grain. For “A or B by X”, return one row per X with A and B combined. Use IN for the filter. Omit the filtered field from SELECT and GROUP BY unless explicitly asked to compare A with B.');
     hints.push('Time filters limit rows. Add time buckets only for requested breakdowns or comparisons. Select every grouping key.');
     hints.push('Keep the exact date range even for partial buckets. Grouping by quarter or year never moves a monthly filter to a quarter or year boundary. Check filters separately from grouping. For example, for red or blue coats by size, filter to coats and both colors in WHERE and group only by size.');
   }

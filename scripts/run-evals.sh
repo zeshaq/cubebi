@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# == 2 && $1 == --openai && $2 == --small-tasks ]]; then
+if [[ $# == 3 && $1 == --openai && $2 == --pay && $3 == --small-tasks ]]; then
   exec node tests/operations/evals/openai-host.mjs --small-tasks
 fi
 if [[ $# -ge 1 && $1 == --openai ]]; then

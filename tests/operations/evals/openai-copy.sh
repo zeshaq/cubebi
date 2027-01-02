@@ -5,8 +5,10 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../../.."
 case "${1:-}" in
-  --preflight|--pay|--smoke) [[ $# == 1 ]] || exit 2 ;;
-  *) echo 'Usage: scripts/run-evals.sh --openai {--preflight|--pay|--smoke}' >&2; exit 2 ;;
+  --preflight) [[ $# == 1 ]] || exit 2 ;;
+  --pay)
+    if [[ $# == 2 && $2 == --smoke ]]; then shift; elif [[ $# != 1 ]]; then exit 2; fi ;;
+  *) echo 'Usage: scripts/run-evals.sh --openai {--preflight|--pay [--smoke|--small-tasks]}' >&2; exit 2 ;;
 esac
 work=$(mktemp -d)
 db='' store='' cube='' refresh=''
@@ -24,7 +26,11 @@ revision=$(git rev-parse HEAD)
 CUBEBI_EVAL_SOURCES=$(node tests/operations/evals/openai-record.mjs --source)
 export CUBEBI_EVAL_SOURCES
 # Build only committed inputs. Never include local agent overrides or host settings.
-git archive "$revision" -- agent/src agent/package.json agent/package-lock.json agent/tsconfig.json agents   platform/src platform/package.json platform/package-lock.json platform/tsconfig.json platform/tsconfig.build.json   platform/migrations platform/schemas cube/model cube/cube.js tests/evals tests/operations/evals web/client/src/components/chatHistory.js   web/package.json db/init/sql/warehouse.sql docker-compose.yml platform/Dockerfile cube/Dockerfile   tests/operations/sample-warehouse.sh | tar -x -C "$work"
+git archive "$revision" -- agent/src agent/package.json agent/package-lock.json agent/tsconfig.json agents \
+  platform/src platform/package.json platform/package-lock.json platform/tsconfig.json platform/tsconfig.build.json \
+  platform/migrations platform/schemas cube/model cube/cube.js tests/evals tests/operations/evals web/client/src/components/chatHistory.js \
+  web/package.json db/init/sql/warehouse.sql docker-compose.yml platform/Dockerfile cube/Dockerfile \
+  tests/operations/sample-warehouse.sh | tar -x -C "$work"
 for p in platform agent; do
   cmp "$p/package-lock.json" "$work/$p/package-lock.json"
   cp -a --reflink=auto "$p/node_modules" "$work/$p/"
@@ -41,4 +47,6 @@ CREATE DATABASE bi_app OWNER bi_app;
 SQL
 export APP_DB_URL="postgres://bi_app:$POSTGRES_PASSWORD@127.0.0.1/bi_app"
 export CUBEBI_EVAL_REVISION="$revision"
-node tests/operations/evals/openai-host.mjs "$1" "${common[@]}" -i --user "$(id -u):$(id -g)" --memory 1g   -e APP_DB_URL -e CUBEJS_API_SECRET -e CUBEBI_EVAL_REVISION -e CUBEBI_EVAL_SOURCES -w /sample -v "$work:/sample:ro"   "$nodeimage" sh -ec 'node platform/dist/migrate-main.js >&2; exec node tests/operations/evals/openai-copy.mjs'
+node tests/operations/evals/openai-host.mjs "$1" "${common[@]}" -i --user "$(id -u):$(id -g)" --memory 1g \
+  -e APP_DB_URL -e CUBEJS_API_SECRET -e CUBEBI_EVAL_REVISION -e CUBEBI_EVAL_SOURCES -w /sample -v "$work:/sample:ro" \
+  "$nodeimage" sh -ec 'node platform/dist/migrate-main.js >&2; exec node tests/operations/evals/openai-copy.mjs'

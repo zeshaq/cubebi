@@ -3,7 +3,9 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import assert from 'node:assert/strict';
 import { request } from 'node:https';
 import { OPENAI_MODEL, OPENAI_JUDGE } from '../../evals/lib/judge.mjs';
 import { loadSet } from '../../evals/lib/questions.mjs';
@@ -16,6 +18,7 @@ const paid = ['--pay', '--smoke', '--small-tasks'].includes(mode);
 const key = paid ? readFileSync(process.env.CUBEBI_OPENAI_KEY_FILE, 'utf8').trim() : '';
 if (paid && !/^sk-[a-zA-Z0-9_-]+$/.test(key)) throw Error('Expected an OpenAI key file');
 const totals = new Map();
+let sent = 0;
 
 function respond(body) {
   if (!paid || ![OPENAI_MODEL, OPENAI_JUDGE, 'gpt-5.4-nano-2026-03-17'].includes(body.model) ||
@@ -49,6 +52,7 @@ function respond(body) {
       });
     });
     req.on('error', reject);
+    sent++;
     req.end(JSON.stringify(body));
   });
 }
@@ -69,8 +73,16 @@ async function evaluate() {
   const scenario = plan(questions, 3, 'openai');
   console.error('Full run planning estimate at assumed token counts, USD', scenario.total.usd,
     'for up to', scenario.agent.calls, 'answer calls and', scenario.judge.calls, 'reviews. Mode', mode);
+  const directory = paid && process.env.CUBEBI_EVAL_EVIDENCE_DIR;
+  if (directory) {
+    if (!isAbsolute(directory)) throw Error('Use a new absolute private directory');
+    mkdirSync(directory,{mode:0o700});
+  }
+  const ledger = {calls:0,input:0,cached:0,output:0};
+  let completed = 0;
   const child = spawn('docker', ['run', ...docker], { stdio:['pipe','pipe','inherit'] });
-  const done = once(child,'close');
+  const done = once(child,'close').catch(() => [1]);
+  const pending = new Set();
   const send = obj => child.stdin.write(JSON.stringify(obj) + '\n');
   child.stdin.on('error', () => child.kill());
   let result;
@@ -79,14 +91,33 @@ async function evaluate() {
     for await (const line of createInterface({input:child.stdout})) {
       const event = JSON.parse(line);
       if (event.report) result = event.report;
+      else if (event.evidence && paid) {
+        const {usage} = event.evidence;
+        ledger.calls += usage.llmCalls;
+        ledger.input += usage.inputTokens + usage.cacheReadTokens;
+        ledger.cached += usage.cacheReadTokens;
+        ledger.output += usage.outputTokens;
+        completed++;
+        if (directory) writeFileSync(join(directory, completed + '.json'),
+          JSON.stringify(event.evidence), {flag:'wx',mode:0o600});
+      }
       else if (Number.isSafeInteger(event.id) && event.body) {
-        respond(event.body).then(data => send({id:event.id,data})).catch(() => send({id:event.id,error:true}));
+        const task = respond(event.body)
+          .then(data => send({id:event.id,data}), () => send({id:event.id,error:true}))
+          .finally(() => pending.delete(task));
+        pending.add(task);
       } else throw Error();
     }
     if ((await done)[0] !== 0 || !result) throw Error();
+    if (paid) {
+      assert.equal(completed,result.runs.length);
+      assert.deepEqual(ledger,totals.get(OPENAI_MODEL));
+      assert.equal(result.runs.filter(r=>r.judgeCallId).length,totals.get(OPENAI_JUDGE)?.calls ?? 0);
+    }
     return result;
   } finally {
     if (child.exitCode === null) child.kill();
+    await Promise.allSettled(pending);
   }
 }
 
@@ -105,5 +136,7 @@ try {
   console.error('OpenAI evaluation stopped. No automatic retries or fallback.');
   process.exitCode = 1;
 } finally {
+  const unknown = sent - [...totals.values()].reduce((count, usage) => count + usage.calls, 0);
+  if (unknown) console.error('Requests with unknown usage:', unknown);
   console.error('Observed usage including cached input', JSON.stringify(Object.fromEntries(totals)));
 }

@@ -64,3 +64,16 @@ test('rejects missing, invalid or ambiguous reference evidence', () => {
   assert.equal(check(sql, truth(), capture - 1), 'unsupported');
   assert.equal(checkWindow(sql, truth(), 0.5, capture), 'unsupported');
 });
+
+test('typed UTC dates and timestamps still require exact half-open midnight bounds', () => {
+  for (const type of ['DATE', 'Timestamp']) {
+    const sql = select + bounds.replaceAll(" '", " " + type + " '");
+    assert.equal(check(sql), 'match');
+    assert.equal(check(sql.replace('02-01', '01-01')), 'different');
+    assert.equal(check(sql.replace('03-01', '03-01 00:00:00')), type === 'DATE' ? 'unsupported' : 'match');
+    for (const bad of [' 00:01:00', 'T01:00:00Z', ' 00:00:00+06', ' 00:00:00 OR true']) {
+      assert.equal(check(sql.replace('03-01', '03-01' + bad)), 'unsupported');
+    }
+    assert.equal(check(sql.replace(type, 'timestamp date')), 'unsupported');
+  }
+});

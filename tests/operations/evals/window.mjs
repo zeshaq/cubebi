@@ -90,7 +90,12 @@ function readWindow(sql, dimension) {
     }
     const op = tokens[i];
     if (!(take('>=') || take('<')) || Object.hasOwn(bounds, op)) return false;
+    // Cube accepts typed SQL literals. DATE must be a calendar date,
+    // TIMESTAMP may also spell out midnight in the evaluation's UTC zone.
+    const dateOnly = take('date');
+    if (!dateOnly) take('timestamp');
     const literal = string();
+    if (dateOnly && literal?.length !== 10) return false;
     bounds[op] = midnight(literal?.replace(/(?:T00:00:00Z| 00:00:00)$/, ''));
     return Number.isFinite(bounds[op]);
   }

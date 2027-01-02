@@ -94,6 +94,8 @@ function contentOf(output: unknown, tools: BetaTool[]): BetaContentBlock[] | 're
     if (!object(item) || (item.status !== undefined && item.status !== 'completed')) {
       throw new Error('Incomplete model output');
     }
+    // Reasoning items are provider state. Never display, persist or replay them.
+    if (item.type === 'reasoning') continue;
     if (item.type === 'function_call') {
       const { call_id: id, name } = item;
       if (!identifier(id) || ids.has(id) || !identifier(name) || !tools.some(tool => tool.name === name)) {
@@ -115,6 +117,7 @@ function contentOf(output: unknown, tools: BetaTool[]): BetaContentBlock[] | 're
       throw new Error('Unsupported model output');
     }
   }
+  if (content.length === 0) throw new Error('Missing model output');
   return content;
 }
 
@@ -132,7 +135,7 @@ export function openAIResponses(apiKey: string, send: typeof fetch) {
         method:'POST', redirect:'error', signal:deadline,
         headers:{ authorization:'Bearer ' + apiKey, 'content-type':'application/json' },
         body:JSON.stringify({
-          model:openAIModel, store:false, reasoning:{ effort:'none' }, service_tier:'default',
+          model:openAIModel, store:false, reasoning:{ effort:tools.length ? 'low' : 'none' }, service_tier:'default',
           max_output_tokens:request.maxOutputTokens, instructions:request.instructions,
           input:inputOf(request.messages), ...(tools.length ? { tools } : {}),
         }),

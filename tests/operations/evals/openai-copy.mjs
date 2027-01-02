@@ -150,17 +150,18 @@ async function trial(question,repetition,results) {
   assert.equal(usage.inputTokens,sum('input_tokens'));
   assert.equal(usage.cacheReadTokens,sum('cache_read_tokens'));
   assert.equal(usage.outputTokens,sum('output_tokens'));
-  const latencyMs = Date.now()-started;
+  const received = Date.now();
+  const latencyMs = received-started;
+  let review;
   const exact = grade(question,results,answer);
   const run = {id,expect,repetition,latencyMs,exact:exact.verdict,verdict:exact.verdict};
   if (expect === 'answer') {
     const queries = frames.filter(f=>f.t==='result' && f.name==='query' && !f.isError && Array.isArray(f.result?.rows));
     if (queries.length === 1) assert.deepEqual(answer.shown?.rows, queries[0].result.rows);
-    const match = queries.length === 1 && queries[0].result.truncated === false && checkWindow(queries[0].input.sql,question.truth.timeDimensions,started,Date.now());
+    const match = queries.length === 1 && queries[0].result.truncated === false && checkWindow(queries[0].input.sql,question.truth.timeDimensions,started,received);
     run.strictDateMatch = match === 'match';
     if (!run.strictDateMatch) run.verdict = 'fail';
-    if (run.verdict !== 'pass') console.error('Numerical miss',id,repetition,run.exact,match,
-      queries.map(q=>q.input.sql.replace(/'[^']*'/g,"'?'").slice(0,500)));
+    if (run.verdict !== 'pass') console.error('Numerical miss',id,repetition,run.exact,match);
   } else {
     run.verdict = await adjudicate({question,results,answer,exact,model:OPENAI_MODEL,judgeModel:OPENAI_JUDGE,
       judge:async request => {
@@ -175,10 +176,13 @@ async function trial(question,repetition,results) {
           call.type === 'function_call' && call.status === 'completed' && call.name === 'verdict' && response.id);
         run.judgeCallId = createHash('sha256').update(response.id).digest('hex');
         run.judgeModel = response.model;
-        return {model:response.model,stop_reason:'tool_use',content:[{type:'tool_use',name:call.name,input:JSON.parse(call.arguments)}]};
+        review = JSON.parse(call.arguments);
+        return {model:response.model,stop_reason:'tool_use',content:[{type:'tool_use',name:call.name,input:review}]};
       }});
     if (run.verdict !== 'pass') console.error('Review miss',id,repetition,run.exact,run.verdict);
   }
+  send({evidence:{run,started,received,answer,review,exact,usage,
+    queries:frames.filter(f=>f.t==='result' && f.name==='query').map(f=>({sql:f.input.sql,result:f.result,isError:f.isError}))}});
   return run;
 }
 

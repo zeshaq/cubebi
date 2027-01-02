@@ -505,6 +505,8 @@ test('empty query guidance follows mixed batches through the final turn and rese
   const messages = [...body.messages];
   const first = await check(messages);
   assert.match(first, /Now 2026-12-30T12:00:00.000Z/);
+  assert.match(first, /published measure.*rates, shares and averages/);
+  assert.match(first, /one row per X.*Omit the filtered field from SELECT and GROUP BY/);
   assert.match(first, /Time filters limit rows.*only for requested breakdowns or comparisons.*Select every grouping key/);
   assert.match(first, /exact date range even for partial buckets/);
   assert.match(first, /Grouping by quarter or year never moves a monthly filter/);
