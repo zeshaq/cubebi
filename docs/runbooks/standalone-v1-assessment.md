@@ -46,7 +46,7 @@ This candidate excludes the optional renderer, scheduled-file overlay and Mailpi
 
 Keep the same source revision and image set for the remaining qualification. Obtain owner approval before starting the deferred eight-hour run. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
-Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on a recovery point and replay source for any real warehouse. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
+Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on a recovery point and replay source for any real warehouse. Confirm the mail route separately. The owner deferred signing the CubeBI bundle on 2 January 2027. Keep the candidate private and unsigned. Revisit signing when planning distribution. Verify upstream Cube and Cube Store publisher signatures during packaging as before. Signing, transfer and publication each require separate authorization.
 
 Only the isolated chat evaluation used paid AI, with synthetic data. The pilot and production remained unchanged. The lab sent no external mail. All development packages stayed private.
 
@@ -456,7 +456,7 @@ The shared roadmap now has 222 complete tasks out of 276 (80%), or 311 of 397 we
 | 5.9.2 | Local verification includes status, retention, rebuilds, model checks and restoration. | Other tracks need their own acceptance. |
 | 6.1.5 | R21 passed for the three approved Linux profiles on `705ecb3`. | Verify HTTPS and network boundaries on the deployment configuration. |
 | 6.1.7 | The exact source, image list and software inventory are identified. | Independent clearance is outside the standalone v1.0 requirements. Resolve and retest applicable high and critical findings. |
-| 6.3.2 | The two v1.8.36 upstream digests passed R20. | Repeat verification during packaging. Release signing and inventory publication still need approval. |
+| 6.3.2 | The two v1.8.36 upstream digests passed R20. | Repeat verification during packaging. The owner deferred bundle signing until distribution planning. Inventory publication still requires approval. |
 | 6.6.5 | Draft notes and this assessment record what changed. | Keep the release log, version tag and publication on hold. |
 
 ## Draft change notes

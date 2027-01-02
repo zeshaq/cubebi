@@ -11845,3 +11845,7 @@ On 2 January 2027 the [candidate checklist](https://github.com/zeshaq/cubebi/blo
 On 2 January 2027 the [candidate source](https://github.com/zeshaq/cubebi/pull/227) passed 20 automatic PR checks. The [post-merge workflow](https://github.com/zeshaq/cubebi/actions/runs/53296483824) passed on the same Git tree. The optional AI check ran separately on the candidate source and passed 156 trials.
 
 The [acceptance results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-1) cover the unsigned package and separate source rehearsal. A missing home directory interrupted the first guest backup. The corrected test harness repeated installation on a fresh guest and recovered the backup in a second disconnected guest. The eight-hour test remains deferred. Keep the package private.
+
+## Standalone release signing
+
+On 2 January 2027 the owner deferred signing the [standalone candidate](/roadmap/standalone#candidate-1-0-0-rc-1) until distribution planning. The unsigned package and its checksums stayed unchanged. The decision leaves upstream publisher verification and release approvals in place.

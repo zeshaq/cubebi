@@ -18,7 +18,7 @@ The governed load run (5.10.6) and DataMesh lab acceptance (5.10.5) remain open.
 
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
-[Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. The CLI creates private copies with browser approval. In-place updates and production signing remain open.
+[Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. The CLI creates private copies with browser approval. In-place updates remain open. The owner [deferred release signing for standalone v1.0](standalone#candidate-1-0-0-rc-1) until distribution planning.
 
 The [Inbox](/guide/inbox) shows direct shares, dashboard links, private report answers, daily alert matches and job failures. Reports support [schedule previews](/guide/jobs#preview-in-the-browser).
 The [worker guide](/guide/jobs#check-delivery-after-a-restart-or-restore) covers delivery after a restart. A [conditional report prompt](/guide/jobs#run-a-prompt-only-when-a-condition-holds) requests analysis only when its check matches.
