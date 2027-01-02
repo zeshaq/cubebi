@@ -11839,3 +11839,9 @@ On 2 January 2027 the owner removed independent security clearance (R19) for sta
 ## Private standalone candidate 1.0.0-rc.1
 
 On 2 January 2027 the [candidate checklist](https://github.com/zeshaq/cubebi/blob/main/CHANGELOG.md) recorded the version, package scope and upgrade path from schema 0033 to 0046. The content and worker baselines use different predecessors because the first tag predates scheduled delivery. Record results against the exact revision and image inventory before deciding whether to release.
+
+## Standalone candidate acceptance
+
+On 2 January 2027 the [candidate source](https://github.com/zeshaq/cubebi/pull/227) passed 20 automatic PR checks. The [post-merge workflow](https://github.com/zeshaq/cubebi/actions/runs/53296483824) passed on the same Git tree. The optional AI check ran separately on the candidate source and passed 156 trials.
+
+The [acceptance results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-1) cover the unsigned package and separate source rehearsal. A missing home directory interrupted the first guest backup. The corrected test harness repeated installation on a fresh guest and recovered the backup in a second disconnected guest. The eight-hour test remains deferred. Keep the package private.

@@ -2,9 +2,33 @@
 
 **2 January 2027 · NO-GO for production.** The owner removed independent security clearance (R19) from the standalone v1.0 release requirements. Candidate qualification and owner approval remain pending. Keep the pilot unchanged and AI off. Continue to plan for eight users with time between interactions. This decision covers standalone PostgreSQL and local Keycloak. DataMesh and optional extensions remain outside the assessment.
 
+## Standalone 1.0.0-rc.1
+
+The [private candidate source](https://github.com/zeshaq/cubebi/commit/f6e0907063901cfc3201d13e8498888b3d1c27b6) and the [merged tree](https://github.com/zeshaq/cubebi/pull/227) match. The unsigned Linux amd64 bundle includes the optional agent and relay with product AI off. Tests used isolated copies and synthetic data. **The owner deferred the eight-hour workload.** The earlier endurance result applies only to `9758788`.
+
+| Check | Result on this candidate |
+| --- | --- |
+| Package and publisher | Both pinned Cube v1.8.36 publisher attestations verified during packaging. All 1,186 file hashes, 11 image identities and 11 software inventories matched. Distribution checks covered 77 browser files and 527 license entries. |
+| Offline installation and recovery | Two fresh Ubuntu guests had no external network. The installer passed 207 checks. A second guest restored the matching backup and passed 207 checks after the application restore, after the Keycloak restore and at final verification. All ten comparisons matched. |
+| Upgrade from `phase-0` | The packaged images preserved the dashboard, seven linked reports, layout, eight grants and storage volumes. All 46 application migrations and seven realm script checksums matched. The day rollup agreed with PostgreSQL. |
+| Delivery rollback | The worker upgraded from `705ecb3` at schema 0033 to 0046. On separate storage, the earlier worker resumed after receipt reconciliation. Three receipts survived unchanged and a fourth request delivered once. Restart added no duplicates. This exercise covered report links using an isolated receiver. |
+| Synthetic warehouse | The restore and replay recovered 74,484 orders and 159,568 lines. All 45 totals matched. Repeating the replay preserved the result. |
+| Empty rollups | Three cold starts and one interrupted refresh produced 40 correct reads and 710 unavailable responses. No partial totals or false alerts appeared. The first complete pair of results after the interruption took 78.876 seconds. |
+| Browser sessions | Chromium 161.0.8219.4, Firefox 162.0.1 and WebKit 27.2 passed first-party HTTPS checks on Linux. After 1,861 seconds idle, all three required sign-in again. The isolated proxy used a different non-root user ID for read-only certificate access. |
+| Eight paced users | All 24 dashboard visits showed seven fresh tiles. The 95th percentile was 2,697 ms from click and 2,708 ms from opening the list. The 168 queries completed without error. This sample covers three waves 15 seconds apart. |
+| Chat quality | The isolated OpenAI evaluation passed 156 of 156 trials at the candidate revision. The audit confirmed 90 exact numerical results and date windows and 66 separately judged responses. The estimated cost was $1.12. |
+
+The [source rehearsal](https://github.com/zeshaq/cubebi/pull/227) also passed 211 startup checks, 171 Node API tests, 352 browser checks and 374 restore checks across 22 cases. The ten service filesystems matched the packaged images. The only image configuration difference was the Compose project label.
+
+The first offline backup attempt stopped because the guest startup process lacked a home directory. The harness supplied it on a fresh guest. The recovery watcher later stopped early. The guest completed normally and its saved installer logs and data comparisons confirmed the result. The package stayed unchanged.
+
+This candidate excludes the optional renderer, scheduled-file overlay and Mailpit. The browser checks cover first-party Linux sessions. Native Safari, embedded sign-in, external SMTP and deployment-host acceptance remain outside these tests.
+
+## Earlier assessments
+
 **The proposed AI quality target (R18) passed on `5471333`.** The [independent technical review](#independent-review-of-the-merged-build) of `d3b8fbb` recommended a hold. [Publisher verification (R20)](#signed-cube-images) passed for the pinned v1.8.36 upstream images. The prior [`705ecb3` package](https://github.com/zeshaq/cubebi/commit/705ecb32e8824979a29a24240828cd5cfb00fd35) still uses v1.8.35 and cannot pass that check. [Browser acceptance (R21)](#browser-checks-with-the-private-pilot-certificate) covers only the approved Linux profiles on that earlier build.
 
-**The full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
+**The earlier full assessment covers `9758788`.** Of the [25 findings](#the-25-review-findings), 21 passed, two passed in part and two were open. This build met the dashboard latency target in every tested group after the [previous build](https://github.com/zeshaq/cubebi/blob/a5e39fc77dce555106f77d2a268db2d14cc52f52/docs/runbooks/standalone-v1-assessment.md) missed it. The [follow-up on the four blockers](#follow-up-on-the-four-blockers) covers `92ceb37` and `705ecb3`. The later documentation and offline evaluation changes are outside the `705ecb3` development package.
 
 - **Dashboard speed.** At 16 rapid users the 95th percentile (p95) from click to painted results fell from 6,309 to **3,942 ms**. Starting at the dashboard list, p95 was **7,282 ms**. That longer visit exceeded five seconds in 64 of 96 cases. [Both intervals](#browser-stress) matter for sizing.
 - **Chat quality.** The [R18 evaluation](/history/evals/2027-01-01-calendar) on `5471333` passed all 156 trials, including 90 numerical checks and 66 independent reviews.
@@ -17,10 +41,10 @@
 
 | Finding | Evidence still needed |
 | --- | --- |
-| **R18** · AI quality | The [January evaluation](/history/evals/2027-01-01-calendar) met all five targets on `5471333`. Recheck the final candidate under separate authorization. Keep AI disabled. |
-| Recovery | Repeat the [two approved first-release tests](#first-release-recovery-baseline) on the candidate. The earlier worker rollback used migration 0033 on both builds. The application has since reached 0046. Keep the [synthetic warehouse test](#synthetic-warehouse-recovery) separate from deployment acceptance. |
+| Workload | The [candidate](#standalone-1-0-0-rc-1) passed the short paced sample. The owner deferred the eight-hour run. Keep delivery fixtures separate from recovery tests. |
+| Recovery | Both [first-release baselines](#first-release-recovery-baseline) passed on the candidate. Confirm recovery on the intended host and agree on the recovery point and replay source for any real warehouse. |
 
-Use one source revision and image set for qualification. Repeat publisher verification during packaging and reassess browser acceptance on that build. On isolated copies of that build, verify clean installation, upgrade and rollback, backup and restore, data accuracy, performance and eight hours of mixed use. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
+Keep the same source revision and image set for the remaining qualification. Obtain owner approval before starting the deferred eight-hour run. [Isolate and reconcile every delivery](#isolate-the-next-endurance-run). Reassess affected evidence if the build changes.
 
 Before a rollout, repeat installation, restoration and capacity checks on the intended host. Agree on a recovery point and replay source for any real warehouse. Confirm the mail route separately. Release signing, transfer and publication require separate authorization.
 
