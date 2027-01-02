@@ -91,7 +91,7 @@ trusted or ignored.
 |---|---|---|---|---|
 | 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update. [Standalone delivery and worker](/guide/jobs), [alert checks](/guide/report-alerts), [SMTP setup](/runbooks/standalone#test-scheduled-mail-locally) and [architecture](/design/platform#standalone-scheduling) for the supported profile. | M | all | ✅ |
 | 4.8.2 | [`scripts/verify.sh --scheduled-copy`](/runbooks/standalone#test-scheduled-files-locally) verifies one alert per crossing and delivers PDF, PNG and chart CSV files to isolated Mailpit | S | all | ✅ |
-| 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+| 4.8.3 | [Standalone results and decisions](standalone#phase-4-schedules-and-alerts) are recorded. Close the shared phase after the remaining channels and governed execution checks. | S | all | ☐ |
 
 ## Exit criteria
 
