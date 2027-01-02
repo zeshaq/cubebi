@@ -28,7 +28,7 @@
 #     removed first; a quoted value that spans lines is matched line by line (PEM armour lines excepted), and
 #     the password inside a URL value (scheme://user:password@host) is matched on its own as well.
 #     Skipped key names are printed;
-#   - common token shapes: a three-part JWT starting eyJ, Anthropic keys (sk-ant-), GitHub tokens (ghp_ and
+#   - common token shapes: a three-part JWT starting eyJ, Anthropic and OpenAI keys, GitHub tokens (ghp_ and
 #     friends, github_pat_), and PEM private-key headers;
 #   - an env file (.env, .env.*, other than .env.example) among the changed, untracked or committed paths.
 #
@@ -87,6 +87,7 @@ KEY_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(
 SHAPES = [
     ("JWT", re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
     ("Anthropic API key", re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}")),
+    ("OpenAI API key", re.compile(r"\bsk-(?!ant-)[A-Za-z0-9_-]{32,}")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
     ("GitHub fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}")),
     ("PEM private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
@@ -410,6 +411,18 @@ run_self_test() {
   expect "a GitHub token shape is a hit, by pattern name" 1 "$rc"
   expect "the output does not contain the token" 0 "$(hasnt "$ghp")"
   g rm -q --cached shape.txt && rm "$tmp/repo/shape.txt"
+
+  echo "Case 3b: OpenAI keys held outside the installation env file"
+  local sample_key prefix
+  for prefix in sk-proj- sk-; do
+    sample_key="$prefix$(rnd)$(rnd)"
+    printf '%s\n' "$sample_key" >"$tmp/repo/sample-key.txt"
+    run "${st[@]}"
+    expect "OpenAI key shape is a hit" 1 "$rc"
+    expect "the hit names the pattern" 0 "$(has 'sample-key.txt:1  OpenAI API key')"
+    expect "the output omits the key" 0 "$(hasnt "$sample_key")"
+  done
+  rm "$tmp/repo/sample-key.txt"
 
   echo "Case 4: a staged .env file"
   cp "$tmp/fake.env" "$tmp/repo/.env"

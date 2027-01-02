@@ -30,8 +30,15 @@ try {
     SELECT id,owner_sub,'delivery',target_id,now(),'now',now()-interval '2 hours 1 second' FROM due`,[reportId]);
   // An older pending request may have neither a request ID nor a surviving
   // acceptance record. It must not become a fresh delivery on upgrade.
+  await upgrade(files.filter(f => f.version < '0046'));
+  await db.query("UPDATE report_deliveries SET ai_provider='deepseek' WHERE owner_sub='single'");
+  const switchProvider = "UPDATE report_deliveries SET ai_provider='openai' WHERE owner_sub='single' RETURNING ai_provider";
+  await assert.rejects(db.query(switchProvider), {code:'23514'});
   await upgrade(files);
   await upgrade(files);
+  assert.deepEqual((await db.query("SELECT ai_provider FROM report_deliveries WHERE owner_sub='single'")).rows,
+    [{ai_provider:'deepseek'}]);
+  assert.deepEqual((await db.query(switchProvider)).rows,[{ai_provider:'openai'}]);
   const pending = (await db.query(`SELECT pending_request_id AS id,
     pending_accepted_at < now()-interval '6 hours' AS expired FROM report_deliveries WHERE report_id=$1 AND owner_sub='owner'`, [reportId])).rows[0];
   assert.ok(pending.id && pending.expired);
