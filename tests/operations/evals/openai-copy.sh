@@ -21,7 +21,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 revision=$(git rev-parse HEAD)
-export CUBEBI_EVAL_SOURCES=$(node tests/operations/evals/openai-record.mjs --source)
+CUBEBI_EVAL_SOURCES=$(node tests/operations/evals/openai-record.mjs --source)
+export CUBEBI_EVAL_SOURCES
 # Build only committed inputs. Never include local agent overrides or host settings.
 git archive "$revision" -- agent/src agent/package.json agent/package-lock.json agent/tsconfig.json agents   platform/src platform/package.json platform/package-lock.json platform/tsconfig.json platform/tsconfig.build.json   platform/migrations platform/schemas cube/model cube/cube.js tests/evals tests/operations/evals web/client/src/components/chatHistory.js   web/package.json db/init/sql/warehouse.sql docker-compose.yml platform/Dockerfile cube/Dockerfile   tests/operations/sample-warehouse.sh | tar -x -C "$work"
 for p in platform agent; do

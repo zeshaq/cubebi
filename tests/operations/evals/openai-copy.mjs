@@ -155,10 +155,12 @@ async function trial(question,repetition,results) {
   const run = {id,expect,repetition,latencyMs,exact:exact.verdict,verdict:exact.verdict};
   if (expect === 'answer') {
     const queries = frames.filter(f=>f.t==='result' && f.name==='query' && !f.isError && Array.isArray(f.result?.rows));
-    const match = queries.length === 1 && checkWindow(queries[0].input.sql,question.truth.timeDimensions,started,Date.now());
+    if (queries.length === 1) assert.deepEqual(answer.shown?.rows, queries[0].result.rows);
+    const match = queries.length === 1 && queries[0].result.truncated === false && checkWindow(queries[0].input.sql,question.truth.timeDimensions,started,Date.now());
     run.strictDateMatch = match === 'match';
     if (!run.strictDateMatch) run.verdict = 'fail';
-    if (run.verdict !== 'pass') console.error('Numerical miss',id,repetition,run.exact,match);
+    if (run.verdict !== 'pass') console.error('Numerical miss',id,repetition,run.exact,match,
+      queries.map(q=>q.input.sql.replace(/'[^']*'/g,"'?'").slice(0,500)));
   } else {
     run.verdict = await adjudicate({question,results,answer,exact,model:OPENAI_MODEL,judgeModel:OPENAI_JUDGE,
       judge:async request => {

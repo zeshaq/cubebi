@@ -11,10 +11,11 @@ import { baselineCoverage } from './acceptance.mjs';
 const root = new URL('../../../',import.meta.url);
 export function sourceId() {
   const sources = execFileSync('git',['ls-tree','-rz','HEAD','--','agent/src','agent/package-lock.json','agents',
-    'platform/src/chatRun.ts','platform/src/chatHistory.ts','platform/src/chatContext.ts','platform/src/chatFrames.ts',
+    'platform/src/routes/threads.ts','platform/src/agentStream.ts','platform/src/chatRun.ts','platform/src/chatHistory.ts','platform/src/chatContext.ts','platform/src/chatFrames.ts',
     'web/client/src/components/chatHistory.js','tests/evals/questions','tests/evals/personas.json',
     'tests/evals/lib','tests/operations/evals/window.mjs','tests/operations/evals/acceptance.mjs',
-    'cube/model','db/init/sql/warehouse.sql'],{cwd:root});
+    'tests/operations/evals/truth.mjs','tests/operations/evals/openai-copy.mjs',
+    'cube/model','cube/cube.js','db/init/sql/warehouse.sql'],{cwd:root});
   return createHash('sha256').update(sources).digest('hex');
 }
 
@@ -27,6 +28,10 @@ export function checkRecord(record, current) {
   assert.equal(record.seed,'2026-12-02');
   assert.equal(record.questions,52);
   assert.equal(record.personas,10);
+  assert.equal(record.loads,67);
+  for (const t of [record.started,record.ended]) assert.equal(new Date(t).toISOString(),t);
+  assert.ok(record.started < record.ended);
+  assert.deepEqual(Object.keys(record.usage).sort(),[OPENAI_MODEL,OPENAI_JUDGE].sort());
   assert.equal(record.runs.length,156);
   const coverage = baselineCoverage(record);
   assert.deepEqual(record.coverage,coverage);
