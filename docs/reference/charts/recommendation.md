@@ -18,7 +18,17 @@ period a year earlier, or no comparison. A year earlier means 52 weeks for weekl
 must include the comparison period. CubeBI never substitutes the nearest row for a missing period.
 
 **Last period** uses the latest date in the result, even if you sorted by another field. **Last complete
-period** excludes periods that have not ended in the query time zone. The default time zone is UTC.
+period** skips periods cut short by the filter or still in progress in the query time zone (UTC by default).
+
+For example, **Last 7 days** across New Year can include part of December and part of January.
+The tile shows the dates covered. Only complete calendar periods enter the trend and change calculation.
+If the earlier period falls outside the filter, widen the date range to include both periods.
+If the period is in range but its value is missing, check the result with **Show table**.
+
+A dash with **Restricted by your access** means Cube marked the measure as masked.
+**Unavailable in this view** means the result supplied no usable number. Zero remains a number.
+A percentage change from zero is undefined, but a rate can still change by a number of points.
+
 The comparison shows percentage points for rates and percentage change for other values.
 Choose **Down is better** for measures such as costs. This reverses the colours and leaves the arrows unchanged.
 

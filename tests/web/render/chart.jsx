@@ -32,9 +32,10 @@ const Card = ({ options, height, shape, ...rest }) => <p>{`${options.text ?? 'no
 const registry = buildRegistry({ 'gauge.js': gauge, 'card.js': card, 'table.js': type('table', 3, { view: 'Card' }) }, {}, { 'Card.jsx': Card });
 
 // Feed tablePivot rows directly so a missing value stays distinguishable from a real zero.
-function trend(previous, current) {
+function trend(previous, current, answer = {}) {
   const query = { measures: ['sales.revenue'], timeDimensions: [{ dimension: 'sales.date', granularity: 'month' }] };
   const resultSet = {
+    query: () => answer,
     annotation: () => ({ measures: REVENUE }),
     tablePivot: () => ['100', '120', null, previous, current].map((value, i) => ({
       'sales.date.month': `2026-0${i + 1}-01`, 'sales.revenue': value,
@@ -58,7 +59,12 @@ export default [
   drawing('pie', 'Donut chart: Revenue by Channel, 2 slices'),
   { name: 'the type kpi is the number view', element: <Chart {...total} type="kpi" />, expect: { texts: ['Revenue', '$7,000'], roles: { img: 0, table: 0 } } },
   { name: 'a real zero after a positive value is a drop', element: trend('200', '0'), expect: { texts: ['▼ 100.0% vs Apr 2026'] } },
-  { name: 'a missing value is not a drop', element: trend('200', null), expect: { texts: ['May 2026', '–'], noTexts: ['vs', '%'] } },
+  { name: 'a missing value is not a drop', element: trend('200', null), expect: { texts: ['May 2026', '–', 'Unavailable in this view.'], noTexts: ['vs', '%'] } },
+  { name: 'a masked measure has no visible value or change', element: trend('200', '350', { maskedMembers: ['sales.revenue'] }),
+    expect: { texts: ['Restricted by your access.'], noTexts: ['$350', 'vs', '%'] } },
+  { name: 'a resolved range clips both periods', element: trend('200', '350', {
+    timeDimensions: [{ dimension: 'sales.date', granularity: 'month', dateRange: ['2026-04-28', '2026-05-04'] }],
+  }), expect: { texts: ['May 1, 2026 – May 4, 2026', 'Apr 28, 2026 – Apr 30, 2026'], noTexts: ['▲', '%'] } },
   { name: 'no comparison against zero or a hidden value', element: <>{trend('0', '200')}{trend(null, '200')}</>, expect: { texts: ['$200'], noTexts: ['vs', '%'] } },
   { name: 'a flat trend has no direction', theme: 'dark', element: trend('200', '200'), expect: { texts: ['No change vs Apr 2026'], noTexts: ['▲', '▼'] } },
   { name: 'no type, an unknown one, and a word every object knows: the table', element: <><Chart {...plain} /><Chart {...plain} type="nonsense" /><Chart {...plain} type="constructor" /></>, expect: { texts: ['Channel Revenue Online $5,200 Store $1,800'], roles: { table: 3, img: 0 } } },

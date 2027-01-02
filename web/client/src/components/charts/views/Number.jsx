@@ -28,7 +28,7 @@ function Sparkline({ values, pal }) {
 /** Stat tiles: one per measure. With a time granularity: latest period, delta vs previous, sparkline. */
 export default function NumberView({ resultSet, shape: d, query, options, pal }) {
   const rows = resultSet.rawData?.() ?? resultSet.tablePivot();
-  const tiles = numberTiles(rows, d, options.kpi, query.timezone);
+  const tiles = numberTiles(rows, d, options.kpi, query.timezone, new Date(), resultSet.query?.());
   const direction = options.kpi?.better === 'down' ? -1 : 1;
   return (
     <div className="kpi-row">

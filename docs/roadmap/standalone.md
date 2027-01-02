@@ -14,6 +14,12 @@ This page tracks the local edition separately from the [shared roadmap](progress
 
 The [shared Phase 1](phase-1-identity-content#phase-1-verification) still requires a separate private environment record under 1.8.11.
 
+## Phase 2 dashboard usability
+
+The first post-RC1 batch updates [Number comparisons](/reference/charts/recommendation#number-comparisons).
+Tiles explain unavailable measures and excluded dates, and omit changes across partial periods.
+Mobile sharing and chart labels remain follow-ups.
+
 ## Phase 3 Chat
 
 [The OpenAI baseline](/history/evals/2027-01-02-openai) met [standalone O5](/decisions/0087-openai-evaluations) with 90 verified numerical answers and 66 independent reviews. [Check a changed build](/reference/testing#measure-standalone-chat-with-openai) on a trusted machine before submitting new evidence. The hosted workflow verifies the saved decisions and never receives a provider key. AI remains optional and disabled by default.
