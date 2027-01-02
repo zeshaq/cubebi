@@ -6,6 +6,7 @@ afterEach(() => {
 });
 import type pg from 'pg';
 import type { Config } from '../src/config.js';
+import * as modelUsage from '../src/modelUsage.js';
 import { deliveryHandler } from '../src/jobs/delivery.js';
 import * as directory from '../src/jobs/owner.js';
 import { StopDelivery } from '../src/jobs/policy.js';
@@ -112,7 +113,7 @@ function mockJob(
   return { pool, requests, reservations, finishes, run };
 }
 
-function mockChat(replies: (Response | (() => Response))[]) {
+function mockChat(replies: (Response | (() => Response))[], aiProvider = 'anthropic') {
   const issuer = 'local';
   const job = {
     kind: 'delivery',
@@ -126,7 +127,7 @@ function mockChat(replies: (Response | (() => Response))[]) {
     CUBEBI_DELIVERIES: 'true',
     CUBEBI_SCHEDULED_AI: 'true',
     AI_ENABLED: 'true',
-    CUBEBI_AI_PROVIDER: 'anthropic',
+    CUBEBI_AI_PROVIDER: aiProvider,
     CUBEBI_AI_ROW_CAP: '2',
     CUBEJS_API_SECRET: config.cubeApiSecret,
     AI_AGENT_SECRET: config.aiAgentSecret,
@@ -135,7 +136,7 @@ function mockChat(replies: (Response | (() => Response))[]) {
   vi.spyOn(directory, 'jobDirectory').mockReturnValue({ provider } as ReturnType<typeof directory.jobDirectory>);
   const person = owner as Awaited<ReturnType<typeof directory.resolveOwner>>;
   const lookup = vi.spyOn(directory, 'resolveOwner').mockResolvedValue(person);
-  const saved = { prompt, ai_provider: 'anthropic', active: true };
+  const saved = { prompt, ai_provider: aiProvider, active: true };
   const target = (sql: string, values: unknown[]) => {
     assert.match(sql, /d\.chat_context=\$5::jsonb/);
     assert.match(sql, /s\.state='active'/);
@@ -227,6 +228,44 @@ test('personal question refuses switched providers and invalid prompts before ac
   await assert.rejects(chat.run(), /AI unavailable/);
   assert.equal(chat.reservations.length, 0);
   assert.equal(chat.requests.length, 0);
+});
+
+test('personal question uses saved OpenAI consent and rechecks it before publishing', async () => {
+  const event = usage('end_turn');
+  event.usage.attempts[0]!.model = 'test-openai-model';
+  const reply = stream(event, { t: 'turn', content: [{ type: 'text', text: 'Sales rose.' }], results: [] });
+  const chat = mockChat([reply], 'openai');
+  const finish = vi.fn(() => Promise.resolve());
+  const reserve = vi.spyOn(modelUsage, 'beginCall').mockResolvedValueOnce(finish);
+  const parsed = { reason: 'end_turn' } as ReturnType<typeof modelUsage.parseUsage>;
+  const parse = vi.spyOn(modelUsage, 'parseUsage').mockReturnValueOnce(parsed);
+  const publish = await chat.run();
+  assert.ok(publish);
+  assert.equal(chat.requests.length, 1);
+  assert.equal(chat.requests[0]!.headers.get('x-cubebi-ai-provider'), 'openai');
+  assert.equal(reserve.mock.calls[0]![5], 'openai');
+  assert.deepEqual(parse.mock.calls, [[event.usage, 'openai']]);
+  assert.deepEqual(finish.mock.calls, [[parsed, true]]);
+  chat.saved.ai_provider = 'deepseek';
+  await assert.rejects(publish(chat.db));
+  assert.equal(chat.writes.length, 0);
+  chat.saved.ai_provider = 'openai';
+  await publish(chat.db);
+  assert.deepEqual(chat.writes[0]!.values, [7, 'Sales rose.', 41]);
+});
+
+test.each([
+  ['anthropic', 'openai'],
+  ['deepseek', 'openai'],
+  ['openai', 'anthropic'],
+  ['openai', 'deepseek'],
+])('personal question saved for %s refuses a switch to %s before accounting', async (saved, configured) => {
+  const chat = mockChat([], configured);
+  chat.saved.ai_provider = saved;
+  await assert.rejects(chat.run(), /AI unavailable/);
+  assert.equal(chat.reservations.length, 0);
+  assert.equal(chat.requests.length, 0);
+  assert.equal(chat.writes.length, 0);
 });
 
 test('personal question stops on an owner mismatch, viewer access or a scope change between turns', async () => {
@@ -417,6 +456,19 @@ test('rejects missing usage, interrupted turns, mismatched tools and oversized a
   assert.ok(job.finishes.every((values) => values[1] === 'failed'));
   assert.equal(job.finishes[0]![10], null);
   assert.equal(job.finishes[1]![5], 50);
+});
+
+test('an OpenAI report summary stops before sending data if its reservation fails', async () => {
+  const job = mockJob([report()], 1);
+  const settings = { ...config, aiProvider: 'openai' as const };
+  await assert.rejects(
+    scheduledSummary(job.pool, settings, owner, query, prompt, new AbortController().signal),
+    /Scheduled summary unavailable/,
+  );
+  assert.equal(job.reservations.length, 1);
+  assert.equal(job.requests.length, 1);
+  assert.equal(job.requests[0]!.url, config.cubeUrl + '/cubejs-api/v1/load');
+  assert.equal(job.finishes.length, 0);
 });
 
 test('reserves a single Flash call for a scheduled summary and charges peak cache rates', async () => {

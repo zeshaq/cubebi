@@ -164,6 +164,7 @@ describe('readMigrations', () => {
       '0043_dashboard_readers.sql',
       '0044_model_draft_audit.sql',
       '0045_model_reviews.sql',
+      '0046_openai_delivery.sql',
     ]);
   });
 
