@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef } from 'react';
+import useNarrow from './useNarrow.js';
 import IconButton from './IconButton.jsx';
 
-// The panel for settings while the page stays in view (pattern 3 of plan 2.0: editing opens a side panel, never a
-// modal). It is not modal: the page beside it keeps working. When it opens it takes focus (its close button); Escape
+// The page beside the panel keeps working. Share opts into a native modal when it covers
+// the entire screen. When it opens it takes focus (its close button). Escape
 // inside it, or its close button, calls onClose, and when it closes focus returns to the control that opened it, unless the
 // person is at another control by then (a menu beside it, whose item closed it): there it stays.
 //
@@ -14,16 +15,19 @@ const strings = {
   close: 'Close panel',
 };
 
-export default function SidePanel({ open, title, onClose, children, footer, focusKey }) {
+export default function SidePanel({ open, title, onClose, children, footer, focusKey, modalOnPhone = false }) {
+  const narrow = useNarrow();
+  const modal = modalOnPhone && narrow;
+  const Panel = modal ? 'dialog' : 'aside';
   const panel = useRef(null);
   const closeButton = useRef(null);
   const opener = useRef(null);
   const id = useId();
 
+  // Let a previous panel restore its opener before capturing focus for the next one.
   useEffect(() => {
     if (!open) return undefined;
     opener.current = document.activeElement;
-    closeButton.current?.focus();
     return () => {
       const back = opener.current;
       opener.current = null;
@@ -33,6 +37,14 @@ export default function SidePanel({ open, title, onClose, children, footer, focu
       if (back && back.isConnected) back.focus();
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const node = panel.current;
+    if (modal) node.showModal();
+    closeButton.current?.focus();
+    return () => { if (modal) node.close(); };
+  }, [open, modal]);
 
   // Opened again for something else (focusKey changed while open): the opener is the control focused now.
   const shownKey = useRef(focusKey);
@@ -51,19 +63,37 @@ export default function SidePanel({ open, title, onClose, children, footer, focu
 
   if (!open) return null;
   const onKeyDown = (event) => {
+    // A confirmation rendered through a portal owns its own keys.
+    if (!event.currentTarget.contains(event.target)) return;
+    if (modal && event.key === 'Tab') {
+      const items = [...event.currentTarget.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, a[href]')]
+        .filter(el => el.tabIndex >= 0 && el.getClientRects().length && !el.matches('input[type=radio]:not(:checked)'));
+      const first = items[0], last = items.at(-1);
+      if (event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
     if (event.key === 'Escape') {
+      if (modal) event.preventDefault();
       event.stopPropagation();
       onClose();
     }
   };
   return (
-    <aside className="side-panel" role="dialog" aria-modal="false" aria-labelledby={`${id}-title`} ref={panel} onKeyDown={onKeyDown}>
+    <Panel className="side-panel" role="dialog" aria-modal={modal}
+      aria-labelledby={`${id}-title`} ref={panel} onKeyDown={onKeyDown}
+      onCancel={modal ? event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      } : undefined}>
       <div className="side-panel-head">
         <h2 id={`${id}-title`}>{title}</h2>
         <IconButton icon="close" label={strings.close} onClick={onClose} ref={closeButton} />
       </div>
       <div className="side-panel-body">{children}</div>
       {footer && <div className="side-panel-foot">{footer}</div>}
-    </aside>
+    </Panel>
   );
 }

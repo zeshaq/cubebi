@@ -215,6 +215,10 @@ See [Roles and permissions](/reference/configuration#roles-and-permissions).
 
 ## Edit a saved query in Explore
 
+On a phone, the report title, save controls and results appear first. Choose **Fields** to open the field list
+and search it, **Design** to edit the chart or filters, and **Preview** to return to the result.
+**Hide fields** collapses the list without clearing your choices.
+
 In Explore, type or paste filter values separated by commas. Press Enter or move to another
 field to apply the full list. Changing only the row limit keeps the saved report’s time zone,
 offset, segments and filters. Explore identifies filters it cannot edit. You can remove one

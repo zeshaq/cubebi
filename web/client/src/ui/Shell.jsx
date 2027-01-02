@@ -1,3 +1,4 @@
+import useNarrow from './useNarrow.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { can } from '../api.js';
 import { setThemePref } from '../theme.js';
@@ -70,7 +71,6 @@ export const NAV = [
 ];
 const GROUPS = ['look', 'build', 'monitor', 'manage'];
 const THEMES = ['system', 'light', 'dark'];
-const NARROW = '(max-width: 767px)';
 const RAIL_KEY = 'cubebi-rail';
 const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -98,17 +98,6 @@ function readCollapsed() {
   } catch {
     return false; // Storage may be unavailable: the rail opens.
   }
-}
-
-function useNarrow() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
-  useEffect(() => {
-    const m = window.matchMedia(NARROW);
-    const update = () => setNarrow(m.matches);
-    m.addEventListener('change', update);
-    return () => m.removeEventListener('change', update);
-  }, []);
-  return narrow;
 }
 
 /** The items a role sees, in the rail's order, grouped: [[group, items], …], empty groups left out. */

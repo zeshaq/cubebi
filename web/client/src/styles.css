@@ -220,7 +220,17 @@ button.link:hover { text-decoration: underline; background: none; }
 @media (max-width: 900px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
   .explore, .explore[data-design="collapsed"] {
-    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "fields" "design" "result";
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "jump" "result" "fields" "design";
+    align-content: start;
+  }
+  .explore-jump {
+    grid-area: jump; display: flex; gap: 8px; position: sticky; top: 0; z-index: 5;
+    padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--hairline);
+  }
+  .explore-jump button { flex: 1; min-height: 36px; }
+  .explore-result { padding: 12px; }
+  .explore :is(.explore-fields, .explore-design, .explore-result, input, select, button) {
+    scroll-margin-top: 116px;
   }
   .explore-fields { border-right: 0; border-bottom: 1px solid var(--hairline); }
   .explore-design { border-right: 0; border-top: 0; border-bottom: 1px solid var(--hairline); }
@@ -310,6 +320,10 @@ button.link:hover { text-decoration: underline; background: none; }
   position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 25;
   display: flex; flex-direction: column; background: var(--raised); border-left: 1px solid var(--border);
   box-shadow: var(--shadow-pop);
+}
+dialog.side-panel {
+  margin: 0; padding: 0; max-width: none; max-height: none; height: 100%; border: 0;
+  color: var(--ink); overscroll-behavior: contain;
 }
 .side-panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
@@ -432,6 +446,7 @@ button.link:hover { text-decoration: underline; background: none; }
   .rail[hidden] { display: none; }
   .rail-scrim { display: block; position: fixed; inset: 0; z-index: 29; background: var(--backdrop); }
   .explore { min-height: calc(100vh - 52px); }
+  .explore-jump { top: 52px; }
   /* A dashboard error scrolled into view as it arrives stops below the sticky bar, not under it. */
   .save-errors > [data-error] { scroll-margin-top: calc(52px + var(--space-2)); }
 }

@@ -1,3 +1,4 @@
+import useNarrow from '../ui/useNarrow.js';
 import { takeChatDraft } from '../components/chatExplore.js';
 import { addToDraft } from '../components/workbookActions.js';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -109,6 +110,10 @@ const strings = {
   openReport: 'Open the report',
   // Fields (left)
   fields: 'Fields',
+  hideFields: 'Hide fields',
+  showFields: 'Show fields',
+  jump: 'Jump to report section',
+  preview: 'Preview',
   view: 'View',
   viewUnavailable: (v) => `The view “${v}” is not available to you, so its fields are not listed.`,
   search: 'Search fields',
@@ -343,6 +348,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [name, setName] = useState(handed?.saved?.name || '');
   const [tab, setTab] = useState(handed?.tab || (reportId ? 'chart' : 'results'));
   const [designTab, setDesignTab] = useState(handed?.designTab || 'fields');
+  const stacked = useNarrow('(max-width: 900px)');
+  const [fieldsOpen, setFieldsOpen] = useState(!reportId);
   const [designOpen, setDesignOpen] = useState(readDesignOpen);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState(handed?.toast ? { id: 1, message: handed.toast } : { id: 0, message: '' });
@@ -871,10 +878,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     </span>
   );
 
-  return (
-    <div className="explore" data-design={designOpen ? 'open' : 'collapsed'} ref={root}>
-      {/* ---- Left: the fields ---- */}
-      <aside className="explore-fields" aria-label={strings.fields}>
+  const fieldList = (
+    <aside key="fields" className="explore-fields" aria-label={strings.fields}>
+      {stacked && <button type="button" className="design-toggle" aria-expanded={fieldsOpen}
+          onClick={() => setFieldsOpen(!fieldsOpen)}>{fieldsOpen ? strings.hideFields : strings.showFields}</button>}
+      {(!stacked || fieldsOpen) && <>
         <Field label={strings.view}>
           <select value={viewName || ''} onChange={(e) => onViewChange(e.target.value)}>
             {meta.map((c) => <option key={c.name} value={c.name}>{c.title}</option>)}
@@ -914,10 +922,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
             <Button variant="link" onClick={() => { setSearch(''); searchInput.current?.focus(); }}>{strings.clearSearch}</Button>
           </div>
         )}
-      </aside>
-
-      {/* ---- Middle: the result ---- */}
-      <section className="explore-result">
+      </>}
+    </aside>
+  );
+  const preview = (
+      <section key="result" className="explore-result">
         <PageHeader
           crumbs={CRUMBS}
           title={saved ? (mayEdit(saved) ? undefined : saved.name) : strings.newReport}
@@ -1022,6 +1031,33 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
           </Tabs>
         </div>
       </section>
+  );
+
+  // Keep keyboard order aligned with the single-column layout. Keyed sections
+  // retain the active result and the draft while the viewport changes.
+  const jump = (area, target) => {
+    requestAnimationFrame(() => {
+      const control = target();
+      root.current?.querySelector(area)?.scrollIntoView({ block: 'start' });
+      control?.focus({ preventScroll: true });
+    });
+  };
+  return (
+    <div className="explore" data-design={designOpen ? 'open' : 'collapsed'} ref={root}>
+      {stacked && (
+        <div className="explore-jump" role="group" aria-label={strings.jump}>
+          <Button onClick={() => {
+            setFieldsOpen(true);
+            jump('.explore-fields', () => searchInput.current || root.current?.querySelector('.explore-fields select'));
+          }}>{strings.fields}</Button>
+          <Button onClick={() => {
+            setDesignOpen(true);
+            jump('.explore-design', designTabButton);
+          }}>{strings.design}</Button>
+          <Button onClick={() => jump('.explore-result', resultTab)}>{strings.preview}</Button>
+        </div>
+      )}
+      {stacked ? [preview, fieldList] : [fieldList, preview]}
 
       {/* ---- Right: the design panel (part of the page, open from the start; not the SidePanel part) ---- */}
       <aside className="explore-design" aria-labelledby={`${ids.design}-head`}>

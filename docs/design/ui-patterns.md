@@ -355,9 +355,9 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
 
 - **Three columns.** From 1200 px wide the fields, the result and the design panel stand side by side, and the result
   column is never narrower than 360 px, with the rail open or collapsed. From 901 px to 1199 px there are two columns:
-  the fields and the design panel stacked on the left, the result on the right. Up to 900 px there is one column, in the
-  order fields, design, result. In the page's markup (and so the Tab order) the result comes before the design panel,
-  as in the three columns.
+  the fields and the design panel stacked on the left, the result on the right. Up to 900 px the result comes first,
+  followed by the field list and design panel. The Tab order follows this layout. A sticky row jumps to each section.
+  Saved reports start with the field list collapsed.
 - **The fields** (left): one view at a time, chosen first. A search box over the view's fields matches the title, the
   short title and the name, ignoring case; Escape in it clears it; with no match it says so and offers "Clear search".
   The fields stand in the groups Measures, Dimensions and Time, each a checkbox with a kind icon (number, text, time, yes
@@ -433,7 +433,9 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
 
 - **A side panel** when the person is changing something and wants to see the effect: a tile's width or position, a
   chart's options, a filter. The page beside it keeps working, and each change can be seen as it is made.
-- **A dialog** only to confirm a step that is hard to undo or that reaches beyond this page: deleting, signing out of
+- **Share** becomes a modal panel below 768 px because it covers the whole page. Tab and Shift+Tab stay in the panel.
+  Escape closes it and returns focus to the opener. A nested confirmation handles Escape first.
+- **A confirmation dialog** to confirm a step that is hard to undo or that reaches beyond this page: deleting, signing out of
   every session. It asks one question, names the consequence, and offers the safe answer first (focus starts on
   Cancel). The one exception is Explore's save dialog (D-2.0-d): naming a new report is the step before it exists, so
   there is no page yet to hold the field. It holds one field, focus starts in it, and Cancel stays the way out.

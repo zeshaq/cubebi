@@ -630,6 +630,16 @@ async function journey() {
     await page.goto('#/explore');
     await assertAccessible(page, [['tab', 'Style']]);
     await checkContrast(page, 'Explore');
+    if (width === 'narrow') {
+      await page.click('.explore-jump button', 'Fields');
+      await page.waitFor(() => document.activeElement.matches('.field-search'), 'search after jump');
+      await page.click('.explore-fields button', 'Hide fields');
+      assert.equal(await page.count('.field-search'), 0);
+      await page.click('.explore-jump button', 'Preview');
+      await page.waitFor(() => document.activeElement.matches('.explore-result [role=tab]'), 'preview after jump');
+      await page.click('.explore-jump button', 'Design');
+      await page.waitFor(() => document.activeElement.matches('.explore-design [role=tab]'), 'design after jump');
+    }
     assert.ok((await page.tabOrder()).includes('Fields'));
     await page.focus('.explore-design [role=tab][aria-selected=true]');
     await page.press('ArrowRight');
