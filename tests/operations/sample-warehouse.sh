@@ -59,7 +59,7 @@ SQL
     -e CUBEJS_DB_HOST=127.0.0.1 -e CUBEJS_DB_NAME=warehouse -e CUBEJS_DB_USER=cube_reader \
     -e CUBEJS_DB_PASS -e CUBEJS_CUBESTORE_HOST=127.0.0.1 -e CUBEJS_SCHEDULED_REFRESH_TIMEZONES=UTC)
   cube=$(docker run "${cube_options[@]}" -e CUBEJS_REFRESH_WORKER=false -e CUBEJS_PG_SQL_PORT=15432 "$cubejs")
-  if [[ ${2:-} == --refresh ]]; then
+  if [[ ${2:-} == --refresh || ${2:-} == --eval ]]; then
     refresh=$(docker run "${cube_options[@]}" -e CUBEJS_REFRESH_WORKER=true -e PORT=4001 -e CUBEJS_PG_SQL_PORT=15433 "$cubejs")
   fi
 }

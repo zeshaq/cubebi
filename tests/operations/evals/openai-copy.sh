@@ -9,10 +9,10 @@ case "${1:-}" in
   *) echo 'Usage: scripts/run-evals.sh --openai {--preflight|--pay|--smoke}' >&2; exit 2 ;;
 esac
 work=$(mktemp -d)
-db='' store='' cube=''
+db='' store='' cube='' refresh=''
 cleanup() {
   local id
-  for id in "$cube" "$store" "$db"; do
+  for id in "$refresh" "$cube" "$store" "$db"; do
     if [[ -n $id ]]; then docker stop --time 4 "$id" >/dev/null || true; fi
   done
   rm -rf -- "$work"
@@ -31,7 +31,7 @@ done
 cd "$work"
 chmod -R a+rX cube/model cube/cube.js
 source tests/operations/sample-warehouse.sh
-start_sample_warehouse "$work/cube" >&2
+start_sample_warehouse "$work/cube" --eval >&2
 docker exec -i "$db" psql -Xq -v ON_ERROR_STOP=1 -U owner -d warehouse <<'SQL'
 \getenv password POSTGRES_PASSWORD
 CREATE ROLE bi_app LOGIN PASSWORD :'password';

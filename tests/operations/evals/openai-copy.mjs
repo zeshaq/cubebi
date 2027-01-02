@@ -88,12 +88,12 @@ async function load(id, query) {
   if (loads.has(key)) return loads.get(key);
   const persona = personas.get(id);
   const token = signCubeToken(CUBEJS_API_SECRET,cubeTokenPayload('fixture-'+id,persona,persona.role,Math.floor(Date.now()/1000)));
-  const signal = AbortSignal.timeout(60000);
+  const signal = AbortSignal.timeout(100000);
   for (;;) {
     const res = await network('http://127.0.0.1:4000/cubejs-api/v1/load?query='+encodeURIComponent(JSON.stringify(query)),
       {headers:{Authorization:token},redirect:'error',signal});
     const data = await res.json();
-    if (data.error === 'Continue wait') { await pause(400); continue; }
+    if (/Continue wait|No pre-aggregation partitions were built yet/.test(data.error)) { await pause(400); continue; }
     assert.ok(res.ok && Array.isArray(data.data));
     const result = {rows:data.data};
     loads.set(key,result);
