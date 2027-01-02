@@ -8,7 +8,7 @@
 // Opus 5.5/5.6 $4 input / $20 output per million tokens; Sonnet 5.6 $2 / $10. Money is carried in integer
 // nanodollars (BigInt) and only turned into a number at the end, so no binary floating-point error creeps in.
 
-import { DEEPSEEK_JUDGE, JUDGE_MAX_TOKENS, JUDGE_MODEL } from './judge.mjs';
+import { DEEPSEEK_JUDGE, JUDGE_MAX_TOKENS, JUDGE_MODEL, OPENAI_JUDGE, OPENAI_MODEL } from './judge.mjs';
 
 export const PRICES_USD_PER_MILLION = Object.freeze({
   agent: Object.freeze({ model: 'claude-opus-5-5', input: 4, output: 20 }),
@@ -35,6 +35,15 @@ const DEEPSEEK_NANO_PER_TOKEN = Object.freeze({
   agent: Object.freeze({ input: 300n, output: 1200n }),
   judge: Object.freeze({ input: 1320n, output: 3960n }),
 });
+const OPENAI_NANO_PER_TOKEN = Object.freeze({
+  agent: Object.freeze({ input: 750n, output: 4500n }),
+  judge: Object.freeze({ input: 2500n, output: 15000n }),
+});
+const scenarios = new Map([
+  ['anthropic', { model: PRICES_USD_PER_MILLION.agent.model, judgeModel: JUDGE_MODEL, rates: ANTHROPIC_NANO_PER_TOKEN }],
+  ['deepseek', { model: 'deepseek-flash', judgeModel: DEEPSEEK_JUDGE, rates: DEEPSEEK_NANO_PER_TOKEN }],
+  ['openai', { model: OPENAI_MODEL, judgeModel: OPENAI_JUDGE, rates: OPENAI_NANO_PER_TOKEN }],
+]);
 export const DEFAULT_PROVIDER = 'anthropic';
 
 const KNOWN_KEYS = new Set(['questions', 'reviewQuestions', 'repetitions', 'inputTokens', 'outputTokens', 'provider']);
@@ -80,11 +89,9 @@ export function estimateBreakdown(options) {
     if (!KNOWN_KEYS.has(key)) throw new TypeError(`unknown estimate option ${key}`);
   }
   const provider = Object.hasOwn(options, 'provider') ? options.provider : DEFAULT_PROVIDER;
-  if (provider !== 'anthropic' && provider !== 'deepseek') {
-    throw new TypeError('provider must be anthropic or deepseek');
-  }
-  const standalone = provider === 'deepseek';
-  const rates = standalone ? DEEPSEEK_NANO_PER_TOKEN : ANTHROPIC_NANO_PER_TOKEN;
+  if (!scenarios.has(provider)) throw new TypeError('provider must be anthropic, deepseek or openai');
+  const standalone = provider !== 'anthropic';
+  const { model, judgeModel, rates } = scenarios.get(provider);
   const {
     questions,
     reviewQuestions = questions,
@@ -104,8 +111,8 @@ export function estimateBreakdown(options) {
   const agent = part(agentCalls, input, output, rates.agent);
   const judge = part(judgeCalls, input, standalone ? Math.min(output, JUDGE_MAX_TOKENS) : output, rates.judge);
   return {
-    agent: { model: standalone ? 'deepseek-flash' : PRICES_USD_PER_MILLION.agent.model, ...totals(agent) },
-    judge: { model: standalone ? DEEPSEEK_JUDGE : JUDGE_MODEL, ...totals(judge) },
+    agent: { model, ...totals(agent) },
+    judge: { model: judgeModel, ...totals(judge) },
     total: totals({
       calls: agent.calls + judge.calls,
       nanoUsd: agent.nanoUsd + judge.nanoUsd,

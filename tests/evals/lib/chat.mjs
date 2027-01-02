@@ -97,8 +97,8 @@ function shownIn(history) {
 
 export function createAsk({ request, provider } = {}) {
   if (typeof request !== 'function') throw new TypeError('createAsk needs a request function');
-  if (provider !== undefined && provider !== 'deepseek' && provider !== 'anthropic')
-    throw new TypeError('createAsk provider must be deepseek or anthropic');
+  if (provider !== undefined && !['deepseek', 'anthropic', 'openai'].includes(provider))
+    throw new TypeError('createAsk provider must be deepseek or anthropic or openai');
   const runHeaders = provider === undefined ? {} : { 'X-CubeBI-AI-Provider': provider };
 
   return async function ask(question) {

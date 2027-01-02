@@ -4,7 +4,7 @@ An administrator can open **Data model** and choose **Check AI** to get a sample
 
 ## What leaves the host
 
-Clicking the button sends a fixed prompt and the visible catalogue to the selected provider in one Messages API request. Anthropic may make a fallback attempt. See [agent safety and usage](/guide/agent-safety) for accounting details. API charges may apply. The catalogue includes public views and members, names, member types, descriptions and text from `meta.ai_context`. It covers the whole model visible to the administrator, even when the page is filtered. A masked measure can still have a visible name. Review descriptions and AI context for sensitive content before enabling the feature.
+Clicking the button sends a fixed prompt and the visible catalogue to the selected provider in one API request. Anthropic may make a fallback attempt. See [agent safety and usage](/guide/agent-safety) for accounting details. API charges may apply. The catalogue includes public views and members, names, member types, descriptions and text from `meta.ai_context`. It covers the whole model visible to the administrator, even when the page is filtered. A masked measure can still have a visible name. Review descriptions and AI context for sensitive content before enabling the feature.
 
 CubeBI uses the administrator's signed Cube token locally to read metadata. The request excludes that token, data rows, saved reports and SQL. The response is a suggested question. CubeBI displays it as plain text and does not run a query. The audit log records the attempt as `ai.check` before the agent is contacted, even if the check later fails.
 
@@ -22,14 +22,15 @@ Only the disposable installation receives test records. The test leaves its norm
 
 ## Development setup
 
-AI is off by default. Keep it off in production. Test on a private development copy with synthetic data and no active schedules. Enabling AI also enables [Chat](/guide/chat-history) for signed-in users. Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before allowing calls to either provider.
+AI is off by default. Keep it off in production. Test on a private development copy with synthetic data and no active schedules. Enabling AI also enables [Chat](/guide/chat-history) for signed-in users. Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) before allowing calls to a provider.
 
-Choose one provider in the copy’s private `.env`. Set only the matching API key and leave the other unset. Only the agent receives the key. The [relay](/guide/network-isolation#the-optional-agent-path) permits HTTPS to the selected host alone. Base services still have outbound access unless you use the [isolated standalone profile](/runbooks/standalone#isolate-a-fresh-https-copy).
+Choose one provider in the copy’s private `.env`. Set only the matching API key and leave the others unset. Only the agent receives the key. The [relay](/guide/network-isolation#the-optional-agent-path) permits HTTPS to the selected host alone. Base services still have outbound access unless you use the [isolated standalone profile](/runbooks/standalone#isolate-a-fresh-https-copy).
 
 | Provider setting | Agent key | Model | Relay destination |
 |---|---|---|---|
 | `CUBEBI_AI_PROVIDER=anthropic` (default) | `ANTHROPIC_API_KEY` | Claude Opus 5.5 | `api.anthropic.com:443` |
 | `CUBEBI_AI_PROVIDER=deepseek` | `DEEPSEEK_API_KEY` | [`deepseek-flash`](https://api-docs.deepseek.com/guides/anthropic_api/) | `api.deepseek.com:443` |
+| `CUBEBI_AI_PROVIDER=openai` | `OPENAI_API_KEY` | `gpt-5.4-mini-2026-03-17` | `api.openai.com:443` |
 
 1. Set `AI_ENABLED=true` in the same file. Set `AI_AGENT_SECRET` to a separate random secret of at least 32 printable ASCII characters without spaces. Generate one with `openssl rand -hex 32`.
 2. From the project root on the development host, run the following commands. The first validates the configuration without printing keys.

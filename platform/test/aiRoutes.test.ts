@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import * as modelUsage from '../src/modelUsage.js';
 import { TestApp } from './helpers/app.js';
 
 const secret = 'made-up-ai-credential-for-local-tests';
@@ -160,38 +161,89 @@ it('reports budget exhaustion before sending a request', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
-it('requires the disclosed DeepSeek provider, checks the budget and records Flash usage', async () => {
-  const deep = new TestApp();
-  await deep.start(undefined, secret, 'deepseek');
+it.each(['deepseek', 'openai'] as const)('requires current %s consent before checking the budget', async (provider) => {
+  const site = new TestApp();
+  await site.start(undefined, secret, provider);
   try {
-    const admin = await deep.session('admin');
-    expect((await deep.send(admin, 'GET', status)).body).toEqual({ enabled: true, aiProvider: 'deepseek' });
-    expect((await deep.send(admin, 'GET', '/api/chat/status')).body).toMatchObject({
+    const admin = await site.session('admin');
+    expect((await site.send(admin, 'GET', status)).body).toEqual({ enabled: true, aiProvider: provider });
+    expect((await site.send(admin, 'GET', '/api/chat/status')).body).toMatchObject({
       enabled: true,
-      aiProvider: 'deepseek',
+      aiProvider: provider,
     });
-    for (const provider of [undefined, 'anthropic', 'arbitrary']) {
-      expect((await deep.raw(admin, 'POST', check, {}, provider)).status).toBe(409);
+    const previous = provider === 'openai' ? 'deepseek' : 'openai';
+    for (const stale of [undefined, 'anthropic', previous, 'OpenAI', 'arbitrary']) {
+      expect((await site.raw(admin, 'POST', check, {}, stale)).status).toBe(409);
       expect(
         (
-          await deep.raw(
+          await site.raw(
             admin,
             'POST',
             '/api/threads/00000000-0000-4000-8000-000000000001/run',
             { text: 'question' },
-            provider,
+            stale,
           )
         ).status,
       ).toBe(409);
     }
-    expect(deep.records()).toEqual([]);
-    expect(deep.texts()).toEqual([]);
-    deep.answer = (text) => (text.includes('AS stamp') ? { rows: [{ reason: 'month' }] } : { rowCount: 1 });
-    expect((await deep.raw(admin, 'POST', check, {}, 'deepseek')).status).toBe(429);
-    expect(deep.texts().some((sql) => sql.startsWith('INSERT INTO model_limits'))).toBe(true);
+    expect(site.records()).toEqual([]);
+    expect(site.texts()).toEqual([]);
+    site.answer = (text) => (text.includes('AS stamp') ? { rows: [{ reason: 'month' }] } : { rowCount: 1 });
+    expect((await site.raw(admin, 'POST', check, {}, provider)).status).toBe(429);
+    expect(site.texts().some((sql) => sql.startsWith('INSERT INTO model_limits'))).toBe(true);
     expect(send).not.toHaveBeenCalled();
+  } finally {
+    await site.stop();
+  }
+});
 
-    deep.reset();
+it('uses the disclosed OpenAI provider for the check, reservation and usage validation', async () => {
+  const site = new TestApp();
+  await site.start(undefined, secret, 'openai');
+  try {
+    const admin = await site.session('admin');
+    const finish = vi.fn(() => Promise.resolve());
+    const reserve = vi.spyOn(modelUsage, 'beginCall').mockResolvedValueOnce(finish);
+    const parsed = { reason: 'end_turn' } as ReturnType<typeof modelUsage.parseUsage>;
+    const parse = vi.spyOn(modelUsage, 'parseUsage').mockReturnValueOnce(parsed);
+    const reported = { ...usage, attempts: [{ ...usage.attempts[0], model: 'test-openai-model' }] };
+    send.mockResolvedValueOnce(Response.json({ answer: 'Three views', usage: reported }));
+    const result = await site.raw(admin, 'POST', check, {}, 'openai');
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ answer: 'Three views' });
+    expect(reserve).toHaveBeenCalledWith(expect.anything(), 'made-up-sub-admin', null, 'check', 0, 'openai');
+    expect(send.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-cubebi-ai-provider': 'openai' });
+    expect(parse).toHaveBeenCalledWith(reported, 'openai');
+    expect(finish).toHaveBeenCalledWith(parsed, true);
+  } finally {
+    vi.restoreAllMocks();
+    await site.stop();
+  }
+});
+
+it('withholds a check answer when the agent reports Anthropic usage after OpenAI consent', async () => {
+  const site = new TestApp();
+  await site.start(undefined, secret, 'openai');
+  try {
+    const admin = await site.session('admin');
+    site.answer = app.answer;
+    send.mockResolvedValueOnce(Response.json({ answer: 'private', usage }));
+    const result = await site.raw(admin, 'POST', check, {}, 'openai');
+    expect(result.status).toBe(502);
+    expect(result.body).toEqual({ error: 'AI check unavailable' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-cubebi-ai-provider': 'openai' });
+    expect(site.seen.find((q) => q.text.startsWith('UPDATE model_calls'))?.values?.[1]).toBe('failed');
+  } finally {
+    await site.stop();
+  }
+});
+
+it('records Flash usage for the disclosed DeepSeek provider', async () => {
+  const deep = new TestApp();
+  await deep.start(undefined, secret, 'deepseek');
+  try {
+    const admin = await deep.session('admin');
     deep.answer = app.answer;
     const flash = { ...usage, attempts: [{ ...usage.attempts[0], model: 'deepseek-flash', cacheReadTokens: 10 }] };
     send.mockResolvedValueOnce(Response.json({ answer: 'What changed?', usage: flash }));

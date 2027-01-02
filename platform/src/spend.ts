@@ -39,12 +39,19 @@ export function deepSeekNanoUsd(input: number, output: number, read = 0) {
   return input * 300 + output * 1200 + read * 6;
 }
 
+// GPT-5.4 mini standard prices in nanodollars per token. Input excludes cache reads.
+// https://openai.com/api/pricing/
+export function openAiNanoUsd(input: number, output: number, read = 0) {
+  return input * 750 + output * 4500 + read * 75;
+}
+
 // Allow one input token per byte plus room for instructions, tools and framing.
-// Anthropic has a second attempt for fallback. DeepSeek uses a single model.
+// Reserve uncached input for one attempt, plus a fallback only for Anthropic.
 export function reservation(route: string, inputBytes: number, provider: AiProvider = 'anthropic') {
   if (!Number.isSafeInteger(inputBytes) || inputBytes < 0) throw new Error('Invalid prompt size');
   const input = inputBytes + 80 * 1024;
   const output = route === 'check' ? 4096 : 16000;
+  if (provider === 'openai') return (openAiNanoUsd(input, output) / 1e9).toFixed(9);
   if (provider === 'deepseek') return (deepSeekNanoUsd(input, output) / 1e9).toFixed(9);
   return ((2 * (input * 4 + output * 20)) / 1e6).toFixed(9);
 }

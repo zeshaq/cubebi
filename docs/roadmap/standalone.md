@@ -2,6 +2,10 @@
 
 This page tracks the local edition separately from the [shared roadmap](progress). A standalone installation uses the bundled views, a local warehouse and the operator’s Git repository. DataMesh acceptance belongs to its own track.
 
+## Phase 3 Chat
+
+[The OpenAI baseline](/history/evals/2027-01-02-openai) met [standalone O5](/decisions/0087-openai-evaluations) with 90 verified numerical answers and 66 independent reviews. [Check a changed build](/reference/testing#measure-standalone-chat-with-openai) on a trusted machine before submitting new evidence. The hosted workflow verifies the saved decisions and never receives a provider key. AI remains optional and disabled by default.
+
 ## Phase 5B model editing
 
 The standalone workflow is complete through publication of a reviewed Git candidate for Sales and Orders overview.

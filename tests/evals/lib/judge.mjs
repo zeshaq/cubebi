@@ -8,7 +8,7 @@
 //   exact     the return of grade(): { verdict, reason }
 //   judge     async (request) => raw Messages API JSON. It receives one Messages request object and
 //             returns the provider's raw response. This module makes no call of its own.
-//   model     answering model, required when opting into the Pro judge
+//   model     answering model, required for standalone judges
 //   judgeModel expected judge identity, checked against the raw response
 // Returns a verdict string: 'pass', 'fail' or 'error'. A malformed judge reply is 'error', never a guess.
 //
@@ -28,8 +28,15 @@ import { forbiddenValues } from './figures.mjs';
 export const JUDGE_MAX_TOKENS = 1024;
 export const JUDGE_MODEL = 'claude-sonnet-5-6';
 export const DEEPSEEK_JUDGE = 'deepseek-v4-pro';
+export const OPENAI_MODEL = 'gpt-5.4-mini-2026-03-17';
+export const OPENAI_JUDGE = 'gpt-5.4-2026-03-05';
+
+export function standaloneJudge(judge) {
+  return judge === DEEPSEEK_JUDGE || judge === OPENAI_JUDGE;
+}
 
 export function independentJudge(model, judge) {
+  if (judge === OPENAI_JUDGE) return model === OPENAI_MODEL;
   if (judge === DEEPSEEK_JUDGE) return model === 'deepseek-flash';
   return judge === JUDGE_MODEL && ['deepseek-flash', 'claude-opus-5-5', 'claude-opus-5-6'].includes(model);
 }
@@ -61,7 +68,7 @@ const requestFor = ({ judgeModel, question, exact, truthRows, forbidden, shownRo
   tools: [{
     name: VERDICT_TOOL,
     description: 'Give the final verdict for this evaluated answer.',
-    ...(judgeModel === JUDGE_MODEL ? { strict: true } : {}),
+    ...(judgeModel !== DEEPSEEK_JUDGE ? { strict: true } : {}),
     input_schema: {
       type: 'object',
       properties: {
@@ -111,7 +118,7 @@ export async function adjudicate({ question, results, answer, exact, judge, mode
   if (!isRecord(question) || !Object.hasOwn(KINDS, question.expect)) return 'error';
   if (exact.verdict === 'fail' && question.expect !== 'answer') return 'fail'; // final: no judge call
   if ((model !== undefined || judgeModel !== JUDGE_MODEL) && !independentJudge(model, judgeModel)) return 'error';
-  if (judgeModel === DEEPSEEK_JUDGE && (question.expect === 'answer' || exact.verdict !== 'review')) return 'error';
+  if (standaloneJudge(judgeModel) && (question.expect === 'answer' || exact.verdict !== 'review')) return 'error';
   // Remaining: an `answer` fail, which the judge may turn into a pass, and any `review`.
   if (typeof judge !== 'function' || !isRecord(answer) || typeof answer.text !== 'string' || typeof question.question !== 'string') {
     return 'error';

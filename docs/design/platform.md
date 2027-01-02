@@ -163,9 +163,10 @@ agent and any [scheduled AI worker](/runbooks/standalone#enable-scheduled-ai-on-
 ### From Chat to the provider
 
 [Chat](/guide/chat-history) shows the installation's [selected provider](/decisions/0077-ai-provider)
-before submission. The platform and local agent both verify the selection. The agent calls the Messages API
-over HTTPS using Anthropic by default or DeepSeek Flash with thinking disabled. Fallbacks stay with the
-selected provider. Continuing a chat after a switch can send earlier messages to the new provider.
+before submission. The platform and local agent both verify the selection. The agent uses the Messages API over HTTPS with
+Anthropic by default or DeepSeek Flash with thinking disabled. With [OpenAI](/decisions/0087-openai-evaluations)
+it calls the Responses API using GPT-5.4 mini, sets `store: false` and validates each complete reply
+before forwarding it. Only Anthropic can make a fallback attempt. Continuing a chat after a switch can send earlier messages to the new provider.
 
 Requests can include the question, up to 48 KiB of recent text history, guidance, tool definitions, visible
 catalogue metadata, Semantic SQL and tool results. Sharing dashboard titles, fields and control values

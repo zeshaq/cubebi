@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, parseHostList, SECRET_CONFIG_FIELDS } from '../src/config.js';
+import { ConfigError, loadConfig, parseAiProvider, parseHostList, SECRET_CONFIG_FIELDS } from '../src/config.js';
 
 // Made-up values only; none of them is a real secret.
 const SECRET = 'made-up-secret-value-for-unit-tests-0123456789';
@@ -33,6 +33,17 @@ function refusal(env: Record<string, string | undefined>): ConfigError {
   }
   throw new Error('loadConfig accepted the configuration');
 }
+
+describe('parseAiProvider', () => {
+  it('defaults to Anthropic and requires explicit provider names', () => {
+    expect(parseAiProvider(undefined)).toBe('anthropic');
+    for (const provider of ['anthropic', 'deepseek', 'openai']) expect(parseAiProvider(provider)).toBe(provider);
+  });
+
+  it.each(['', 'OpenAI', ' openai', 'openai ', 'gpt-5.4-mini-2026-03-17', 'other'])('rejects %s', (value) => {
+    expect(() => parseAiProvider(value)).toThrow(ConfigError);
+  });
+});
 
 describe('loadConfig', () => {
   it('reads a complete configuration with the defaults', () => {
@@ -404,6 +415,8 @@ it('accepts only supported AI providers when enabled and preserves the default',
     expect(loadConfig({ ...online, CUBEBI_AI_PROVIDER }).aiProvider).toBe('anthropic');
   expect(loadConfig({ ...online, CUBEBI_AI_PROVIDER: 'deepseek' }).aiProvider).toBe('deepseek');
   for (const CUBEBI_AI_PROVIDER of ['', 'private-invalid', 'DEEPSEEK', 'deepseek '])
-    expect(refusal({ ...online, CUBEBI_AI_PROVIDER }).message).toBe('CUBEBI_AI_PROVIDER must be anthropic or deepseek');
+    expect(refusal({ ...online, CUBEBI_AI_PROVIDER }).message).toBe(
+      'CUBEBI_AI_PROVIDER must be anthropic, deepseek or openai',
+    );
   expect(loadConfig({ ...base, CUBEBI_AI_PROVIDER: 'private-invalid' }).aiProvider).toBeUndefined();
 });

@@ -732,6 +732,36 @@ The terminal shows two estimates. **Full set** includes Flash answers for every 
 
 To exercise the budget stop, run `scripts/run-evals.sh --provider deepseek --max-usd 1`. At three repetitions this exits with status 2 before printing a score. The simulated cap applies only to the fixtures. Neither command contacts a provider. Review the [assumptions for the full estimate](https://github.com/zeshaq/cubebi/blob/main/tests/evals/README.md) before budgeting for a separate measurement.
 
+## Measure standalone Chat with OpenAI
+
+Use a trusted source checkout with Node 22, Docker, Git and a working directory outside the live installation. The runner builds the committed revision with the installed dependencies. Commit the inputs first. A fresh PostgreSQL database, Cube, Cube Store, rollup worker, migrated app and test agent share an isolated network namespace. Each trial uses a new thread. A local fixture supplies the session for each synthetic persona. The permission checks, signed Cube tokens, scoped reference queries, Chat routes, tool execution, display rules and usage records run on the copy. This test excludes browser sign-in, the production relay and real customer data.
+
+First run the following commands without credentials.
+
+```sh
+npm --prefix platform ci
+npm --prefix agent ci
+scripts/run-evals.sh --provider openai
+scripts/run-evals.sh --openai --preflight
+```
+
+The preview allows up to four model calls per answer and one review for each non-numerical trial. At the assumed token counts, 624 answer calls cost $20.592 and 66 reviews cost $4.31376. The estimate of $24.90576 is a planning scenario. Actual lengths and prices can vary. Preflight verifies 52 questions, 10 personas and 67 scoped reference loads without accessing a provider.
+
+**The following command incurs charges.** Set `CUBEBI_OPENAI_KEY_FILE` in the host environment to the path of a private key file. Keep the file outside the repository. The host reads the key and connects directly to `https://api.openai.com/v1/responses` using verified TLS with no redirects. The containers receive no provider credential. The optional evidence directory must be an absolute path that does not yet exist. Protect it as private. Its captures include synthetic SQL, reference rows, answers and grading reasons.
+
+```sh
+umask 077
+result_dir=$(mktemp -d)
+export CUBEBI_EVAL_EVIDENCE_DIR="$result_dir/private"
+scripts/run-evals.sh --openai --pay > "$result_dir/result.json"
+```
+
+A nonzero exit means the run failed or stopped. Keep the previous baseline and account for any usage already reported. The runner never switches models or automatically repeats failed requests. To check one example of each class, use `--openai --pay --smoke` with a new evidence directory. Use `--openai --pay --small-tasks` for the separate 32-call comparison. Both are paid.
+
+After a successful full run, inspect the report and retain the previous measurement in history. Copy only the summary JSON into `docs/history/evals/openai.json`. Run `node tests/operations/evals/openai-record.mjs --evidence "$CUBEBI_EVAL_EVIDENCE_DIR"` before committing to recompute exact grades, check dates and reconcile all private captures with the public record. Omit the flag to check just the record. It checks the [standalone pass criteria](/decisions/0087-openai-evaluations), distinct review identifiers, measured input versions and token charges. Changing the pinned models, prompts, agent, sample model, visible-result logic or graders invalidates the corresponding evidence. The check uses committed inputs, so run it again after committing.
+
+In GitHub Actions, **CI → Run workflow** runs **standalone-evaluation** on a new warehouse, rehearses the offline fixtures and verifies the saved measurement. The static job checks the record on pushes and pull requests. Hosted jobs have no provider key and do not make new billable calls. Measure changed inputs on the trusted host before merging.
+
 ## Compare saved Chat evaluations
 
 Compare two complete DeepSeek runs already stored in `docs/history/evals/`. Choose **Actions → Compare saved standalone evaluations → Run workflow** on a reviewed branch. Enter each record name without `.json` and the full commit that produced the later results. The commit containing the documentation may be newer than the evaluated build.

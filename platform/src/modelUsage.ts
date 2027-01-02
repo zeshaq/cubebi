@@ -1,5 +1,5 @@
 import type { AiProvider } from './config.js';
-import { deepSeekNanoUsd, reserve } from './spend.js';
+import { deepSeekNanoUsd, openAiNanoUsd, reserve } from './spend.js';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 
@@ -22,14 +22,11 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Standard API list price in nanodollars per token, 2026-12-24.
-// https://platform.claude.com/docs/en/about-claude/pricing
 function attempt(raw: unknown, provider: AiProvider) {
   if (!record(raw)) return null;
   const { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens } = raw;
   if (
     typeof model !== 'string' ||
-    (provider === 'deepseek' ? model !== 'deepseek-flash' : !/^claude-[a-z0-9-]{1,80}$/.test(model)) ||
     !count(inputTokens) ||
     !count(outputTokens) ||
     !count(cacheReadTokens) ||
@@ -38,12 +35,21 @@ function attempt(raw: unknown, provider: AiProvider) {
     hourWriteTokens > cacheWriteTokens
   )
     return null;
+  if (provider === 'openai') {
+    if (model !== 'gpt-5.4-mini-2026-03-17' || cacheWriteTokens !== 0) return null;
+    const nanoUsd = openAiNanoUsd(inputTokens, outputTokens, cacheReadTokens);
+    return { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens, nanoUsd };
+  }
   if (provider === 'deepseek') {
+    if (model !== 'deepseek-flash') return null;
     // No separate cache creation charge is specified. If the API introduces
     // one, retain the reservation until its price is known.
     const nanoUsd = cacheWriteTokens ? null : deepSeekNanoUsd(inputTokens, outputTokens, cacheReadTokens);
     return { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, hourWriteTokens, nanoUsd };
   }
+  if (provider !== 'anthropic' || !/^claude-[a-z0-9-]{1,80}$/.test(model)) return null;
+  // Standard API list price in nanodollars per token, 2026-12-24.
+  // https://platform.claude.com/docs/en/about-claude/pricing
   const opus = model === 'claude-opus-5-5' || model === 'claude-opus-5-6';
   // Cache reads are 5% of standard input for these three models.
   const base =
@@ -63,7 +69,7 @@ export function parseUsage(value: unknown, provider: AiProvider = 'anthropic') {
     typeof value.stopReason !== 'string' ||
     !Array.isArray(value.attempts) ||
     !value.attempts.length ||
-    value.attempts.length > (provider === 'deepseek' ? 1 : 10)
+    value.attempts.length > (provider === 'anthropic' ? 10 : 1)
   )
     return null;
   const attempts = [];

@@ -14,6 +14,10 @@ cubes:
         type: string
       - name: category
         description: Category the product belongs to.
+        meta:
+          ai_context: >-
+            Sample categories are Electronics, Home, Apparel, Beauty, Sports, Grocery, Books and Toys.
+            Match the capitalization when filtering.
         sql: category
         type: string
         links:

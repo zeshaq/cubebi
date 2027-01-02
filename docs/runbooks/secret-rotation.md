@@ -52,6 +52,7 @@ Take a backup first, with [Backup and restore](/runbooks/backup-restore), before
 | `CUBEBI_AI_PROVIDER` | Platform, agent, egress and optional scheduled AI worker | [Provider selection](/guide/ai-check#development-setup). Recreate the participating services together when changing providers. |
 | `AI_AGENT_SECRET` | Platform, agent and optional scheduled AI worker | Change the shared secret for these services together, then recreate them. |
 | `ANTHROPIC_API_KEY` | Agent only | Rotate when using Anthropic. Update the private `.env` and recreate the agent. |
+| `OPENAI_API_KEY` | Agent only | Rotate when using OpenAI. Update the private `.env` and recreate the agent. Keep any separate evaluation key outside the installation. |
 | `DEEPSEEK_API_KEY` | Agent only | Rotate when using DeepSeek. Update the private `.env` and recreate the agent. |
 
 ## Database passwords

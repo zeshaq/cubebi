@@ -32,3 +32,10 @@ it('reserves a single Flash attempt at peak prices, assuming no cache hits', () 
   expect(reservation('chat', 1000, 'deepseek')).toBe('0.044076000');
   expect(reservation('chat', 1000)).toBe(reservation('chat', 1000, 'anthropic'));
 });
+
+it('reserves one OpenAI attempt with uncached input and the full route output allowance', () => {
+  expect(reservation('check', 0, 'openai')).toBe('0.079872000');
+  expect(reservation('analysis', 1000, 'openai')).toBe('0.134190000');
+  expect(reservation('chat', 1000, 'openai')).toBe('0.134190000');
+  expect(() => reservation('chat', -1, 'openai')).toThrow('Invalid prompt size');
+});

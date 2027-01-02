@@ -161,3 +161,31 @@ test('findExamples does not mutate the config', () => {
   findExamples(config, identity(), 'revenue city', salesVisible);
   assert.equal(JSON.stringify(config), before);
 });
+
+test('omit certified queries grouped differently from the explicit breakdown', () => {
+  const config = configWith([makeCertified('revenue-by-city', 'Revenue by city', salesQuery)]);
+  for (const question of ['Revenue for two cities by region?', 'Revenue by category']) {
+    assert.deepEqual(findExamples(config, identity(), question, salesVisible), []);
+  }
+  for (const question of ['Revenue by cities?', 'Revenue by city and region', 'Show revenue']) {
+    assert.equal(findExamples(config, identity(), question, salesVisible).length, 1);
+  }
+});
+
+test('distinguish sort and change phrases from actual grouping fields', () => {
+  const config = configWith([makeCertified('revenue-by-city', 'Revenue by city', salesQuery)]);
+  for (const question of ['Top cities ordered by revenue', 'Revenue by city sorted by revenue', 'Cities where revenue increased by 10%']) {
+    assert.equal(findExamples(config, identity(), question, salesVisible).length, 1);
+  }
+  assert.deepEqual(findExamples(config, identity(), 'Revenue by category sorted by city', salesVisible), []);
+});
+
+test('time examples must match an explicitly requested time bucket', () => {
+  const config = configWith([makeCertified('monthly', 'Monthly revenue', {
+    measures: ['sales.revenue'], timeDimensions: [{ dimension: 'sales.ordered_at', granularity: 'month' }],
+  })]);
+  const find = (question: string) => findExamples(config, identity(), question, [...salesVisible, 'sales.ordered_at']);
+  assert.equal(find('Revenue by month').length, 1);
+  assert.deepEqual(find('Revenue by quarter'), []);
+  assert.deepEqual(find('Revenue by category'), []);
+});

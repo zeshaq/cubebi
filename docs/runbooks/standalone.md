@@ -192,9 +192,9 @@ For a separate automated rehearsal, run `./scripts/test-standalone-https.sh --is
 
 ## Enable scheduled AI on a development copy
 
-Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to the configured provider (Anthropic by default or DeepSeek) even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.
+Review [what leaves the host](/guide/ai-and-your-data) and [spending limits](/guide/ai-usage) first. Scheduled summaries can send the prompt, query results and tool exchanges to the configured provider (Anthropic by default, OpenAI or DeepSeek) even when the person is signed out. Each run can incur charges. Keep the feature off unless the data and spend are approved.
 
-For an upgrade, follow the [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart). Stop dispatch, [capture the delivery ledger](/runbooks/version-upgrade#reconcile-delivery-receipts) and back up both databases. Verify all migration checksums for the selected revision before starting its matching worker. Stopping at 0042 leaves out the dashboard reader list required by the worker (0043), the audit action required to save model drafts (0044) and the model review table and audit actions (0045). An older worker cannot enforce prompt conditions. Rollback requires the corresponding backups.
+For an upgrade, follow the [staged restart](/runbooks/version-upgrade#stage-the-isolated-restart). Stop dispatch, [capture the delivery ledger](/runbooks/version-upgrade#reconcile-delivery-receipts) and back up both databases. Verify all migration checksums for the selected revision before starting its matching worker. Stopping at 0042 leaves out the dashboard reader list required by the worker (0043), the audit action required to save model drafts (0044), the model review table and audit actions (0045) and OpenAI as a saved delivery provider (0046). An older worker cannot enforce prompt conditions. Rollback requires the corresponding backups.
 
 Existing schedules gain no reminders, summaries, attachments or additional readers during migration. Existing answers remain in the schedule until they expire. Linking new answers to their runs makes no additional model calls.
 

@@ -42,6 +42,7 @@ test('reject foreign domains, ports, malformed authorities, Host mismatch and or
   const { request, targets } = await setup(t);
   for (const input of [
     tunnel('example.org:443'), tunnel('api.anthropic.com:80'), tunnel('api.anthropic.com:443@example.org:443'),
+    tunnel('api.openai.com:443', 'api.openai.com'),
     tunnel(undefined, 'example.org'), 'GET / HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n',
   ]) {
     const client = await request(input);
@@ -77,20 +78,26 @@ test('idle connections close and release their slots', async t => {
 });
 
 test('relay startup refuses unknown providers', () => {
-  for (const provider of ['', 'DeepSeek', 'toString', '__proto__', 'api.deepseek.com']) {
+  for (const provider of ['', 'DeepSeek', 'OpenAI', 'openai ', 'toString', '__proto__', 'api.deepseek.com', 'api.openai.com']) {
     assert.throws(() => createRelay({ provider }), /Invalid CUBEBI_AI_PROVIDER/);
   }
 });
 
-for (const [provider, host, other] of [
-  ['deepseek', 'api.deepseek.com', 'api.anthropic.com'],
-  ['anthropic', 'api.anthropic.com', 'api.deepseek.com'],
-]) {
+const providers = {
+  deepseek: 'api.deepseek.com',
+  anthropic: 'api.anthropic.com',
+  openai: 'api.openai.com',
+};
+
+for (const [provider, host] of Object.entries(providers)) {
   test(provider + ' relay only dials the selected provider over 443', async t => {
     const { request, targets } = await setup(t, { provider });
+    const others = Object.values(providers).filter(other => other !== host);
     for (const input of [
-      tunnel(other + ':443', other), tunnel(host + ':443', other),
-      tunnel(other + ':443', host), tunnel(host + ':80', host),
+      tunnel(host + ':80', host), tunnel(host + ':443', host + ':80'),
+      ...others.flatMap(other => [
+        tunnel(other + ':443', other), tunnel(host + ':443', other), tunnel(other + ':443', host),
+      ]),
     ]) {
       const client = await request(input);
       let response = '';
@@ -98,10 +105,12 @@ for (const [provider, host, other] of [
       assert.match(response, /^HTTP\/1.1 403 /);
     }
     assert.deepEqual(targets, []);
-    const client = await request(tunnel(host + ':443', host + ':443'));
-    const [reply] = await once(client, 'data');
-    assert.match(reply.toString(), /^HTTP\/1.1 200 /);
-    assert.deepEqual(targets, [{ host, port: 443 }]);
-    client.destroy();
+    for (const header of [host, host + ':443']) {
+      const client = await request(tunnel(host + ':443', header));
+      const [reply] = await once(client, 'data');
+      assert.match(reply.toString(), /^HTTP\/1.1 200 /);
+      client.destroy();
+    }
+    assert.deepEqual(targets, [{ host, port: 443 }, { host, port: 443 }]);
   });
 }

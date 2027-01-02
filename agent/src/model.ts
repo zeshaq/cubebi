@@ -1,4 +1,5 @@
 import { dataPolicy } from './untrusted.js';
+import { openAIModel } from './openai.js';
 import type { ModelClient, Provider } from './provider.js';
 import type { BetaMessage, BetaMessageParam, BetaStopReason, BetaTool } from '@anthropic-ai/sdk/resources/beta/messages';
 
@@ -6,6 +7,7 @@ export type Route = 'chat' | 'analysis' | 'check';
 
 export function settings(route: Route, provider: Provider = 'anthropic') {
   const max_tokens = route === 'check' ? 4096 : 16000;
+  if (provider === 'openai') return { model: openAIModel, max_tokens };
   if (provider === 'deepseek') {
     return { model: 'deepseek-flash', max_tokens, thinking: { type: 'disabled' as const } };
   }
@@ -68,11 +70,26 @@ type Delta = { type: 'text'; text: string } | { type: 'reset' };
 
 export async function requestModel(client: ModelClient, route: Route, prompt: Prompt, signal: AbortSignal,
   record: (usage: Usage) => void, emit?: (event: Delta) => void) {
+  const prefix = dataPolicy + ' ' + prompt.system;
+  if (client.provider === 'openai') {
+    const content = await client.responses({
+      instructions: route === 'chat' && prompt.guidance ? prefix + '\n' + prompt.guidance : prefix,
+      messages: prompt.messages,
+      tools: route === 'check' || prompt.finalTurn ? [] : prompt.tools,
+      maxOutputTokens: settings(route, client.provider).max_tokens,
+    }, signal, record);
+    // The complete response, including all calls, has passed validation.
+    if (route !== 'check' && emit) {
+      const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
+      if (text) emit({ type: 'text', text });
+    }
+    return content;
+  }
+  if (!client.messages) throw new Error('Missing model client');
   signal.throwIfAborted();
   const start = performance.now();
   // Anthropic includes tools preceding this breakpoint. Catalogue text,
   // scope-dependent rules, selected workflows and history stay after it.
-  const prefix = dataPolicy + ' ' + prompt.system;
   const cache = client.provider === 'anthropic' ? { cache_control: { type:'ephemeral' as const } } : {};
   const system = route === 'chat' ? [
     { type:'text' as const, text:prefix, ...cache },

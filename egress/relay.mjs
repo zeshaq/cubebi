@@ -4,7 +4,11 @@ import http from 'node:http';
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
 
-const hosts = { anthropic: 'api.anthropic.com', deepseek: 'api.deepseek.com' };
+const hosts = {
+  anthropic: 'api.anthropic.com',
+  deepseek: 'api.deepseek.com',
+  openai: 'api.openai.com',
+};
 const port = 443;
 const reject = socket => socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
 

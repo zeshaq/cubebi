@@ -25,6 +25,7 @@ export async function chatSchedule({ pool, request, owner, due, run, questions, 
   await save(create,409,'viewer');
   await save(create,409,'admin',{simulate:'yes'});
   await save(create,409,'developer',different);
+  await save(create,409,'developer',{'x-cubebi-ai-provider':'openai'});
   await save(create,409,'developer',{'x-cubebi-ai-provider':''});
   await read('admin',{simulate:'yes'},409);
   assert.equal((await read()).delivery,null);
@@ -88,8 +89,10 @@ export async function chatSchedule({ pool, request, owner, due, run, questions, 
   try { await due(); } finally { budget(true); }
   assert.equal(questions.length,calls);
   assert.equal((await read()).delivery.lastStatus,'failed');
-  await pool.query("UPDATE report_deliveries SET ai_provider='anthropic' WHERE id=$1",[saved.id]);
-  await now(saved.id,409);
+  for (const provider of ['anthropic','openai']) {
+    await pool.query('UPDATE report_deliveries SET ai_provider=$2 WHERE id=$1',[saved.id,provider]);
+    await now(saved.id,409);
+  }
   await due();
   assert.equal(questions.length,calls);
   assert.equal((await notices()).length,2);

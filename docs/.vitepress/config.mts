@@ -83,6 +83,9 @@ const adrs = [
   ['0082-dashboard-reminders', '0082 Dashboard Inbox reminders'],
   ['0083-recurring-questions', '0083 Recurring questions'],
   ['0084-dashboard-summaries', '0084 Private dashboard summaries'],
+  ['0085-dashboard-attachments', '0085 Dashboard attachments'],
+  ['0086-dashboard-inbox-readers', '0086 Dashboard links for named Inbox recipients'],
+  ['0087-openai-evaluations', '0087 OpenAI and standalone Chat acceptance'],
 ]
 
 export default defineConfig({

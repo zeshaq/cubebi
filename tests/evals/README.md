@@ -9,11 +9,13 @@ node --test tests/web/evals.test.mjs
 
 The **CI** workflow's **static** job runs the offline rehearsal and the unpaid preflight after building the agent.
 To repeat them in GitHub Actions, select **CI → Run workflow** and choose the reviewed branch.
-This checks the grader and the local tool registry. Use [the offline comparison](../../docs/reference/testing.md#compare-saved-chat-evaluations) for two saved DeepSeek reports. A new provider measurement still requires separate authorization.
+This checks the grader and the local tool registry. Use [the offline comparison](../../docs/reference/testing.md#compare-saved-chat-evaluations) for two saved DeepSeek reports. The same workflow checks [the current OpenAI record](../../docs/history/evals/openai.json) against the measured inputs. A manual run also checks all reference queries on an isolated warehouse. The hosted workflow never receives a provider key.
+
+For the [standalone measurement](../../docs/reference/testing.md#measure-standalone-chat-with-openai), use `scripts/run-evals.sh --provider openai` for cost, `--openai --preflight` for the isolated copy and `--openai --pay` for provider calls. The answer and judge identities are pinned separately. With a trusted OpenAI key file, the optional `--openai --pay --smoke` and `--openai --pay --small-tasks` also incur charges. They cannot qualify as a full baseline.
 
 Run `scripts/run-evals.sh` for a cost preview and an offline rehearsal. The preview shows separate totals for answering and reviewing all questions. It uses assumed token counts. The default Anthropic scenario allows twelve Opus calls and one Sonnet review per repetition, including a possible review of a numerical mismatch. The rehearsal uses only recorded fixtures and questions without a truth query. A stand-in answers and another checks refusals. These scores test the software and say nothing about model quality.
 
-Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 1` to try a simulated budget stop with either provider at the default repetition count. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. Paid mode is disabled even with a cap until the copy can reach an approved provider and a budget has been agreed. No key is read by this command.
+Use `--repetitions 1` through `10` (default 3), `--json` to send only the report to stdout and `--max-usd 1` to try a simulated budget stop with any provider at the default repetition count. Each repetition reserves its estimated amount before asking. A refusal to reserve stops the run without a score. Actual spend is zero. The offline rehearsal refuses `--pay`. No key is read by this command.
 
 Use `scripts/run-evals.sh --provider deepseek` for the [standalone scenario](../../docs/history/evals/2027-01-01-calendar.md). Preflight accepts the same provider selection after `--preflight`. Duplicate and unknown providers stop the check. The default remains `anthropic`.
 
@@ -49,7 +51,9 @@ CUBEBI_SLOT=0 TMPDIR=/tmp/cubebi-scratch/slot0 CUBEBI_URL=http://127.0.0.1:18550
 | `lib/agents.mjs` | Four agents without a model, whose score is known: the proof that the grader works |
 | `fixtures/recorded.json` | Results for some of the questions. **Every number in it is invented** |
 
-## Proposed standalone baseline for R16–R18
+<a id="proposed-standalone-baseline-for-r16r18"></a>
+
+## Standalone baseline for R16–R18
 
 Build the agent before running the unpaid preflight. It checks the actual tool registry for all
 four roles. In an unbound chat a Viewer or Explorer must have neither query nor chart tools.
@@ -57,8 +61,8 @@ Only a Developer or Admin can run numeric cases. Matching personas preserve coun
 masking and empty-result expectations. Check the chat cards themselves, including visible
 empty tables, truncated results and every displayed query. A chart reuses its result card.
 
-The following conservative criteria are proposed for the first baseline. O5 remains open.
-Use three repetitions per question on a single isolated authenticated candidate. Keep the
+The following criteria are the [standalone O5 decision](../../docs/decisions/0087-openai-evaluations.md).
+Use three repetitions per question on a single isolated build with scoped test identities. Keep the
 commit, model and prompt identifiers, seed date, class counts, latency and cost in the record.
 
 | Class | Required outcome across the three repetitions |
@@ -75,13 +79,14 @@ bounds with the reference window at the time of the run. Check the filter before
 grouping, including partial quarters. Record `strictDateMatch: true` on that run
 only after verifying a match. Missing or false evidence withholds acceptance credit
 even when the exact grader passes the rows. The helper reads this evidence from
-the caller. For a saved standalone evaluation, [check the recorded decisions](../../docs/reference/testing.md#verify-the-dates-in-saved-chat-queries)
+the caller. For a historical DeepSeek evaluation, [check the recorded decisions](../../docs/reference/testing.md#verify-the-dates-in-saved-chat-queries)
 with `scripts/run-evals.sh --check-dates RECORD --streams ABSOLUTE_DIRECTORY`.
 Keep the private stream files outside the repository. For the other four classes,
 an exact `review` requires an independent passing verdict. Record the answering
 model in the build's `model` field and the configured judge in `judge`. Leave
 `judge` null when no judge ran. The response must identify the configured model.
 
+- The OpenAI pairing is `gpt-5.4-mini-2026-03-17` for Chat and `gpt-5.4-2026-03-05` for structured reviews. A numerical mismatch is final. Private captures can include the synthetic SQL, scoped reference results, visible result, answer, grading reason and usage. Only aggregate usage, trial decisions, timings and hashed review IDs go in the public record.
 - The default judge is `claude-sonnet-5-6` for `deepseek-flash`, `claude-opus-5-5` or `claude-opus-5-6`.
 - For saved non-numerical Flash reviews, pass `model: 'deepseek-flash'` and
   `judgeModel: 'deepseek-v4-pro'` to `adjudicate`. Use the [DeepSeek Messages endpoint](https://api-docs.deepseek.com/guides/anthropic_api/)

@@ -58,9 +58,11 @@ def verify(prefix):
         if docker('inspect', '-f', scheduled, ids['worker']) == 'on':
             networks['agent-local'].append('worker')
             callers.append('worker')
-    selector = '{{range .Config.Env}}{{if eq . "CUBEBI_AI_PROVIDER=deepseek"}}D{{else if eq . "CUBEBI_AI_PROVIDER=anthropic"}}A{{end}}{{end}}'
+    selector = ('{{range .Config.Env}}{{if eq . "CUBEBI_AI_PROVIDER=deepseek"}}D'
+                '{{else if eq . "CUBEBI_AI_PROVIDER=anthropic"}}A'
+                '{{else if eq . "CUBEBI_AI_PROVIDER=openai"}}O{{end}}{{end}}')
     providers = {docker('inspect', '-f', selector, ids[service]) for service in callers}
-    require(providers in ({'D'}, {'A'}), 'missing or mismatched AI provider')
+    require(providers in ({'D'}, {'A'}, {'O'}), 'missing or mismatched AI provider')
     for name, services in networks.items():
         actual = json.loads(docker('network', 'inspect', project + '_' + name))[0]
         require(actual['Driver'] == 'bridge' and actual['Internal'] == (name != 'uplink'),
