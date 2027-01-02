@@ -3,7 +3,10 @@
 How to recreate CubeBI on this host or a new one, from the repository alone.
 
 - **Sections 2–4 are tested end to end.** `scripts/rehearse-rebuild.sh` runs them against a temporary copy; it
-  last passed on 2026-12-08.
+  checks startup, sign-in, API access, the browser and restore. A commit rehearsal extracts tracked
+  scripts inside a private scratch directory so that the PostgreSQL container can read `db/init`
+  even when the caller uses `umask 077`. The generated `.env` stays private. For `--worktree`,
+  check that the mounted initialization files are readable by the database container.
 - **Section 6** records how the GitHub and Cloudflare side was set up in session 1, with account names replaced by
   placeholders. The lookups were re-checked on 2026-12-02; the create commands were run once, when the project
   was set up.
