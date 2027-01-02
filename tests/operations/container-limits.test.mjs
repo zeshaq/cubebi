@@ -150,15 +150,30 @@ test('standalone delivery channels are opt-in and keep SMTP and model credential
     assert.equal(service.environment.CUBEBI_DELIVERIES, 'true');
   }
   assert.deepEqual(Object.keys(daily.worker.networks),['cubebi-net']);
-  for (const key of ['AI_AGENT_SECRET','ANTHROPIC_API_KEY','DEEPSEEK_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
+  for (const key of ['AI_AGENT_SECRET','ANTHROPIC_API_KEY','DEEPSEEK_API_KEY','OPENAI_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
     assert.ok(!(key in daily.worker.environment));
   const ai = services(['worker','deliveries','ai','delivery-ai']);
   check(ai.worker,'worker');
   assert.equal(ai.worker.environment.CUBEBI_SCHEDULED_AI,'true');
   assert.equal(ai.platform.environment.CUBEBI_SCHEDULED_AI,'true');
   assert.deepEqual(Object.keys(ai.worker.networks).sort(),['agent-local','cubebi-net']);
-  for (const key of ['ANTHROPIC_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
+  for (const key of ['ANTHROPIC_API_KEY','DEEPSEEK_API_KEY','OPENAI_API_KEY','CUBEBI_SESSION_KEY','KEYCLOAK_PLATFORM_CLIENT_SECRET'])
     assert.ok(!(key in ai.worker.environment));
+});
+
+test('only the agent receives the OpenAI key and the key alone does not select OpenAI', () => {
+  for (const provider of [undefined, 'openai']) {
+    const settings = { OPENAI_API_KEY: 'synthetic-openai' };
+    if (provider) settings.CUBEBI_AI_PROVIDER = provider;
+    const { services: stack } = configuration(['worker', 'deliveries', 'ai', 'delivery-ai'], settings);
+    for (const name of ['agent', 'egress', 'platform', 'worker']) {
+      assert.equal(stack[name].environment.CUBEBI_AI_PROVIDER, provider ?? 'anthropic', name);
+    }
+    assert.equal(stack.agent.environment.OPENAI_API_KEY, settings.OPENAI_API_KEY);
+    for (const [name, service] of Object.entries(stack)) {
+      if (name !== 'agent') assert.ok(!('OPENAI_API_KEY' in (service.environment ?? {})), name);
+    }
+  }
 });
 
 test('observability stays internal, with bounded container logs and an optional small pilot profile',()=>{

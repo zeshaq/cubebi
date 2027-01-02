@@ -30,8 +30,8 @@ test('the selected provider reaches both callers, the agent and the keyless rela
   assert.ok(delivery.split('\n').includes(selector));
   const relayEnv = block('egress').split('    environment:\n')[1].split(/\n    \S/)[0];
   assert.equal(relayEnv, selector);
-  for (const name of ['DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY']) {
-    assert.ok(block('agent').includes(name + ':'));
+  for (const name of ['DEEPSEEK_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) {
+    assert.ok(block('agent').split('\n').includes('      ' + name + ': ${' + name + ':-}'));
     for (const config of [delivery, block('platform'), block('egress'), block('cube')]) {
       assert.equal(config.includes(name), false);
     }
