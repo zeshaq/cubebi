@@ -51,4 +51,4 @@ The [R18 evaluation](/history/evals/2027-01-01-calendar) passed on its recorded 
 
 The private Linux amd64 candidate uses local PostgreSQL and Keycloak. Its [operator checklist](https://github.com/zeshaq/cubebi/blob/main/CHANGELOG.md) covers migrations through 0046, realm scripts through 0007 and recovery. The eleven-image profile includes the optional agent and relay with AI off. Candidate preparation leaves release and deployment approval pending.
 
-The [candidate results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-1) cover offline recovery, both upgrade baselines, first-party Linux browsers, dashboard accuracy, eight paced users and 156 Chat trials. The owner deferred the eight-hour test.
+The [candidate results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-1) cover offline recovery, both upgrade baselines, first-party Linux browsers, dashboard accuracy, eight paced users and 156 Chat trials. The owner deferred the eight-hour test and release signing. Keep the candidate private and unsigned. Revisit signing when preparing to distribute CubeBI.
