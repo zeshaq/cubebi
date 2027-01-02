@@ -92,6 +92,7 @@ the gap. It does not close it. The limits below are recorded in
 
 | Limitation | What a person can do | Recorded in | Closes with |
 |---|---|---|---|
+| Home has no search across content types, favorites or recent items. | Browse folders, check **Shared with me** or follow the direct share in Inbox. | [Sharing](/guide/getting-started#sharing) | [2.12.1–2.12.3](/roadmap/standalone-ui#batch-4) |
 | No earlier version of a report is kept, and two people's edits are not compared | Coordinate edits. Re-check a report after a colleague saves | [ADR 0039](/decisions/0039-report-object) | No roadmap task |
 | Folder changes briefly serialise even when the folders are unrelated. | Retry a conflicting edit after refreshing the folder. | [ADR 0040](/decisions/0040-folders) | Accepted, by design |
 | After a move, the old folder owner can lose inherited access to the contents | Re-grant after a move when the owner must keep full access | [ADR 0041](/decisions/0041-content-permissions) | Accepted, by design |
@@ -117,6 +118,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
+| Viewers cannot set a personal opening view for a dashboard. | Apply a saved view or bookmark the current link privately. The address may contain filter values. | [Links and saved views](/guide/dashboards#links-and-saved-views) | [2.14.1](/roadmap/standalone-ui#batch-6) |
 | Importing a portable dashboard file creates a private copy and cannot update an existing dashboard in place. Repeated imports create further copies, and the imported draft must be reviewed, published and shared again. | Export first, import to a new copy, then publish and grant access on the destination. | [ADR 0056](/decisions/0056-content-files). [Phase 2](/roadmap/phase-2-dashboards) | No roadmap task |
 | A published version does not freeze its reports: published tiles show the current report. Restoring a layout cannot recover a deleted report, undo a report edit or restore a grant. History keeps the latest 200 publications. | Keep a portable export if you need the report definitions as they were. | [ADR 0075](/decisions/0075-dashboard-history). [ADR 0050](/decisions/0050-dashboard-document) | Accepted, by design |
 | Narrow screens collapse the dashboard into one column. CubeBI dashboard files use their own format. | Preview at the intended screen width and use the portable format between CubeBI installations. | [ADR 0050](/decisions/0050-dashboard-document) | Accepted, by design |
@@ -143,6 +145,7 @@ mostly accepted behaviour of the format and of Semantic SQL reports.
 
 | Limitation | What you can do instead | Source | Closes with |
 |---|---|---|---|
+| The first dashboard schedule shows a warning about replacing a view even when none exists. | The first save creates your schedule. On later saves, check the controls because replacing the saved view invalidates earlier Inbox links. | [Schedule a dashboard](/guide/jobs#schedule-a-dashboard) | [2.13.4](/roadmap/standalone-ui#batch-5) |
 | The optional standalone worker supports one personal schedule per saved JSON report or published dashboard. Choose daily, weekly or monthly delivery. | Enable the [delivery overlays](/runbooks/standalone) and verify the mailbox before scheduling email. | [Schedules and worker](/guide/jobs) | 4.4.1 |
 | Only four schedule forms exist (hourly, daily, weekly, monthly). There is no cron text, working-day or holiday rule. After downtime only the latest due time within six hours runs, and five consecutive failures stop a schedule. | Choose the closest form. Expect at most one catch-up run. | [Schedules and worker](/guide/jobs). [Phase 4](/roadmap/phase-4-scheduling-alerts) | No roadmap task |
 | The [local Keycloak HTTPS profile](/runbooks/standalone#rehearse-https-with-local-keycloak) is for fresh copies. Verify the deployment certificate, network and mail relay before rollout. | Keep production SMTP disabled. Test link delivery on a copy using [Mailpit](/runbooks/standalone#test-scheduled-mail-locally). | [Delivery settings](/reference/configuration#standalone-delivery-settings) | 6.1.5 |

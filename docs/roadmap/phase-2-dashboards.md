@@ -8,6 +8,8 @@ earlier versions. Readers can switch fields and time grains. Explore supports ra
 The [dashboard hardening tasks](/roadmap/phase-6-hardening-packaging#_6-7-dashboard-hardening) track the
 production review findings separately from this completed feature milestone.
 
+The [standalone UI roadmap](standalone-ui) continues the numbering with epics 2.12–2.18 for Batches 4–10. Their [progress](progress#standalone-ui) is separate from M2.
+
 The R07–R11 regression checks cover [parameterized print links](/guide/downloads), filter entry,
 row-limit edits, [note recovery and measure switches](/guide/dashboards). These fixes leave
 the feature milestone unchanged.
@@ -157,8 +159,9 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 ## Out of scope for this phase
 
-Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Phase 3), PNG/PDF downloads
-(Phase 4), comments and reviews. See the [backlog](backlog).
+AI-generated charts belong to Phase 3 and PNG/PDF downloads to Phase 4. Later standalone work covers
+[optional endorsement](standalone-ui#batch-6) and [tile discussions](standalone-ui#batch-9).
+Additional charts, comments pinned to a data point and mandatory reviews remain in the [backlog](backlog).
 
 ## Change log
 
@@ -176,3 +179,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 - 2026-12-24: Recorded shared drafts and publication history in [ADR 0075](/decisions/0075-dashboard-history),
   portable copies in [ADR 0056](/decisions/0056-content-files) and workbooks in [ADR 0059](/decisions/0059-workbooks).
 - 2026-12-25: Linked the eight dashboard review findings to epic 6.7. The original feature tasks remain complete.
+- 2027-01-02 · Reserved epics 2.12–2.18 for the [standalone UI roadmap](standalone-ui) following the comparison of twelve BI workflows. M2 remains complete.

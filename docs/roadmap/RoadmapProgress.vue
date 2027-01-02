@@ -5,7 +5,7 @@
 import { withBase } from 'vitepress'
 import { data, type Count, type Epic } from './roadmap.data.mts'
 
-defineProps<{ part: 'summary' | 'phases' | 'epics' | 'weights' }>()
+defineProps<{ part: 'summary' | 'phases' | 'epics' | 'weights' | 'standalone' }>()
 
 const sizes = Object.keys(data.weights) as (keyof typeof data.weights)[]
 const weightsText = sizes.map((s) => `${s} = ${data.weights[s]}`).join(', ')
@@ -26,7 +26,7 @@ function openText(c: Count): string {
   return parts.length ? parts.map(([k, s]) => `${k} ${s}`).join(', ') : 'none'
 }
 
-// Epics under the same "Track …" heading (phase 5) form one group with a label row; other epics a plain one.
+// Group epics under the same track or priority heading.
 function groups(epics: Epic[]) {
   const out: { label: string; epics: Epic[] }[] = []
   for (const e of epics) {
@@ -130,9 +130,9 @@ function groups(epics: Epic[]) {
     </tbody>
   </table>
 
-  <div v-else-if="part === 'epics'" class="rp-epics">
-    <template v-for="p in data.phases" :key="p.slug">
-      <h3 :id="`epics-phase-${p.n}`">Phase {{ p.n }}: {{ p.title }}</h3>
+  <div v-else-if="part === 'epics' || part === 'standalone'" class="rp-epics">
+    <template v-for="p in part === 'standalone' ? [data.standaloneUI] : data.phases" :key="p.slug">
+      <h3 v-if="'n' in p && 'title' in p" :id="`epics-phase-${p.n}`">Phase {{ p.n }}: {{ p.title }}</h3>
       <table class="rp rp-epic-table">
         <thead>
           <tr>
@@ -147,12 +147,23 @@ function groups(epics: Epic[]) {
             <th scope="rowgroup" colspan="4">{{ g.label }}</th>
           </tr>
           <tr v-for="e in g.epics" :key="e.id">
-            <th scope="row">{{ e.id }} {{ e.title }}</th>
+            <th scope="row">
+              <a v-if="e.anchor" :href="withBase(`/roadmap/${p.slug}#${e.anchor}`)">{{ e.id }} {{ e.title }}</a>
+              <template v-else>{{ e.id }} {{ e.title }}</template>
+            </th>
             <td class="rp-num">
               <span v-if="e.pct !== null" class="rp-bar" aria-hidden="true"><span :style="{ width: `${e.pct}%` }"></span></span>{{ tasksText(e) }}
             </td>
             <td class="rp-num">{{ weightText(e) }}</td>
             <td>{{ openText(e) }}</td>
+          </tr>
+        </tbody>
+        <tbody v-if="part === 'standalone'" class="rp-totals">
+          <tr>
+            <th scope="row">Standalone UI</th>
+            <td class="rp-num">{{ tasksText(p) }}</td>
+            <td class="rp-num">{{ weightText(p) }}</td>
+            <td>{{ openText(p) }}</td>
           </tr>
         </tbody>
       </table>

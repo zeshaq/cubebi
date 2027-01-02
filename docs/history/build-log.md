@@ -11849,3 +11849,7 @@ The [acceptance results](/runbooks/standalone-v1-assessment#standalone-1-0-0-rc-
 ## Standalone release signing
 
 On 2 January 2027 the owner deferred signing the [standalone candidate](/roadmap/standalone#candidate-1-0-0-rc-1) until distribution planning. The unsigned package and its checksums stayed unchanged. The decision leaves upstream publisher verification and release approvals in place.
+
+## Standalone UI roadmap
+
+On 2 January 2027 the [standalone UI roadmap](/roadmap/standalone-ui) adopted seven batches from a comparison of twelve BI workflows. [Batches 1–3](/roadmap/standalone#phase-2-dashboard-usability) had already merged. The next task is content search across the workspace. The [roadmap tree](/roadmap/tree) and [progress table](/roadmap/progress#standalone-ui) track the new tasks separately from shared milestones. This planning change leaves the application and private candidate unchanged.

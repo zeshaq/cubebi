@@ -2,6 +2,8 @@
 
 This page tracks the local edition separately from the [shared roadmap](progress). A standalone installation uses the bundled views, a local warehouse and the operator’s Git repository. DataMesh acceptance belongs to its own track.
 
+**Next up** is [Batch 4 · Home and global search](standalone-ui#batch-4). See [planned UI work](standalone-ui) and [progress by batch](progress#standalone-ui).
+
 ## Phase 1 identity and content
 
 [Build `b005599`](/history/build-log#standalone-access-and-delivery) passed the local rebuild, API and browser checks for 1.8.3. The [security guide](/guide/security) maps the checks to the implementation.
@@ -16,13 +18,13 @@ The [shared Phase 1](phase-1-identity-content#phase-1-verification) still requir
 
 ## Phase 2 dashboard usability
 
-The first post-RC1 batch updates [Number comparisons](/reference/charts/recommendation#number-comparisons).
-Tiles explain unavailable measures and excluded dates, and omit changes across partial periods.
-The second batch adds [mobile report shortcuts](/guide/getting-started#edit-a-saved-query-in-explore),
-keeps keyboard focus in full-screen Share and fits small sets of column labels on narrow screens.
-The third batch separates [member and view matches](/guide/semantic-model#data-model-page),
-puts [query details](/guide/query-history#find-a-query) within reach on phones and shows
-[AI configuration status](/guide/ai-usage#ai-status) alongside usage. First-time schedule wording remains a follow-up.
+Three usability batches merged after the private candidate.
+
+- [Batch 1](https://github.com/zeshaq/cubebi/pull/230) updated [Number comparisons](/reference/charts/recommendation#number-comparisons). Tiles explain unavailable measures and excluded dates, and omit changes across partial periods.
+- [Batch 2](https://github.com/zeshaq/cubebi/pull/231) added [mobile report shortcuts](/guide/getting-started#edit-a-saved-query-in-explore), kept keyboard focus in full-screen Share and improved column labels on narrow screens.
+- [Batch 3](https://github.com/zeshaq/cubebi/pull/232) separated [member and view matches](/guide/semantic-model#data-model-page), put [query details](/guide/query-history#find-a-query) within reach on phones and added [AI configuration status](/guide/ai-usage#ai-status) alongside usage.
+
+The [standalone UI roadmap](standalone-ui) tracks the next seven batches. The first-time schedule warning is [task 2.13.4](standalone-ui#batch-5).
 
 ## Phase 3 Chat
 

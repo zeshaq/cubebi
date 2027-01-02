@@ -1,8 +1,8 @@
 // Data loader for docs/roadmap/tree.md ("Roadmap as a tree", task 1.8.4) and docs/roadmap/progress.md ("Roadmap
 // progress", task 1.8.5); plan docs/plans/1.8-documentation.md, packages 1 and 2.
 //
-// It reads exactly eight files next to it: index.md (the Milestones table only) and the seven phase pages named in
-// PHASE_FILES. Nothing else is read, apart from a listing of this folder (to refuse an unknown phase-*.md), the
+// It reads index.md (the Milestones table only), the seven PHASE_FILES and the separate standalone UI plan.
+// Nothing else is read, apart from a listing of this folder (to refuse an unknown phase-*.md), the
 // existence of pages that task links point to, and srcExclude and rewrites from the site's config.
 //
 // It fails loudly: anything it cannot read the way the plan describes throws with the file and line, and the docs
@@ -56,24 +56,29 @@ export interface Count {
 export interface Epic extends Count {
   id: string
   title: string
-  label: string // the "Track …" heading the epic sits under, or ''
+  label: string // the track or standalone priority heading, or ''
+  anchor?: string
   open: boolean
   tasks: Task[]
 }
 
-export interface Phase extends Count {
-  n: number
+export interface Track extends Count {
   slug: string
-  title: string
-  milestoneId: string
-  milestoneName: string
-  status: string
   open: boolean
   epics: Epic[]
 }
 
+export interface Phase extends Track {
+  n: number
+  title: string
+  milestoneId: string
+  milestoneName: string
+  status: string
+}
+
 export interface Data {
   phases: Phase[]
+  standaloneUI: Track
   done: number // phases 0 to 6, by tasks (the tree's total)
   total: number
   weights: Record<Size, number>
@@ -82,10 +87,10 @@ export interface Data {
   firstUnfinished: number | null // the first phase, in order, with an unfinished task; null when every task is done
 }
 
-declare const data: Data
-export { data }
+export declare const data: Data
 
 const INDEX_FILE = 'index.md'
+const STANDALONE_UI_FILE = 'standalone-ui.md'
 const PHASE_FILES = [
   'phase-0-foundations.md',
   'phase-1-identity-content.md',
@@ -464,6 +469,25 @@ function parsePhase(file: string, milestone: Milestone): Phase {
   const status = statusSeg.slice('Status:'.length).trim()
   if (!status) fail(file, ml + 1, 'milestone line has an empty "Status:" segment')
 
+  const epics = parseEpics(file, n, lines, bl)
+  return {
+    n,
+    slug: file.slice(0, -3),
+    title: tm[2],
+    milestoneId: milestone.id,
+    milestoneName: milestone.name,
+    status,
+    open: false,
+    epics,
+    ...count(
+      epics.flatMap((e) => e.tasks),
+      n !== 0,
+    ),
+  }
+}
+
+// The standalone follow-ups share Phase 2's ID space and task format, but have their own counts.
+function parseEpics(file: string, n: number, lines: string[], bl: Block[]): Epic[] {
   const consumed = new Set<number>() // line numbers of rows read as tasks
   const epics: Epic[] = []
   const ids = new Set<string>()
@@ -472,11 +496,12 @@ function parsePhase(file: string, milestone: Milestone): Phase {
     const blk = bl[b]
     if (blk.kind !== 'heading') continue
     if (blk.level === 2) {
-      label = blk.text.startsWith('Track') ? blk.text : ''
+      const priority = file === STANDALONE_UI_FILE && blk.text.endsWith(' priority')
+      label = blk.text.startsWith('Track') || priority ? blk.text : ''
       continue
     }
     if (blk.level !== 3) continue
-    const em = /^(\d+)\.(\d+) (.+)$/.exec(blk.text)
+    const em = /^(\d+)\.(\d+) (.+?)(?: \{#([\w-]+)\})?$/.exec(blk.text)
     if (!em) continue
     const epicId = `${em[1]}.${em[2]}`
     if (Number(em[1]) !== n) fail(file, blk.line, `epic ${epicId} is numbered for phase ${em[1]}, on the page of phase ${n}`)
@@ -530,7 +555,7 @@ function parsePhase(file: string, milestone: Milestone): Phase {
         text: segments(strip(r.cells[cTask]), file, r.line),
       })
     }
-    epics.push({ id: epicId, title: em[3], label, open: false, tasks, ...count(tasks, n !== 0) })
+    epics.push({ id: epicId, title: em[3], anchor: em[4], label, open: false, tasks, ...count(tasks, n !== 0) })
   }
   if (epics.length === 0) fail(file, null, 'no epic ("### N.M Title") on the page')
 
@@ -553,25 +578,34 @@ function parsePhase(file: string, milestone: Milestone): Phase {
       )
   }
 
+  return epics
+}
+
+function parseStandaloneUI(phases: Phase[]): Track {
+  const file = STANDALONE_UI_FILE
+  const lines = readFile(file)
+  lineRules(file, lines)
+  const epics = parseEpics(file, 2, lines, blocks(lines))
+  const sharedIds = new Set(phases.flatMap((p) => p.epics.map((e) => e.id)))
+  const anchors = new Set<string>()
+  for (const e of epics) {
+    if (sharedIds.has(e.id)) fail(file, null, `epic ${e.id} already belongs to a shared milestone`)
+    if (!e.anchor || anchors.has(e.anchor)) fail(file, null, `epic ${e.id} needs a unique batch anchor`)
+    anchors.add(e.anchor)
+  }
+  const next = epics.find((e) => e.done < e.total)
+  if (next) next.open = true
   return {
-    n,
     slug: file.slice(0, -3),
-    title: tm[2],
-    milestoneId: milestone.id,
-    milestoneName: milestone.name,
-    status,
     open: false,
     epics,
-    ...count(
-      epics.flatMap((e) => e.tasks),
-      n !== 0,
-    ),
+    ...count(epics.flatMap((e) => e.tasks), true),
   }
 }
 
 export default defineLoader({
   // Paths relative to this file; the dev server reloads when one changes. A missing file is caught in load().
-  watch: ['./index.md', ...PHASE_FILES.map((f) => `./${f}`)],
+  watch: [INDEX_FILE, ...PHASE_FILES, STANDALONE_UI_FILE].map((f) => `./${f}`),
   load(): Data {
     for (const f of fs.readdirSync(here)) {
       if (/^phase-.*\.md$/.test(f) && !PHASE_FILES.includes(f))
@@ -600,6 +634,7 @@ export default defineLoader({
     const all = count(tasksOf(phases), false)
     return {
       phases,
+      standaloneUI: parseStandaloneUI(phases),
       done: all.done,
       total: all.total,
       weights: { ...WEIGHTS },

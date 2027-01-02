@@ -134,7 +134,6 @@ export default defineConfig({
         ],
       },
       { text: 'Cloud vs Core', link: '/cloud-vs-core/' },
-      { text: 'GitHub', link: 'https://github.com/zeshaq/cubebi' },
     ],
     sidebar: [
       {
@@ -180,6 +179,7 @@ export default defineConfig({
           { text: 'Overview and milestones', link: '/roadmap/' },
           { text: 'Roadmap as a tree', link: '/roadmap/tree' },
           { text: 'Standalone PostgreSQL', link: '/roadmap/standalone' },
+          { text: 'Standalone UI roadmap', link: '/roadmap/standalone-ui' },
           { text: 'Roadmap progress', link: '/roadmap/progress' },
           ...phases.map(([f, t]) => ({ text: t, link: `/roadmap/${f}` })),
           { text: 'Post-1.0 backlog', link: '/roadmap/backlog' },
